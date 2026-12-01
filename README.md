@@ -4,14 +4,14 @@ LowPriceShop to aplikacja do obserwowania cen z wyodrębnionym wyszukiwaniem.
 
 ```mermaid
 flowchart TD
-  UI[PriceBuddy UI] --> D[ProductDiscoveryService]
-  D --> SS[ShopSerp: Serper, SerpAPI lub Playwright]
+  UI[UI] --> D[ProductDiscoveryService]
+  D --> SS[ Serper, SerpAPI lub Playwright]
   D --> SX[SearXNG]
   D --> PS[Product Sources]
   SS --> V[Wybór i weryfikacja strony oferty]
   SX --> V
   PS --> V
-  V --> C[PriceBuddy: baza, historia, monitoring, alerty]
+  V --> C[Baza, historia, monitoring, alerty]
 ```
 
 ## Uruchomienie lokalne
