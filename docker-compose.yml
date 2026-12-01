@@ -1,0 +1,94 @@
+services:
+  app:
+    image: ${APP_IMAGE}
+    restart: ${RESTART_POLICY}
+    build:
+      context: .
+      dockerfile: docker/local.dockerfile
+      args:
+        PHP_IMAGE: ${PHP_IMAGE}
+        NODE_IMAGE: ${NODE_IMAGE}
+    ports:
+      - "${APP_BIND_HOST}:${APP_PORT}:80"
+    volumes:
+      - storage:/app/storage
+      - ./.env:/app/.env
+    environment:
+      APP_NAME: ${APP_NAME}
+      APP_URL: ${APP_URL}
+      APP_LOCALE: ${APP_LOCALE}
+      APP_TIMEZONE: ${APP_TIMEZONE}
+      APP_CURRENCY_LOCALE: ${APP_CURRENCY_LOCALE}
+      DB_HOST: ${DB_HOST}
+      DB_PORT: ${DB_PORT}
+      DB_DATABASE: ${DB_DATABASE}
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+      APP_USER_EMAIL: ${APP_USER_EMAIL}
+      APP_USER_PASSWORD: ${APP_USER_PASSWORD}
+      SCRAPER_BASE_URL: ${SCRAPER_BASE_URL}
+      SHOPSERP_ENABLED: ${SHOPSERP_ENABLED}
+      SHOPSERP_BASE_URL: ${SHOPSERP_BASE_URL}
+      SHOPSERP_API_KEY: ${SHOPSERP_API_KEY}
+      SHOPSERP_COUNTRIES: ${SHOPSERP_COUNTRIES}
+      SHOPSERP_MAX_RESULTS: ${SHOPSERP_MAX_RESULTS}
+      SHOPSERP_TIMEOUT: ${SHOPSERP_TIMEOUT}
+    depends_on:
+      database:
+        condition: service_healthy
+      shopserp:
+        condition: service_healthy
+
+  database:
+    image: ${MYSQL_IMAGE}
+    restart: ${RESTART_POLICY}
+    command: --skip-log-bin
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE}
+      MYSQL_USER: ${DB_USERNAME}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    volumes:
+      - database:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 1m
+
+  scraper:
+    image: ${SCRAPER_IMAGE}
+    restart: ${RESTART_POLICY}
+
+  shopserp:
+    image: ${SHOPSERP_IMAGE}
+    restart: ${RESTART_POLICY}
+    build:
+      context: ./services/shopserp
+      args:
+        PLAYWRIGHT_IMAGE: ${PLAYWRIGHT_IMAGE}
+    environment:
+      API_KEY: ${SHOPSERP_API_KEY}
+      DEFAULT_COUNTRIES: ${SHOPSERP_COUNTRIES}
+      SERPER_API_KEY: ${SERPER_API_KEY}
+      SERPAPI_KEY: ${SERPAPI_KEY}
+      REQUEST_TIMEOUT: ${SHOPSERP_TIMEOUT}
+      MAX_CONCURRENT_SCRAPES: ${SHOPSERP_CONCURRENCY}
+    ports:
+      - "${APP_BIND_HOST}:${SHOPSERP_PORT}:8000"
+
+  searxng:
+    image: ${SEARXNG_IMAGE}
+    restart: ${RESTART_POLICY}
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET}
+      SEARXNG_BIND_ADDRESS: ${SEARXNG_BIND_ADDRESS}
+    volumes:
+      - ./services/searxng/settings.yml:/etc/searxng/settings.yml:ro
+    ports:
+      - "${APP_BIND_HOST}:${SEARXNG_PORT}:8080"
+
+volumes:
+  storage:
+  database:

@@ -1,0 +1,9 @@
+.env
+.git
+services/shopserp
+services/searxng
+storage
+public/build
+public/hot
+node_modules
+core

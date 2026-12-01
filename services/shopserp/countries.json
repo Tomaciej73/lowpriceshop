@@ -1,0 +1,129 @@
+{
+  "US": {
+    "name": "United States",
+    "currency": "USD",
+    "symbol": "$",
+    "gl": "us",
+    "hl": "en"
+  },
+  "AU": {
+    "name": "Australia",
+    "currency": "AUD",
+    "symbol": "A$",
+    "gl": "au",
+    "hl": "en"
+  },
+  "GB": {
+    "name": "United Kingdom",
+    "currency": "GBP",
+    "symbol": "£",
+    "gl": "uk",
+    "hl": "en"
+  },
+  "DE": {
+    "name": "Germany",
+    "currency": "EUR",
+    "symbol": "€",
+    "gl": "de",
+    "hl": "de"
+  },
+  "JP": {
+    "name": "Japan",
+    "currency": "JPY",
+    "symbol": "¥",
+    "gl": "jp",
+    "hl": "ja"
+  },
+  "CA": {
+    "name": "Canada",
+    "currency": "CAD",
+    "symbol": "C$",
+    "gl": "ca",
+    "hl": "en"
+  },
+  "FR": {
+    "name": "France",
+    "currency": "EUR",
+    "symbol": "€",
+    "gl": "fr",
+    "hl": "fr"
+  },
+  "IN": {
+    "name": "India",
+    "currency": "INR",
+    "symbol": "₹",
+    "gl": "in",
+    "hl": "en"
+  },
+  "NZ": {
+    "name": "New Zealand",
+    "currency": "NZD",
+    "symbol": "NZ$",
+    "gl": "nz",
+    "hl": "en"
+  },
+  "SG": {
+    "name": "Singapore",
+    "currency": "SGD",
+    "symbol": "S$",
+    "gl": "sg",
+    "hl": "en"
+  },
+  "KR": {
+    "name": "South Korea",
+    "currency": "KRW",
+    "symbol": "₩",
+    "gl": "kr",
+    "hl": "ko"
+  },
+  "BR": {
+    "name": "Brazil",
+    "currency": "BRL",
+    "symbol": "R$",
+    "gl": "br",
+    "hl": "pt-BR"
+  },
+  "IT": {
+    "name": "Italy",
+    "currency": "EUR",
+    "symbol": "€",
+    "gl": "it",
+    "hl": "it"
+  },
+  "ES": {
+    "name": "Spain",
+    "currency": "EUR",
+    "symbol": "€",
+    "gl": "es",
+    "hl": "es"
+  },
+  "NL": {
+    "name": "Netherlands",
+    "currency": "EUR",
+    "symbol": "€",
+    "gl": "nl",
+    "hl": "nl"
+  },
+  "SE": {
+    "name": "Sweden",
+    "currency": "SEK",
+    "symbol": "kr",
+    "gl": "se",
+    "hl": "sv"
+  },
+  "MX": {
+    "name": "Mexico",
+    "currency": "MXN",
+    "symbol": "MX$",
+    "gl": "mx",
+    "hl": "es"
+  },
+  "PL": {
+    "name": "Polska",
+    "currency": "PLN",
+    "symbol": "zł",
+    "gl": "pl",
+    "hl": "pl",
+    "timezone": "Europe/Warsaw"
+  }
+}

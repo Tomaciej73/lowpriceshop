@@ -1,0 +1,189 @@
+<?php
+
+namespace App\Providers;
+
+use App\Enums\NotificationMethods;
+use App\Filament\Resources\ProductResource;
+use App\Models\Product;
+use App\Models\ProductSource;
+use App\Models\Store;
+use App\Models\User;
+use App\Policies\LogMessagePolicy;
+use App\Policies\ProductPolicy;
+use App\Policies\ProductSourcePolicy;
+use App\Policies\StorePolicy;
+use App\Policies\UserPolicy;
+use App\Services\CurrencyConverter;
+use App\Services\Helpers\NotificationsHelper;
+use App\Services\Helpers\QueueHelper;
+use App\Services\Helpers\SettingsHelper;
+use App\Services\Oidc\OidcClaims;
+use App\Services\Scrapers\Utf8WebScraperHttp;
+use ChrisReedIO\Socialment\Models\ConnectedAccount;
+use Filament\Facades\Filament;
+use Filament\Forms\Components\Field;
+use Filament\Infolists\Components\Entry;
+use Filament\Navigation\MenuItem;
+use Filament\Support\Facades\FilamentView;
+use Filament\Tables\Columns\Column;
+use Filament\Tables\Filters\BaseFilter;
+use Filament\View\PanelsRenderHook;
+use Illuminate\Foundation\Console\AboutCommand;
+use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\ServiceProvider;
+use Jez500\WebScraperForLaravel\WebScraperHttp;
+use Yoeriboven\LaravelLogDb\Models\LogMessage;
+
+class AppServiceProvider extends ServiceProvider
+{
+    public function register(): void
+    {
+        // Convert scraped pages to UTF-8 before they are cached (#203).
+        $this->app->bind(WebScraperHttp::class, Utf8WebScraperHttp::class);
+
+        // Scoped so loaded exchange rates are dropped between requests and queued jobs.
+        $this->app->scoped(CurrencyConverter::class);
+        // Claims from the current OIDC login, shared between provider and role sync.
+        $this->app->scoped(OidcClaims::class);
+    }
+
+    public function boot(): void
+    {
+        $this->registerPolicies();
+        $this->doNotStoreOidcTokens();
+        $this->registerFilamentSettings();
+        $this->setConfigFromAppSettings();
+        $this->registerAbout();
+        $this->configureTopbarSearch();
+        $this->authorizePackages();
+    }
+
+    protected function registerPolicies(): void
+    {
+        Gate::policy(Product::class, ProductPolicy::class);
+        Gate::policy(ProductSource::class, ProductSourcePolicy::class);
+        Gate::policy(Store::class, StorePolicy::class);
+        Gate::policy(User::class, UserPolicy::class);
+        Gate::policy(LogMessage::class, LogMessagePolicy::class);
+    }
+
+    protected function registerFilamentSettings(): void
+    {
+        // Filament builds a label from the field name when a field has none.
+        // Translate those labels too.
+        Field::configureUsing(fn (Field $field) => $field->translateLabel());
+        Column::configureUsing(fn (Column $column) => $column->translateLabel());
+        BaseFilter::configureUsing(fn (BaseFilter $filter) => $filter->translateLabel());
+        Entry::configureUsing(fn (Entry $entry) => $entry->translateLabel());
+
+        FilamentView::registerRenderHook(
+            PanelsRenderHook::HEAD_END,
+            fn (): string => Blade::render(
+                '@vite([\'resources/scss/app.scss\', \'resources/js/app.js\'])'.
+                '@include(\'body.js-settings\')'.
+                '<link rel="manifest" href="/manifest.json">'.
+                '<script src="/js/clipboard.js"></script>'
+            ),
+        );
+
+        FilamentView::registerRenderHook(
+            PanelsRenderHook::SIDEBAR_FOOTER,
+            fn (): string => view('components.sidebar-footer', [
+                'content' => config('app.version', 'development'),
+            ])->render(),
+        );
+
+        FilamentView::registerRenderHook(
+            PanelsRenderHook::GLOBAL_SEARCH_AFTER,
+            fn (): string => view('components.topbar-add-product', [
+                'url' => ProductResource::getUrl('create'),
+            ])->render(),
+        );
+
+        Filament::registerUserMenuItems([
+            MenuItem::make()
+                ->label(__('Account settings'))
+                ->url(fn () => '/admin/users/'.auth()->id().'/edit')
+                ->icon('heroicon-s-cog'),
+        ]);
+    }
+
+    protected function setConfigFromAppSettings(): void
+    {
+        // Email.
+        $mail = NotificationMethods::Mail->value;
+        if (NotificationsHelper::isEnabled($mail)) {
+            config([
+                'mail.default' => 'smtp',
+                'mail.mailers.smtp.host' => NotificationsHelper::getSetting($mail, 'smtp_host'),
+                'mail.mailers.smtp.port' => NotificationsHelper::getSetting($mail, 'smtp_port'),
+                'mail.mailers.smtp.username' => NotificationsHelper::getSetting($mail, 'smtp_user'),
+                'mail.mailers.smtp.password' => NotificationsHelper::getSetting($mail, 'smtp_password'),
+                'mail.mailers.smtp.encryption' => NotificationsHelper::getSetting($mail, 'encryption') ?: null,
+                'mail.from.address' => NotificationsHelper::getSetting($mail, 'from_address', 'hello@example.com'),
+            ]);
+        }
+
+        // Pushover.
+        $pushover = NotificationMethods::Pushover->value;
+        if (NotificationsHelper::isEnabled($pushover)) {
+            config([
+                'services.pushover.token' => NotificationsHelper::getSetting($pushover, 'token'),
+            ]);
+        }
+
+        // Logging.
+        config([
+            'logging.channels.db.days' => SettingsHelper::getSetting('log_retention_days', 7),
+        ]);
+    }
+
+    protected function registerAbout(): void
+    {
+        AboutCommand::add('PriceBuddy', fn () => [
+            'Version' => config('app.version', 'development'),
+            'Queue Worker' => QueueHelper::isRunning() ? 'Running' : 'Stopped',
+        ]);
+    }
+
+    protected function authorizePackages(): void
+    {
+        Gate::define('viewApiDocs', function (?User $user) {
+            return ! is_null($user);
+        });
+    }
+
+    /**
+     * Socialment saves the provider's access and refresh tokens in plain text.
+     * PriceBuddy never calls the provider after login, so don't keep them.
+     */
+    protected function doNotStoreOidcTokens(): void
+    {
+        ConnectedAccount::saving(function (ConnectedAccount $account): void {
+            $account->setAttribute('token', '');
+            $account->setAttribute('refresh_token', null);
+        });
+    }
+
+    /**
+     * Cmd/Ctrl + K focuses the topbar search, so Spotlight keeps only Cmd/Ctrl + /.
+     * The placeholder names what the search finds. addLines() marks the
+     * translation group as loaded, so Filament's own file for it is never read.
+     * Every line of the group is set here for that reason.
+     */
+    protected function configureTopbarSearch(): void
+    {
+        config()->set('livewire-ui-spotlight.shortcuts', ['slash']);
+
+        app('translator')->addLines(
+            [
+                'global-search.field.label' => __('Search products, stores and URLs'),
+                'global-search.field.placeholder' => __('Search products, stores, URLs'),
+                'global-search.no_results_message' => __('No search results found.'),
+            ],
+            app()->getLocale(),
+            'filament-panels',
+        );
+    }
+}

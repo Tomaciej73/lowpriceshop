@@ -1,0 +1,6 @@
+[
+  {"name": "x-kom", "domain": "x-kom.pl", "country_codes": ["PL"], "category": "electronics"},
+  {"name": "Media Expert", "domain": "mediaexpert.pl", "country_codes": ["PL"], "category": "electronics"},
+  {"name": "RTV EURO AGD", "domain": "euro.com.pl", "country_codes": ["PL"], "category": "electronics"},
+  {"name": "Morele", "domain": "morele.net", "country_codes": ["PL"], "category": "electronics"}
+]
