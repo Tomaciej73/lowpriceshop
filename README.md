@@ -34,6 +34,7 @@ Sprawdź konfigurację i uruchom usługi:
 
 ```sh
 docker compose config --quiet
+docker compose build app shopserp scraper
 docker compose up -d --build
 docker compose ps
 ```
@@ -49,12 +50,26 @@ Otwórz adres z `APP_URL` i przejdź do `/admin/login`. Zaloguj się danymi `APP
 | `APP_URL`, `APP_PORT`, `APP_BIND_HOST` | Adres i port panelu. |
 | `APP_USER_EMAIL`, `APP_USER_PASSWORD` | Dane początkowego administratora. |
 | `DB_*`, `MYSQL_ROOT_PASSWORD` | Połączenie z bazą danych. |
-| `APP_IMAGE`, `SHOPSERP_IMAGE` | Nazwy lokalnie budowanych obrazów aplikacji i usługi wyszukiwania. |
+| `APP_IMAGE`, `SHOPSERP_IMAGE`, `SCRAPER_IMAGE` | Nazwy lokalnie budowanych obrazów aplikacji, usługi wyszukiwania i przeglądarkowego scrapera. |
 | `SHOPSERP_*` | Połączenie z usługą wyszukiwania, kraje, limit wyników i jej port. |
 | `SERPER_API_KEY`, `SERPAPI_KEY` | Opcjonalne klucze dostawców wyników; bez nich usługa może używać Playwright. |
 | `SEARXNG_*` | Ustawienia lokalnej wyszukiwarki SearXNG. |
 
 Pełna lista ustawień i przykładowe wartości są w `.env.example`. Po zmianie kodu lub obrazów uruchom ponownie `docker compose up -d --build`. Dane bazy i pliki aplikacji są przechowywane w wolumenach Compose.
+
+## Lokalne obrazy
+
+Compose buduje trzy obrazy z plików w tym repozytorium:
+
+| Usługa | Źródło Dockerfile i kodu |
+| --- | --- |
+| `app` | `docker/local.dockerfile` oraz kod aplikacji w katalogu głównym. |
+| `shopserp` | `services/shopserp/Dockerfile` oraz `services/shopserp/backend/`. |
+| `scraper` | `services/scraper/Dockerfile`, `services/scraper/api/` i `services/scraper/scripts/`. |
+
+Biblioteka PHP używana do pobierania stron jest zapisana w `local-packages/web-scraper-for-laravel/`. Composer instaluje ją z tego katalogu na podstawie `composer.lock`, bez pobierania kodu z konta pierwotnego autora. Kod scrapera przeglądarkowego pochodzi z rewizji `09573d5936acf789b4b2ebd291e811eb328cb0a7`, a biblioteka PHP z `5ee50b591eac8aba778615a98c2eb846ef35ed45` (wersja 1.0.12). Źródła usługi wyszukiwania są również zapisane w tym repozytorium.
+
+Do pierwszego budowania potrzebny jest internet dla obrazów bazowych (PHP, Node, Ubuntu, Playwright, MySQL i SearXNG), rejestrów pakietów PHP, JavaScript i Python oraz przeglądarki Chrome i jej sterownika. SeleniumBase jest instalowany z wydania w PyPI określonego przez `SELENIUMBASE_VERSION` w `.env`. Budowanie nie pobiera kodu z repozytoriów pierwotnych autorów aplikacji, usługi wyszukiwania ani scrapera.
 
 SearXNG można skonfigurować w ustawieniach panelu. W sieci Compose jego adres to `http://searxng:8080/search`; ustawienia usługi znajdują się w `services/searxng/settings.yml`.
 
@@ -62,7 +77,7 @@ SearXNG można skonfigurować w ustawieniach panelu. W sieci Compose jego adres 
 
 ```sh
 docker compose ps
-docker compose logs --tail=100 app shopserp
+docker compose logs --tail=100 app shopserp scraper
 docker compose config --quiet
 ```
 
@@ -71,6 +86,7 @@ Główne miejsca rozwoju funkcji:
 - `app/Services/ProductDiscoveryService.php` — komunikacja aplikacji z usługą wyszukiwania i wstępne dopasowanie ofert.
 - `app/Services/SearchService.php` — łączenie wyników z różnych źródeł.
 - `services/shopserp/backend/` — pobieranie i analiza wyników wyszukiwania.
+- `services/scraper/api/` — przeglądarkowe pobieranie stron produktów.
 - `services/shopserp/countries.json` i `services/shopserp/stores.json` — obsługiwane kraje i początkowe dane sklepów.
 - `docker-compose.yml` oraz `.env.example` — układ usług i szablon konfiguracji.
 
