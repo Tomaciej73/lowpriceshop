@@ -94,6 +94,7 @@ services:
     environment:
       SEARXNG_SECRET: ${SEARXNG_SECRET}
       SEARXNG_BIND_ADDRESS: ${SEARXNG_BIND_ADDRESS}
+      GRANIAN_HOST: ${SEARXNG_BIND_ADDRESS}
     volumes:
       - ./services/searxng/settings.yml:/etc/searxng/settings.yml:ro
     ports:
