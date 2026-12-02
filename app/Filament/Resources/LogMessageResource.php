@@ -63,6 +63,13 @@ class LogMessageResource extends Resource
                     ->dateTime()
                     ->color('gray')
                     ->visibleFrom('md'),
+                TextColumn::make('context.actor_id')
+                    ->label(__('User'))
+                    ->getStateUsing(fn (LogMessage $record) => data_get($record->context, 'actor_id') ?? data_get($record->context, 'user_id'))
+                    ->formatStateUsing(fn ($state): string => '#'.$state)
+                    ->toggleable(),
+                TextColumn::make('context.delivery_id')->label(__('Delivery reference'))->toggleable(),
+                TextColumn::make('context.request_id')->label(__('Request reference'))->limit(14)->copyable()->toggleable(isToggledHiddenByDefault: true),
             ])
             ->paginated(AdminPanelProvider::DEFAULT_PAGINATION)
             ->filters([

@@ -4,6 +4,7 @@
             <p class="account-auth-description">{{ __('Confirm the email address :email to activate your account.', ['email' => $maskedEmail]) }}</p>
         @endif
         @if ($this->canVerify())
+            <livewire:account-mail-status />
             <x-filament-panels::form wire:submit="verify">
                 {{ $this->form }}
                 <x-filament::button type="submit" class="w-full" wire:loading.attr="disabled">{{ $linkReady ? __('Activate account') : __('Confirm code') }}</x-filament::button>

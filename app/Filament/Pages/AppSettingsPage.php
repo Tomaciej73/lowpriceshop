@@ -105,6 +105,7 @@ class AppSettingsPage extends SettingsPage
         $mailBefore = SettingsHelper::getSetting(self::NOTIFICATION_SERVICES_KEY.'.'.NotificationMethods::Mail->value, []);
 
         parent::save();
+        \Illuminate\Support\Facades\Log::info('Zmieniono ustawienia aplikacji.', ['event' => 'settings.updated', 'actor_id' => auth()->id()]);
 
         Cache::flush();
         Once::flush();
@@ -520,6 +521,10 @@ class AppSettingsPage extends SettingsPage
             self::NOTIFICATION_SERVICES_KEY,
             NotificationMethods::Mail->value,
             [
+                Actions::make([
+                    Action::make('checkMailConfiguration')->label(__('Check SMTP and TLS'))->icon('heroicon-o-shield-check')
+                        ->action(fn () => $this->checkMailConfiguration()),
+                ]),
                 TextInput::make('smtp_host')
                     ->label(__('SMTP host'))
                     ->hintIcon(Icons::Help->value, __('Host domain or IP address of the SMTP server'))
@@ -557,6 +562,17 @@ class AppSettingsPage extends SettingsPage
             ],
             __('SMTP settings for sending emails'),
         );
+    }
+
+    public function checkMailConfiguration(): void
+    {
+        abort_unless(auth()->user()?->isAdmin(), 403);
+        $report = app(\App\Services\Diagnostics\MailDiagnostics::class)->report(true);
+        $failed = ! empty($report['ostrzezenia']);
+        \Illuminate\Support\Facades\Log::log($failed ? 'warning' : 'info', 'Sprawdzono konfigurację poczty i połączenie TLS.', ['event' => 'mail.diagnostics', 'actor_id' => auth()->id(), 'warnings' => $report['ostrzezenia'], 'tls' => $report['tls'] ?? null]);
+        Notification::make()->title($failed ? __('Mail configuration needs attention') : __('SMTP and TLS configuration is valid'))
+            ->body($failed ? implode(' ', $report['ostrzezenia']) : __('No email was sent. The connection and server certificate were checked.'))
+            ->status($failed ? 'warning' : 'success')->persistent()->send();
     }
 
     protected function getPushoverSettings(): Section

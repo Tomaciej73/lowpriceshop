@@ -357,3 +357,20 @@ a {
 .break-all {
     word-break: break-all;
 }
+
+/* Application theme. The mail renderer inlines these rules for email clients. */
+body, .wrapper, .body { background-color: #0b1120; color: #e4e4e7; }
+.header { padding: 32px 0 24px; }
+.header a { color: #fafafa; }
+.inner-body { background-color: #18181b; border: 1px solid #303036; border-top: 5px solid #3b82f6; border-radius: 14px; }
+.content-cell { padding: 32px; }
+h1, h2, h3 { color: #fafafa; }
+a, .product-card a { color: #93c5fd; }
+.footer, .footer p, .footer a { color: #a1a1aa; }
+.subcopy { border-top: 1px solid #303036; color: #a1a1aa; }
+.button-primary, .button-blue { background-color: #3b82f6; border-color: #3b82f6; border-radius: 9px; color: #fff; }
+.panel { border-color: #3b82f6; }
+.panel-content, .panel-content p { background-color: #102041; color: #bfdbfe; }
+.product-card, .product-price { border-color: #303036; }
+.product-price { background-color: #102041; color: #6ee7b7; box-shadow: none; }
+.product-subtext { color: #a1a1aa; }

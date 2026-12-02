@@ -15,6 +15,7 @@ use Illuminate\Validation\ValidationException;
 
 class Login extends BaseLogin
 {
+    use \App\Filament\Traits\AccountFeedback;
     protected static string $layout = 'filament.layouts.auth';
 
     protected function getEmailFormComponent(): Component

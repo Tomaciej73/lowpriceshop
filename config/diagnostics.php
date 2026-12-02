@@ -1,0 +1,16 @@
+<?php
+
+return [
+    'log_format' => env('LOG_FORMAT'),
+    'colorize' => (bool) env('LOG_COLORIZE'),
+    'show_context' => (bool) env('LOG_SHOW_CONTEXT'),
+    'single_line' => (bool) env('LOG_SINGLE_LINE'),
+    'time_format' => env('LOG_TIME_FORMAT'),
+    'level_colors' => env('LOG_LEVEL_COLORS'),
+    'audit_requests' => (bool) env('AUDIT_REQUESTS_ENABLED'),
+    'audit_models' => (bool) env('AUDIT_MODELS_ENABLED'),
+    'mail_poll_seconds' => (int) env('MAIL_STATUS_POLL_SECONDS'),
+    'heartbeat_seconds' => (int) env('QUEUE_HEARTBEAT_SECONDS'),
+    'export_lines' => (int) env('DIAGNOSTICS_EXPORT_LINES'),
+    'export_bytes' => (int) env('DIAGNOSTICS_EXPORT_MAX_BYTES'),
+];

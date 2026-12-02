@@ -35,3 +35,14 @@
 .account-auth-status { padding: 1rem; margin-block-end: 1.25rem; border: 1px solid var(--cw-border); border-radius: .75rem; font-size: .875rem; line-height: 1.65; }
 .account-auth-resend { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-block: 1.5rem; color: var(--cw-sub); font-size: .8125rem; }
 .account-code-input { text-align: center; letter-spacing: .45em; font-variant-numeric: tabular-nums; }
+.account-mail-status { margin-block-end: 1.25rem; padding: 1rem; border: 1px solid; border-radius: .75rem; font-size: .8125rem; line-height: 1.6; }
+.account-mail-status:empty { display: none; }
+.account-mail-status small { display: block; opacity: .8; margin-block-start: .25rem; }
+.account-mail-status-info { color: #60a5fa; border-color: #3b82f655; background: #3b82f60a; }
+.account-mail-status-success { color: #34d399; border-color: #10b98155; background: #10b9810a; }
+.account-mail-status-warning { color: #fbbf24; border-color: #f59e0b55; background: #f59e0b0a; }
+.account-mail-status-danger { color: #fb7185; border-color: #f43f5e55; background: #f43f5e0a; }
+html:not(.dark) .account-mail-status-info { color: #1d4ed8; }
+html:not(.dark) .account-mail-status-success { color: #047857; }
+html:not(.dark) .account-mail-status-warning { color: #92400e; }
+html:not(.dark) .account-mail-status-danger { color: #be123c; }

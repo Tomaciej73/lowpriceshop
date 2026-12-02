@@ -5,6 +5,8 @@ if [ ! -f ".env" ] || ! grep -q . ".env" ; then
     cp .env.example .env
 fi
 
+bash "$(dirname "$0")/sync-env.sh" || exit 1
+
 if ! grep -Eq '^APP_KEY=base64:[^[:space:]]+' .env; then
     php artisan key:generate --force
 fi

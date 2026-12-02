@@ -17,6 +17,7 @@ class RequireActiveAccount
             return $next($request);
         }
         if (! $user->hasVerifiedEmail()) {
+            \Illuminate\Support\Facades\Log::warning('Odrzucono dostęp konta bez potwierdzonego adresu e-mail.', ['event' => 'auth.email_verification_required', 'actor_id' => $user->id]);
             if ($request->expectsJson() || $request->is('api/*')) {
                 abort(403, __('Confirm your email address to access your account.'));
             }
@@ -25,6 +26,7 @@ class RequireActiveAccount
         }
         if ($request->hasSession() && ! ($user->currentAccessToken() instanceof PersonalAccessToken)
             && (int) $request->session()->get('account.auth_version', -1) !== (int) $user->auth_version) {
+            \Illuminate\Support\Facades\Log::warning('Odrzucono unieważnioną sesję użytkownika.', ['event' => 'auth.session_revoked', 'actor_id' => $user->id]);
             Auth::guard('web')->logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();

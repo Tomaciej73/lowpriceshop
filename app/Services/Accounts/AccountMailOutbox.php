@@ -15,13 +15,25 @@ use RuntimeException;
 use SensitiveParameter;
 use Throwable;
 use Illuminate\Support\Testing\Fakes\MailFake;
+use App\Services\Mail\MailConfigurationException;
+use App\Services\Mail\MailDeliveryFailure;
+use Illuminate\Support\Facades\Context;
 
 class AccountMailOutbox
 {
     public function ensureMailAvailable(): void
     {
-        if (! (Mail::getFacadeRoot() instanceof MailFake) && ! $this->isDeliverableTransport(config('mail.default'))) {
-            throw new RuntimeException('Wysyłka wiadomości uwierzytelniających wymaga skonfigurowanej poczty.');
+        if (Mail::getFacadeRoot() instanceof MailFake) {
+            return;
+        }
+        if (! $this->isDeliverableTransport(config('mail.default'))) {
+            throw new MailConfigurationException('mail_disabled');
+        }
+        if (config('mail.default') === 'smtp' && blank(config('mail.mailers.smtp.host'))) {
+            throw new MailConfigurationException('smtp_host_missing');
+        }
+        if (blank(config('mail.from.address'))) {
+            throw new MailConfigurationException('mail_sender_missing');
         }
     }
 
@@ -46,14 +58,17 @@ class AccountMailOutbox
             'account_challenge_id' => $challenge?->id,
             'payload' => $payload,
             'available_at' => now(),
+            'request_id' => Context::get('request_id'),
         ]);
+        Log::info('Dodano wiadomość do skrzynki nadawczej.', ['event' => 'mail.queued', 'delivery_id' => $delivery->id, 'request_id' => $delivery->request_id, 'user_id' => $user->id, 'message_type' => $payload['type']]);
         // The database row is the durable outbox. The minute scheduler recovers
         // delivery even when publishing to the queue is temporarily unavailable.
         $publish = function () use ($delivery): void {
             try {
                 DeliverAccountMail::dispatch($delivery->id);
+                Log::debug('Przekazano zlecenie wysyłki do kolejki.', ['event' => 'mail.dispatched', 'delivery_id' => $delivery->id, 'request_id' => $delivery->request_id]);
             } catch (Throwable $e) {
-                Log::warning('Wiadomość uwierzytelniająca oczekuje w skrzynce nadawczej.', ['delivery_id' => $delivery->id, 'error_type' => $e::class]);
+                Log::warning('Publikacja zadania nie powiodła się. Harmonogram ponowi wysyłkę ze skrzynki nadawczej.', ['event' => 'mail.dispatch_failed', 'delivery_id' => $delivery->id, 'request_id' => $delivery->request_id, 'error_type' => $e::class]);
             }
         };
         if (DB::transactionLevel() > 0) {
@@ -90,37 +105,44 @@ class AccountMailOutbox
         $claimed = AccountMailDelivery::whereKey($id)->where(fn ($query) => $this->eligible($query))
             ->update(['status' => 'processing', 'lock_token' => $lock, 'locked_at' => now()]);
         if ($claimed !== 1) {
+            Log::debug('Pominięto zlecenie wysyłki: nie jest gotowe lub obsługuje je inny proces.', ['event' => 'mail.skipped', 'delivery_id' => $id]);
             return false;
         }
         $delivery = AccountMailDelivery::whereKey($id)->where('lock_token', $lock)->firstOrFail();
         $delivery->increment('attempts');
+        $context = ['delivery_id' => $id, 'request_id' => $delivery->request_id, 'user_id' => $delivery->user_id, 'attempt' => $delivery->attempts, 'mailer' => config('mail.default')];
         try {
             $this->ensureMailAvailable();
             if ($delivery->account_challenge_id !== null) {
                 $challenge = $delivery->challenge;
                 if (! $challenge?->isActive() || ! $this->stillMatches($challenge)) {
                     $delivery->update(['status' => 'cancelled', 'payload' => null, 'lock_token' => null, 'locked_at' => null]);
+                    Log::notice('Anulowano wysyłkę: kod wygasł, został użyty lub zmieniono adres odbiorcy.', ['event' => 'mail.cancelled', ...$context]);
 
                     return false;
                 }
             }
+            Log::info('Rozpoczęto przekazywanie wiadomości do serwera pocztowego.', ['event' => 'mail.sending', ...$context]);
+            Log::debug('Parametry połączenia pocztowego.', ['event' => 'mail.transport', ...$context, 'port' => config('mail.mailers.smtp.port'), 'scheme' => config('mail.mailers.smtp.scheme'), 'verify_peer' => config('mail.mailers.smtp.verify_peer'), 'require_tls' => config('mail.mailers.smtp.require_tls'), 'custom_ca' => filled(config('mail.mailers.smtp.ca_file'))]);
             Mail::send(new AccountSecurityMail($delivery->payload));
-            $delivery->update(['status' => 'sent', 'sent_at' => now(), 'payload' => null, 'lock_token' => null, 'locked_at' => null]);
-            Log::info('Dostarczono wiadomość dotyczącą bezpieczeństwa konta.', ['delivery_id' => $delivery->id, 'user_id' => $delivery->user_id]);
+            $delivery->update(['status' => 'sent', 'sent_at' => now(), 'payload' => null, 'lock_token' => null, 'locked_at' => null, 'last_error_code' => null, 'last_error_reason' => null]);
+            Log::info('Serwer pocztowy przyjął wiadomość do dalszego doręczenia.', ['event' => 'mail.accepted', ...$context]);
 
             return true;
         } catch (Throwable $e) {
+            $failure = MailDeliveryFailure::describe($e);
             $delay = min(config('account_security.outbox.retry_max_seconds'), config('account_security.outbox.retry_seconds') * 2 ** max(0, $delivery->attempts - 1));
             $failed = $delivery->attempts >= config('account_security.outbox.attempts');
             $delivery->update([
                 'status' => $failed ? 'failed' : 'retry',
                 'available_at' => now()->addSeconds($delay),
                 'lock_token' => null, 'locked_at' => null,
+                'last_error_code' => $failure['error_code'], 'last_error_reason' => $failure['reason'],
                 ...($failed ? ['payload' => null] : []),
             ]);
             // SMTP exception text can include transport debug data. Never log
             // message bodies, codes, URLs, credentials or plaintext addresses.
-            Log::error('Nie udało się dostarczyć wiadomości dotyczącej konta.', ['delivery_id' => $id, 'error_type' => $e::class]);
+            Log::log($failed ? 'error' : 'warning', $failed ? 'Zakończono wysyłkę po wyczerpaniu limitu prób.' : 'Wysyłka nie powiodła się. Zaplanowano ponowną próbę.', ['event' => $failed ? 'mail.failed' : 'mail.retry', ...$context, ...$failure, 'retry_in_seconds' => $failed ? null : $delay]);
 
             return false;
         }

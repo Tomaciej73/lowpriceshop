@@ -23,6 +23,7 @@ use Illuminate\Validation\ValidationException;
 
 class Register extends BaseRegister
 {
+    use \App\Filament\Traits\AccountFeedback;
     protected static string $layout = 'filament.layouts.auth';
 
     public function mount(): void
@@ -52,11 +53,13 @@ class Register extends BaseRegister
                 return $user;
             });
         } catch (\Throwable $e) {
-            Log::error('Nie udało się przygotować aktywacji nowego konta.', ['error_type' => $e::class]);
+            $this->accountFeedbackLevel = 'danger';
+            Log::error('Nie udało się przygotować aktywacji nowego konta.', ['event' => 'account.registration_mail_failed', ...\App\Services\Mail\MailDeliveryFailure::describe($e)]);
             throw ValidationException::withMessages(['data.email' => __('We could not prepare the activation email. Please try again later.')]);
         }
         app(AccountSecurity::class)->rememberPending($user);
         session()->forget('url.intended');
+        \Filament\Notifications\Notification::make()->title(__('Account created. Email confirmation is required.'))->body(__('The message is queued for sending.'))->info()->send();
         $this->redirect(route('filament.admin.auth.verify-email'));
 
         return null;

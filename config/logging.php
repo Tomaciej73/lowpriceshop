@@ -4,9 +4,11 @@ use Monolog\Handler\NullHandler;
 use Monolog\Handler\StreamHandler;
 use Monolog\Handler\SyslogUdpHandler;
 use Monolog\Processor\PsrLogMessageProcessor;
-use Yoeriboven\LaravelLogDb\DatabaseLogger;
+use App\Logging\DatabaseLogFactory;
+use App\Logging\ConfigureSafeLogging;
+use App\Logging\ContainerLogFormatter;
 
-return [
+$logging = [
 
     /*
     |--------------------------------------------------------------------------
@@ -55,7 +57,7 @@ return [
 
         'stack' => [
             'driver' => 'stack',
-            'channels' => array_merge(explode(',', env('LOG_STACK', 'single')), ['db', 'stderr']),
+            'channels' => array_values(array_filter(explode(',', (string) env('LOG_STACK')))),
             'ignore_exceptions' => false,
         ],
 
@@ -76,9 +78,10 @@ return [
 
         'db' => [
             'driver' => 'custom',
-            'via' => DatabaseLogger::class,
+            'via' => DatabaseLogFactory::class,
             'connection' => env('LOG_DB_CONNECTION'), // Optional, defaults to app's DB connection
-            'days' => 7, // Optional, retention period in days
+            'days' => env('LOG_DAILY_DAYS'),
+            'level' => env('LOG_DB_LEVEL'),
         ],
 
         'slack' => [
@@ -106,7 +109,7 @@ return [
             'driver' => 'monolog',
             'level' => env('LOG_LEVEL', 'debug'),
             'handler' => StreamHandler::class,
-            'formatter' => env('LOG_STDERR_FORMATTER'),
+            'formatter' => env('LOG_STDERR_FORMATTER', ContainerLogFormatter::class),
             'with' => [
                 'stream' => 'php://stderr',
             ],
@@ -138,3 +141,12 @@ return [
     ],
 
 ];
+
+foreach ($logging['channels'] as &$channel) {
+    if (isset($channel['driver'])) {
+        $channel['tap'] = [ConfigureSafeLogging::class];
+    }
+}
+unset($channel);
+
+return $logging;

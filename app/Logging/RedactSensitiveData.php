@@ -1,0 +1,58 @@
+<?php
+
+namespace App\Logging;
+
+use Monolog\LogRecord;
+use Throwable;
+
+class RedactSensitiveData
+{
+    public function __invoke(LogRecord $record): LogRecord
+    {
+        return $record->with(message: $this->text($record->message), context: $this->clean($record->context), extra: $this->clean($record->extra));
+    }
+
+    public function clean(mixed $value, ?string $key = null): mixed
+    {
+        if ($key === 'request_id' && is_string($value) && \Illuminate\Support\Str::isUuid($value)) {
+            return $value;
+        }
+        if ($key !== null && (preg_match('/(?:password|passwd|secret|token|api[_-]?key|authorization|cookie|payload|body|credentials|snapshot)/i', $key) || in_array($key, ['code', 'code_hash'], true))) {
+            return '[ukryto]';
+        }
+        if ($value instanceof Throwable) {
+            return ['type' => $value::class, 'message' => $this->text($value->getMessage()), 'file' => basename($value->getFile()), 'line' => $value->getLine()];
+        }
+        if (is_array($value)) {
+            $result = [];
+            foreach ($value as $itemKey => $item) {
+                $result[$itemKey] = $this->clean($item, (string) $itemKey);
+            }
+            return $result;
+        }
+        if (is_string($value)) {
+            return $this->text($value);
+        }
+        // Avoid serializing arbitrary models, requests or mail messages into logs.
+        return is_object($value) ? ['type' => $value::class] : $value;
+    }
+
+    public function text(string $text): string
+    {
+        foreach (['app.key', 'database.connections.mysql.password', 'database.connections.mariadb.password', 'mail.mailers.smtp.password', 'mail.mailers.smtp.username', 'services.discovery.api_key', 'discovery.api_key'] as $name) {
+            $secret = config($name);
+            if (is_string($secret) && $secret !== '') {
+                $text = str_replace($secret, '[ukryto]', $text);
+            }
+        }
+        $text = preg_replace('~(https?://)[^\s/@:]+:[^\s/@]+@~i', '$1[ukryto]@', $text);
+        $text = preg_replace('/\b(?:Bearer|Basic)\s+[^\s"<>]+/i', '[ukryto]', $text);
+        $text = preg_replace('/\bAUTH\s+(?:PLAIN|LOGIN)\s+[^\s"<>]+/i', 'AUTH [ukryto]', $text);
+        $text = preg_replace('/((?:password|passwd|secret|token|api_key|authorization|cookie)["\x27]?\s*[:=]\s*)(?:"[^"]*"|\x27[^\x27]*\x27|[^\s,;}]+)/i', '$1[ukryto]', $text);
+        $text = preg_replace('/([?&#](?:token|code|email|password|key|api_key)=)[^\s&#"<>]+/i', '$1[ukryto]', $text);
+        $text = preg_replace('/[A-Z0-9.!#$%&\x27*+\/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i', '[e-mail ukryty]', $text);
+        $text = preg_replace('/\b(?:[a-f0-9]{64}|[0-9]{6,8})\b/i', '[ukryto]', $text);
+
+        return $text;
+    }
+}

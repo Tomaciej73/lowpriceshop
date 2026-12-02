@@ -73,6 +73,7 @@ class AccountRateLimiter
 
     private function reject(int $seconds, string $field): never
     {
+        \Illuminate\Support\Facades\Log::warning('Zablokowano operację konta po przekroczeniu limitu prób.', ['event' => 'account.rate_limited', 'actor_id' => auth()->id(), 'retry_after_seconds' => $seconds]);
         throw ValidationException::withMessages([$field => __('Too many attempts. Try again in :seconds seconds.', ['seconds' => $seconds])]);
     }
 }

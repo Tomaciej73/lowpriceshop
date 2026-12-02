@@ -60,6 +60,7 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        \App\Services\Diagnostics\DiagnosticEvents::register();
         Mail::extend('smtp', fn (array $config) => app(SmtpTransportFactory::class)->create($config));
         Livewire::addPersistentMiddleware([RequireAdministrator::class, RequireActiveAccount::class]);
         Event::listen(UserLoggedIn::class, function (UserLoggedIn $event): void {

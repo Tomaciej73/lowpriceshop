@@ -118,7 +118,8 @@ class VerifyEmail extends AccountAuthPage
         try {
             $remaining = app(AccountSecurity::class)->issue($user, AccountChallenge::VERIFY);
         } catch (Throwable $e) {
-            Log::error('Nie udało się ponownie zlecić wysyłki kodu konta.', ['user_id' => $user->id, 'error_type' => $e::class]);
+            $this->accountFeedbackLevel = 'danger';
+            Log::error('Nie udało się ponownie zlecić wysyłki kodu konta.', ['event' => 'account.resend_failed', 'user_id' => $user->id, ...\App\Services\Mail\MailDeliveryFailure::describe($e)]);
             throw ValidationException::withMessages(['data.code' => __('We could not prepare the activation email. Please try again later.')]);
         }
         if ($remaining > 0) {
@@ -128,6 +129,6 @@ class VerifyEmail extends AccountAuthPage
         $this->linkReady = false;
         $this->resendAfter = config('account_security.resend_seconds');
         $this->dispatch('activation-code-sent', seconds: $this->resendAfter);
-        Notification::make()->title(__('A new activation code has been requested.'))->success()->send();
+        Notification::make()->title(__('A new activation code has been requested.'))->body(__('The message is queued for sending.'))->info()->send();
     }
 }

@@ -33,13 +33,14 @@ COPY docker/php/php.ini /usr/local/etc/php/conf.d/zzz-php-overrides.ini
 COPY docker/php/schedule-cron /etc/cron.d/schedule-cron
 COPY docker/php/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
 COPY docker/php/start-app.sh /start-app.sh
+COPY docker/php/sync-env.sh /sync-env.sh
 COPY docker/php/start-cron.sh /start-cron.sh
 
 RUN rm -rf /var/www/html \
     && ln -s /app/public /var/www/html \
     && a2enmod rewrite \
     && chmod 0644 /etc/cron.d/schedule-cron \
-    && chmod +x /start-app.sh /start-cron.sh \
+    && chmod +x /start-app.sh /start-cron.sh /sync-env.sh \
     && touch /var/log/cron.log \
     && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views \
         storage/framework/testing storage/logs storage/app/public

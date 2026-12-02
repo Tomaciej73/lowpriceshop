@@ -33,6 +33,8 @@ Homestead.yaml
 auth.json
 
 # Tests and CI
+/diagnostyka-*.txt
+/diagnostyka-*.log
 /.phpunit.cache
 .phpunit.result.cache
 .phpactor.json

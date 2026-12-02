@@ -8,6 +8,7 @@ use Illuminate\Contracts\Support\Htmlable;
 
 abstract class AccountAuthPage extends SimplePage
 {
+    use \App\Filament\Traits\AccountFeedback;
     protected static string $layout = 'filament.layouts.auth';
 
     public ?array $data = [];

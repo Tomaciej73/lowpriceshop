@@ -99,8 +99,11 @@ class NotificationsHelper
             try {
                 $user->notifyNow($notification, [$service['channel']]);
                 $results[$serviceName] = null;
+                \Illuminate\Support\Facades\Log::info('Przekazano testowe powiadomienie do wybranej usługi.', ['event' => 'notification.test_sent', 'actor_id' => $user->id, 'service' => $serviceName]);
             } catch (Throwable $e) {
-                $results[$serviceName] = $e->getMessage();
+                $failure = $serviceName === NotificationMethods::Mail->value ? \App\Services\Mail\MailDeliveryFailure::describe($e) : ['error_type' => $e::class];
+                \Illuminate\Support\Facades\Log::error('Wysyłka testowego powiadomienia nie powiodła się.', ['event' => 'notification.test_failed', 'actor_id' => $user->id, 'service' => $serviceName, ...$failure]);
+                $results[$serviceName] = $failure['reason'] ?? app(\App\Logging\RedactSensitiveData::class)->text($e->getMessage());
             }
         }
 

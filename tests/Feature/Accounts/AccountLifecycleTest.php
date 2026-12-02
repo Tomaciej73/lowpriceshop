@@ -235,7 +235,7 @@ class AccountLifecycleTest extends TestCase
         $outbox = app(AccountMailOutbox::class);
         $this->assertFalse($outbox->deliver($delivery->id));
         $this->assertSame('retry', $delivery->fresh()->status);
-        Log::shouldHaveReceived('error')->withArgs(fn (string $message, array $context): bool => ! str_contains(json_encode($context), $secret))->once();
+        Log::shouldHaveReceived('log')->withArgs(fn (string $level, string $message, array $context): bool => $level === 'warning' && $context['event'] === 'mail.retry' && ! str_contains(json_encode($context), $secret))->once();
         $this->travel(61)->seconds();
         Mail::swap(new \Illuminate\Mail\MailManager(app()));
         Mail::fake();
