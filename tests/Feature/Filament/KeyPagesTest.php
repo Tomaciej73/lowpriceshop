@@ -26,10 +26,11 @@ class KeyPagesTest extends TestCase
         ]);
     }
 
-    public function test_homepage_redirects()
+    public function test_homepage_is_public()
     {
         $this->get('/')
-            ->assertRedirect(route('filament.admin.pages.home-dashboard'));
+            ->assertOk()
+            ->assertSee(route('filament.admin.auth.login'));
     }
 
     public function test_admin_requires_login()

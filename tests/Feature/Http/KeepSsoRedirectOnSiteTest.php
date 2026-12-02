@@ -34,7 +34,7 @@ class KeepSsoRedirectOnSiteTest extends TestCase
         // The SSO plugin routes use the web group, as the home route does.
         $this->withSession([KeepSsoRedirectOnSite::SESSION_KEY => $url])
             ->get('/')
-            ->assertRedirect();
+            ->assertOk();
 
         $this->assertSame($kept ? $url : null, session(KeepSsoRedirectOnSite::SESSION_KEY));
     }

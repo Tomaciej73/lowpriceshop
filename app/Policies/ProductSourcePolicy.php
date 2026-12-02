@@ -12,7 +12,7 @@ class ProductSourcePolicy
      */
     public function viewAny(User $user): bool
     {
-        return true;
+        return $user->isAdmin();
     }
 
     /**
@@ -28,7 +28,7 @@ class ProductSourcePolicy
      */
     public function create(User $user): bool
     {
-        return true;
+        return $user->isAdmin();
     }
 
     /**
@@ -73,6 +73,6 @@ class ProductSourcePolicy
 
     protected function userOwnsProductSource(User $user, ProductSource $productSource): bool
     {
-        return $productSource->user_id === $user->getKey();
+        return $user->isAdmin() && $productSource->user_id === $user->getKey();
     }
 }

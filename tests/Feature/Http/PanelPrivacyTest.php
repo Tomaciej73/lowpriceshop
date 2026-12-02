@@ -126,7 +126,7 @@ class PanelPrivacyTest extends TestCase
 
     public function test_source_search_redirects_without_the_query_and_keeps_source_state_separate(): void
     {
-        $user = User::factory()->create();
+        $user = User::factory()->admin()->create();
         $this->actingAs($user);
         $first = ProductSource::factory()->create(['user_id' => $user->id]);
         $second = ProductSource::factory()->create(['user_id' => $user->id]);

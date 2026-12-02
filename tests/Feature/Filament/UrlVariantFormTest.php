@@ -404,6 +404,7 @@ class UrlVariantFormTest extends TestCase
 
     public function test_store_test_modal_lists_variants()
     {
+        $this->actingAs(User::factory()->admin()->create());
         $component = Livewire::test(EditStore::class, ['record' => $this->store->getKey()])
             ->mountAction('test')
             ->call('runScrape', self::URL)

@@ -20,7 +20,7 @@ class ProductSourceApiTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->user = User::factory()->create();
+        $this->user = User::factory()->admin()->create();
         $token = $this->user->createToken('test-token')->plainTextToken;
         $this->withHeaders(['Authorization' => 'Bearer '.$token]);
 

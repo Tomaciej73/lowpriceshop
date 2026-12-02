@@ -42,9 +42,18 @@ class StoreUrl implements DataAwareRule, ValidationRule
             return;
         }
 
+        $invalidTarget = false;
+        (new PublicHttpUrl)->validate($attribute, $value, function (string $message) use ($fail, &$invalidTarget): void {
+            $invalidTarget = true;
+            $fail($message);
+        });
+        if ($invalidTarget) {
+            return;
+        }
+
         // When AI self-healing is enabled, defer store/scrape validation to
         // Url::createFromUrl, which builds or repairs the store config via AI and
-        // surfaces its own error if it ultimately cannot. Only URL format is enforced here.
+        // surfaces its own error if it ultimately cannot. The public target check still applies.
         if (IntegrationHelper::isFeatureEnabled(AiFeature::Healing)) {
             return;
         }

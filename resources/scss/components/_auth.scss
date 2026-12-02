@@ -6,6 +6,21 @@
     min-block-size: 100svh;
 }
 
+.auth-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-block-end: 0.75rem;
+
+    > a {
+        color: var(--cw-sub);
+        font-size: 0.8125rem;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+    }
+}
+
 .auth-bg {
     inset-block: 0;
     inset-inline-end: 0;
@@ -16,4 +31,9 @@
 
 .auth-frame {
     box-shadow: 12px 0 48px rgba(2, 6, 23, 0.24) !important;
+}
+
+.auth-page .auth-frame {
+    align-items: safe center;
+    overflow-y: auto;
 }

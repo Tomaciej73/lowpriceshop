@@ -57,28 +57,28 @@ class StoreUrlTest extends TestCase
     public function test_accepts_missing_price_when_store_treats_it_as_out_of_stock(): void
     {
         Store::factory()->create([
-            'domains' => [['domain' => 'shop.test']],
+            'domains' => [['domain' => '93.184.216.34']],
             'settings' => ['scraper_service' => 'http', 'missing_price_out_of_stock' => true],
         ]);
         $this->mockScrape('', 'Out of Stock Product');
 
-        $this->assertSame([], $this->runRule('https://shop.test/p', createStore: false));
+        $this->assertSame([], $this->runRule('https://93.184.216.34/p', createStore: false));
     }
 
     public function test_rejects_missing_price_when_store_setting_is_off(): void
     {
         Store::factory()->create([
-            'domains' => [['domain' => 'shop.test']],
+            'domains' => [['domain' => '93.184.216.34']],
             'settings' => ['scraper_service' => 'http'],
         ]);
         $this->mockScrape('', 'Out of Stock Product');
 
-        $this->assertContains('The url does not contain a valid title or price', $this->runRule('https://shop.test/p', createStore: false));
+        $this->assertContains('The url does not contain a valid title or price', $this->runRule('https://93.184.216.34/p', createStore: false));
     }
 
     public function test_rejects_unknown_domain_when_healing_disabled(): void
     {
-        $failures = $this->runRule('https://unknown.test/p', createStore: false);
+        $failures = $this->runRule('https://93.184.216.34/p', createStore: false);
 
         $this->assertContains('The domain does not belong to any stores', $failures);
     }
@@ -87,7 +87,7 @@ class StoreUrlTest extends TestCase
     {
         $this->enableHealing();
 
-        $failures = $this->runRule('https://unknown.test/p', createStore: false);
+        $failures = $this->runRule('https://93.184.216.34/p', createStore: false);
 
         $this->assertSame([], $failures);
     }

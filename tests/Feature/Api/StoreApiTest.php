@@ -21,7 +21,7 @@ class StoreApiTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->user = User::factory()->create();
+        $this->user = User::factory()->admin()->create();
         $token = $this->user->createToken('test-token')->plainTextToken;
         $this->withHeaders(['Authorization' => 'Bearer '.$token]);
     }
@@ -319,7 +319,7 @@ class StoreApiTest extends TestCase
         ]);
     }
 
-    public function test_any_user_can_update_a_store_they_did_not_create(): void
+    public function test_admin_can_update_a_store_they_did_not_create(): void
     {
         $other = User::factory()->create();
         $store = Store::factory()->create(['user_id' => $other->id]);
@@ -371,7 +371,9 @@ class StoreApiTest extends TestCase
      */
     public function test_non_admin_cannot_delete_a_store_even_one_they_created(): void
     {
-        $mine = Store::factory()->create(['user_id' => $this->user->id]);
+        $user = User::factory()->create();
+        Sanctum::actingAs($user, ['*']);
+        $mine = Store::factory()->create(['user_id' => $user->id]);
         $theirs = Store::factory()->create(['user_id' => User::factory()->create()->id]);
 
         foreach ([$mine, $theirs] as $store) {

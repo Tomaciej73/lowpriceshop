@@ -1,9 +1,9 @@
 import pbChart from "./pbChart.js";
 window.pbChart = pbChart;
 
-const clipboard = new ClipboardJS('.copy-to-clipboard');
+const clipboard = window.ClipboardJS ? new window.ClipboardJS('.copy-to-clipboard') : null;
 
-clipboard.on('success', (event) => {
+clipboard?.on('success', (event) => {
     // ClipboardJS selects the target to run execCommand('copy'); clear the
     // highlight once the copy has completed.
     event.clearSelection?.();

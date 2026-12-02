@@ -4,6 +4,7 @@ namespace App\Providers\Filament;
 
 use App\Filament\Pages\HomeDashboard;
 use App\Filament\Pages\Login;
+use App\Filament\Pages\Register;
 use App\Filament\Pages\StatusPage;
 use App\Filament\Plugins\ApiKeyPlugin;
 use App\Filament\Resources\ApiKeyResource;
@@ -51,6 +52,7 @@ class AdminPanelProvider extends PanelProvider
             ->brandLogoHeight('2.5rem')
             ->favicon(BrandAssets::url('favicon.ico'))
             ->login(Login::class)
+            ->registration(config('cenowiec.registration_enabled') ? Register::class : null)
             // Warn before leaving a form with unsaved changes.
             ->unsavedChangesAlerts()
             ->maxContentWidth(MaxWidth::Full)

@@ -7,6 +7,7 @@ use App\Dto\VariantFilterDto;
 use App\Enums\CheckFailureReason;
 use App\Enums\StockStatus;
 use App\Events\AvailabilityChangedEvent;
+use App\Rules\PublicHttpUrl;
 use App\Services\AiConfigHealer;
 use App\Services\AiScrapeEnhancer;
 use App\Services\AutoCreateStore;
@@ -26,6 +27,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Support\Uri;
 
@@ -546,6 +548,11 @@ class Url extends Model
      */
     protected static function scrapeAndResolveStore(string $url, bool $createStore = true, ?int $userId = null, ?VariantFilterDto $variant = null): array
     {
+        // Check again when a queued job or a saved search result is consumed.
+        if (Validator::make(['url' => $url], ['url' => [new PublicHttpUrl]])->fails()) {
+            return ['store' => null, 'scrape' => [], 'isUnavailable' => false];
+        }
+
         if ($createStore) {
             AutoCreateStore::createStoreFromUrl($url, $userId);
         }

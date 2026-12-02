@@ -16,6 +16,11 @@ class StatusPage extends Page
 
     protected static bool $shouldRegisterNavigation = false;
 
+    public static function canAccess(): bool
+    {
+        return auth()->user()?->isAdmin() ?? false;
+    }
+
     public static function getRoutePath(): string
     {
         return static::$routePath;

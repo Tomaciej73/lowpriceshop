@@ -105,6 +105,8 @@ class UrlVariantApiTest extends TestCase
 
     public function test_store_api_accepts_a_variants_strategy()
     {
+        $admin = User::factory()->admin()->create();
+        $this->withToken($admin->createToken('test-only', ['*'])->plainTextToken);
         $response = $this->postJson('/api/stores', [
             'name' => 'Variant store',
             'domains' => [['domain' => 'variants.example']],

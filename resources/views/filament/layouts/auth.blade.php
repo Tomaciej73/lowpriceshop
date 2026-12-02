@@ -44,7 +44,10 @@
                     },
                 ])
             >
-                <div class="flex justify-end pb-3"><livewire:locale-switcher /></div>
+                <div class="auth-nav">
+                    <a href="{{ route('home') }}">{{ __('Back to home') }}</a>
+                    <livewire:locale-switcher />
+                </div>
                 <div class="p-0 md:p-8">
                     {{ $slot }}
                 </div>

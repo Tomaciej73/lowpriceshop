@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Enums\NotificationMethods;
 use App\Filament\Resources\ProductResource;
 use App\Filament\Resources\UserResource;
+use App\Http\Middleware\RequireAdministrator;
 use App\Models\Product;
 use App\Models\ProductSource;
 use App\Models\Store;
@@ -36,6 +37,7 @@ use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use Jez500\WebScraperForLaravel\WebScraperHttp;
+use Livewire\Livewire;
 use Yoeriboven\LaravelLogDb\Models\LogMessage;
 
 class AppServiceProvider extends ServiceProvider
@@ -53,6 +55,7 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        Livewire::addPersistentMiddleware([RequireAdministrator::class]);
         $this->registerPolicies();
         $this->doNotStoreOidcTokens();
         $this->registerFilamentSettings();

@@ -6,30 +6,29 @@ use App\Models\Store;
 use App\Models\User;
 
 /**
- * Stores are shared by all users. Any user can view, create and edit any store.
- * Only an admin can delete a store, because a delete removes every user's URLs and
- * prices for that store.
+ * Shared scraping rules and credentials are managed by administrators.
+ * Product URL imports can still create deterministic store rules internally.
  */
 class StorePolicy
 {
     public function viewAny(User $user): bool
     {
-        return true;
+        return $user->isAdmin();
     }
 
     public function view(User $user, Store $store): bool
     {
-        return true;
+        return $user->isAdmin();
     }
 
     public function create(User $user): bool
     {
-        return true;
+        return $user->isAdmin();
     }
 
     public function update(User $user, Store $store): bool
     {
-        return true;
+        return $user->isAdmin();
     }
 
     public function delete(User $user, Store $store): bool

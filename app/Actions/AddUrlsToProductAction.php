@@ -6,7 +6,9 @@ use App\Dto\VariantFilterDto;
 use App\Jobs\AddUrlToProductJob;
 use App\Models\Product;
 use App\Models\Url;
+use App\Rules\PublicHttpUrl;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Support\Facades\Validator;
 
 /**
  * Add several URLs to a product at once (#206). Each URL is scraped by a queued job,
@@ -89,6 +91,6 @@ class AddUrlsToProductAction
     public static function isValidUrl(string $url): bool
     {
         return filter_var($url, FILTER_VALIDATE_URL) !== false
-            && in_array(strtolower((string) parse_url($url, PHP_URL_SCHEME)), ['http', 'https'], true);
+            && Validator::make(['url' => $url], ['url' => [new PublicHttpUrl]])->passes();
     }
 }

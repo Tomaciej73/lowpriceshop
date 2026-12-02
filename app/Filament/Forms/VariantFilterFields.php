@@ -5,6 +5,7 @@ namespace App\Filament\Forms;
 use App\Actions\AddUrlsToProductAction;
 use App\Dto\VariantDto;
 use App\Enums\Icons;
+use App\Rules\PublicHttpUrl;
 use App\Services\ScrapeUrl;
 use Closure;
 use Filament\Forms\Components\Actions\Action;
@@ -15,6 +16,7 @@ use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Notifications\Notification;
+use Illuminate\Support\Facades\Validator;
 use Throwable;
 
 /**
@@ -169,6 +171,10 @@ class VariantFilterFields
      */
     public static function detect(string $url): ?array
     {
+        if (Validator::make(['url' => $url], ['url' => [new PublicHttpUrl]])->fails()) {
+            return null;
+        }
+
         try {
             $scrape = ScrapeUrl::new($url)
                 ->setSendUiNotifications(false)

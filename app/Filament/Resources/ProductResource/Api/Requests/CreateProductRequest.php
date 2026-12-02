@@ -4,6 +4,7 @@ namespace App\Filament\Resources\ProductResource\Api\Requests;
 
 use App\Enums\Statuses;
 use App\Filament\Resources\ProductResource;
+use App\Rules\PublicHttpUrl;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Fluent;
@@ -28,7 +29,7 @@ class CreateProductRequest extends FormRequest
     {
         return [
             'title' => 'required',
-            'url' => 'required|url',
+            'url' => ['bail', 'required', 'url', new PublicHttpUrl],
             // Only the caller's own products. Another user's product fails like a missing one.
             'product_id' => ['nullable', 'integer', Rule::exists('products', 'id')->where('user_id', $this->user()?->getKey())],
             'image' => 'nullable|url',

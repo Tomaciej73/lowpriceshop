@@ -9,6 +9,7 @@ use App\Filament\Actions\RowActionMenu;
 use App\Filament\Concerns\HasScraperTrait;
 use App\Filament\Resources\ProductSourceResource\Pages;
 use App\Filament\Traits\HasTranslatedLabels;
+use App\Http\Middleware\RequireAdministrator;
 use App\Models\ProductSource;
 use App\Rules\ContainsSearchTermPlaceholder;
 use Filament\Forms;
@@ -22,6 +23,8 @@ use Illuminate\Database\Eloquent\Builder;
 
 class ProductSourceResource extends Resource
 {
+    protected static string|array $routeMiddleware = [RequireAdministrator::class];
+
     use HasScraperTrait, HasTranslatedLabels;
 
     protected static ?string $model = ProductSource::class;

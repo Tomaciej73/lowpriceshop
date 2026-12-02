@@ -18,6 +18,7 @@ use App\Filament\Resources\StoreResource\Pages\EditStore;
 use App\Filament\Resources\StoreResource\Pages\ListStores;
 use App\Filament\Traits\FormHelperTrait;
 use App\Filament\Traits\HasTranslatedLabels;
+use App\Http\Middleware\RequireAdministrator;
 use App\Models\Store;
 use App\Models\Url;
 use App\Providers\Filament\AdminPanelProvider;
@@ -54,6 +55,8 @@ use Illuminate\Support\HtmlString;
 
 class StoreResource extends Resource
 {
+    protected static string|array $routeMiddleware = [RequireAdministrator::class];
+
     use FormHelperTrait, HasTranslatedLabels;
     use HasPastPricesFields;
     use HasScraperTrait;
