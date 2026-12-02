@@ -15,7 +15,6 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Forms\Get;
-use Illuminate\Support\HtmlString;
 
 trait HasScraperTrait
 {
@@ -82,15 +81,15 @@ trait HasScraperTrait
                 ->label(__('Scraper service'))
                 ->options(ScraperService::class)
                 ->descriptions([
-                    ScraperService::Http->value => 'Fast. Reads the HTML that the store sends. Use it for the JSON strategy',
-                    ScraperService::Api->value => 'Slower. Loads the page in a browser, for pages that build their content with JavaScript',
+                    ScraperService::Http->value => __('Fast. Reads the HTML that the store sends. Use it for the JSON strategy'),
+                    ScraperService::Api->value => __('Slower. Loads the page in a browser, for pages that build their content with JavaScript'),
                 ])
                 ->reactive()
                 ->default(ScraperService::Http),
 
             Textarea::make('settings.scraper_service_settings')
                 ->label(__('Browser options'))
-                ->hint(new HtmlString('One option per line. <a href="https://github.com/jez500/seleniumbase-scrapper#api-endpoints" target="_blank" class="underline">Read the docs</a>'))
+                ->hint(__('One option per line.'))
                 ->hidden(fn (Get $get) => $get('settings.scraper_service') !== ScraperService::Api->value)
                 ->rows(4)
                 ->placeholder("device=Desktop Firefox\nsleep=1000"),

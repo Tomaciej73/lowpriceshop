@@ -36,15 +36,15 @@ def get_cached_result(cache_key, cache_dir, cache_ttl):
                 # Check if cache has expired
                 age = time.time() - cache_entry['timestamp']
                 if age > cache_ttl:
-                    logger.info(f"Cache expired (age: {age:.1f}s, TTL: {cache_ttl}s)")
+                    logger.info(f"Wpis pamięci podręcznej wygasł (wiek: {age:.1f} s, limit: {cache_ttl} s)")
                     return None
                 return cache_entry['data']
             else:
                 # Old cache format without timestamp - treat as expired
-                logger.info("Cache entry has old format without timestamp, treating as expired")
+                logger.info("Wpis pamięci podręcznej ma stary format bez daty zapisu; uznano go za wygasły")
                 return None
         except Exception as e:
-            logger.warning(f"Failed to read cache: {e}")
+            logger.warning(f"Nie udało się odczytać pamięci podręcznej: {e}")
     return None
 
 
@@ -59,7 +59,7 @@ def save_to_cache(cache_key, data, cache_dir):
         with open(cache_file, 'w') as f:
             json.dump(cache_entry, f)
     except Exception as e:
-        logger.warning(f"Failed to save cache: {e}")
+        logger.warning(f"Nie udało się zapisać danych w pamięci podręcznej: {e}")
 
 
 def parse_bool_param(value, default):
@@ -195,7 +195,7 @@ def reap_abandoned_child_processes():
             if popen.poll() is not None:
                 reaped += 1
         except Exception as e:  # noqa: BLE001 - reaping must never raise
-            logger.debug(f"Could not poll abandoned child process: {e}")
+            logger.debug(f"Nie udało się sprawdzić stanu osieroconego procesu potomnego: {e}")
 
     # Drop the reaped entries from the module-level list so it cannot grow.
     cleanup = getattr(subprocess, '_cleanup', None)
@@ -203,8 +203,8 @@ def reap_abandoned_child_processes():
         try:
             cleanup()
         except Exception as e:  # noqa: BLE001
-            logger.debug(f"subprocess._cleanup() failed: {e}")
+            logger.debug(f"Błąd porządkowania procesów potomnych (subprocess._cleanup): {e}")
 
     if reaped:
-        logger.info(f"Reaped {reaped} abandoned child process(es)")
+        logger.info(f"Usunięto zakończone procesy potomne: {reaped}")
     return reaped

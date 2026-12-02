@@ -44,6 +44,7 @@ class ScheduleHelperTest extends TestCase
         $english = ScheduleHelper::parseCronExpression('0 6 * * *');
 
         SettingsHelper::setSetting('default_locale_settings.locale', 'de_DE');
+        app()->setLocale('de_DE');
         $german = ScheduleHelper::parseCronExpression('0 6 * * *');
 
         $this->assertNotSame(ScheduleHelper::getInvalidCronText(), $english);
@@ -56,5 +57,31 @@ class ScheduleHelperTest extends TestCase
         SettingsHelper::setSetting('default_locale_settings.locale', 'de_DE');
 
         $this->assertSame(ScheduleHelper::getInvalidCronText(), ScheduleHelper::parseCronExpression('not a cron'));
+    }
+
+    public function test_schedule_text_follows_ui_language_independently_of_price_format(): void
+    {
+        SettingsHelper::setSetting('default_locale_settings.locale', 'en_US');
+        app()->setLocale('en');
+        $english = ScheduleHelper::parseCronExpression('0 6 * * *');
+
+        app()->setLocale('pl');
+        $polish = ScheduleHelper::parseCronExpression('0 6 * * *');
+
+        $this->assertNotSame($english, $polish);
+        $this->assertNotSame(ScheduleHelper::getInvalidCronText(), $polish);
+        $this->assertSame('en_US', SettingsHelper::getSetting('default_locale_settings.locale'));
+    }
+
+    public function test_polish_schedule_descriptions_use_correct_word_forms(): void
+    {
+        app()->setLocale('pl');
+
+        $this->assertSame('Codziennie o 6:00', ScheduleHelper::parseCronExpression('0 6 * * *'));
+        $this->assertSame('Co 15 minut', ScheduleHelper::parseCronExpression('*/15 * * * *'));
+        $this->assertSame('Co 21 minut', ScheduleHelper::parseCronExpression('*/21 * * * *'));
+        $this->assertSame('W poniedziałek o 6:00', ScheduleHelper::parseCronExpression('0 6 * * 1'));
+        $this->assertSame('1. dnia każdego miesiąca o 6:00', ScheduleHelper::parseCronExpression('0 6 1 * *'));
+        $this->assertSame('Co rok 1 stycznia o 6:00', ScheduleHelper::parseCronExpression('0 6 1 1 *'));
     }
 }

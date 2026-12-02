@@ -29,7 +29,7 @@ class SearchService:
     def __init__(self) -> None:
         self._semaphore = asyncio.Semaphore(settings.MAX_CONCURRENT_SCRAPES)
         self._backend = self._detect_backend()
-        logger.info("Search backend: %s", self._backend)
+        logger.info("Moduł wyszukiwania: %s", self._backend)
 
     @staticmethod
     def _detect_backend() -> str:
@@ -52,7 +52,7 @@ class SearchService:
             cc.upper() for cc in countries if cc.upper() in COUNTRY_INFO
         ]
         if not valid_countries:
-            logger.warning("No valid country codes: %s", countries)
+            logger.warning("Brak prawidłowych kodów krajów: %s", countries)
             return {}
 
         per_country = max(1, min(max_results, 100))
@@ -66,7 +66,7 @@ class SearchService:
         grouped: dict[str, list[dict[str, Any]]] = {}
         for cc, result in zip(valid_countries, results_list):
             if isinstance(result, BaseException):
-                logger.error("Search failed for country=%s: %s", cc, result)
+                logger.error("Wyszukiwanie dla kraju %s nie powiodło się: %s", cc, result)
                 grouped[cc] = []
             else:
                 grouped[cc] = result
@@ -82,7 +82,7 @@ class SearchService:
         """Search a single country using the configured backend."""
         async with self._semaphore:
             logger.info(
-                "Searching [%s]: query=%r country=%s max=%d",
+                "Wyszukiwanie [%s]: zapytanie=%r, kraj=%s, limit=%d",
                 self._backend, query, country_code, max_results,
             )
 
@@ -110,7 +110,7 @@ class SearchService:
             tagged.append(item)
 
         logger.info(
-            "Found %d results for country=%s (%d reputable)",
+            "Znaleziono %d wyników dla kraju %s (od zaufanych sklepów: %d)",
             len(tagged), country_code,
             sum(1 for r in tagged if r["is_reputable"]),
         )
@@ -225,12 +225,12 @@ class SearchService:
         )
 
         if not search_queries:
-            logger.warning("No search terms provided")
+            logger.warning("Nie podano frazy wyszukiwania")
             return {}
 
         for i, q in enumerate(search_queries):
             logger.info(
-                "Structured search attempt %d/%d: query=%r",
+                "Próba wyszukiwania %d/%d: zapytanie=%r",
                 i + 1, len(search_queries), q,
             )
             grouped = await self.search(
@@ -249,18 +249,18 @@ class SearchService:
 
             if total_filtered > 0:
                 logger.info(
-                    "Structured search succeeded on attempt %d: query=%r, %d results after filtering",
+                    "Wyszukiwanie zakończone powodzeniem w próbie %d: zapytanie=%r, liczba wyników po filtrowaniu: %d",
                     i + 1, q, total_filtered,
                 )
                 return filtered_grouped
 
             logger.info(
-                "Attempt %d yielded 0 results after filtering, trying next query",
+                "Próba %d: brak wyników po filtrowaniu; przejście do kolejnego zapytania",
                 i + 1,
             )
 
         # A failed identifier match must not return unrelated products.
-        logger.warning("All structured search queries exhausted without a match")
+        logger.warning("Wyczerpano warianty wyszukiwania bez znalezienia dopasowania")
         return {cc: [] for cc in countries}
 
     @staticmethod

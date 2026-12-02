@@ -13,9 +13,10 @@ return [
     |
     */
 
-    'password' => 'Hasło musi mieć przynajmniej sześć znaków i zgadzać się z potwierdzeniem.',
+    'password' => 'Hasło nie spełnia wymagań lub nie zgadza się z potwierdzeniem.',
     'reset'    => 'Hasło zostało zresetowane!',
-    'sent'     => 'Przypomnienie hasła zostało wysłane!',
+    'sent'     => 'Wysłano wiadomość z linkiem do zresetowania hasła.',
+    'throttled' => 'Poczekaj chwilę przed kolejną próbą zresetowania hasła.',
     'token'    => 'Token resetowania hasła jest nieprawidłowy.',
     'user'     => 'Nie znaleziono użytkownika z takim adresem e-mail.',
 

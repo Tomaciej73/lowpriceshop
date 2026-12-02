@@ -60,8 +60,8 @@ class TestDiscordAction extends Action
         try {
             $response = DiscordChannel::sendRequest(
                 $webhookUrl,
-                'Test Cenowiec notification',
-                'This is a test notification from Cenowiec',
+                __('Test notification from :app', ['app' => config('app.name')]),
+                __('This is a test notification from :app.', ['app' => config('app.name')]),
                 url('/')
             );
 

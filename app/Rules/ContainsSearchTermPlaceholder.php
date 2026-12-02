@@ -16,7 +16,7 @@ class ContainsSearchTermPlaceholder implements ValidationRule
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
         if (! str_contains($value, ':search_term')) {
-            $fail('The :attribute must contain :search_term placeholder');
+            $fail(__('The :attribute must contain :search_term placeholder'));
         }
     }
 }

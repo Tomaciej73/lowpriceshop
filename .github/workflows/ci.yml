@@ -19,6 +19,8 @@ jobs:
         options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=3
     steps:
       - uses: actions/checkout@v7
+      - name: Check Polish translations
+        run: python3 scripts/check-translations.py
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'

@@ -20,6 +20,7 @@ use App\Services\Helpers\SettingsHelper;
 use App\Services\Oidc\OidcClaims;
 use App\Services\Scrapers\Utf8WebScraperHttp;
 use ChrisReedIO\Socialment\Models\ConnectedAccount;
+use Filament\Actions\StaticAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Field;
 use Filament\Infolists\Components\Entry;
@@ -76,6 +77,7 @@ class AppServiceProvider extends ServiceProvider
         Column::configureUsing(fn (Column $column) => $column->translateLabel());
         BaseFilter::configureUsing(fn (BaseFilter $filter) => $filter->translateLabel());
         Entry::configureUsing(fn (Entry $entry) => $entry->translateLabel());
+        StaticAction::configureUsing(fn (StaticAction $action) => $action->translateLabel());
 
         FilamentView::registerRenderHook(
             PanelsRenderHook::HEAD_END,
@@ -108,7 +110,7 @@ class AppServiceProvider extends ServiceProvider
 
         Filament::registerUserMenuItems([
             MenuItem::make()
-                ->label(__('Account settings'))
+                ->label(fn (): string => __('Account settings'))
                 ->url(fn () => '/admin/users/'.auth()->id().'/edit')
                 ->icon('heroicon-s-cog'),
         ]);

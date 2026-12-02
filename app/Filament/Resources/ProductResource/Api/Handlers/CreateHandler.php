@@ -61,7 +61,7 @@ class CreateHandler extends Handlers
         }
 
         return response()->json([
-            'message' => 'Unable to create product, check the logs',
+                'message' => __('Unable to create product, check the logs'),
         ], 422);
     }
 }

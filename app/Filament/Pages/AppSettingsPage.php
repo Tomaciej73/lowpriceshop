@@ -497,14 +497,9 @@ class AppSettingsPage extends SettingsPage
         return self::makeSection('Logging', __('How long log messages are kept.'), [
             Select::make('log_retention_days')
                 ->label(__('Log retention days'))
-                ->options([
-                    7 => '7 days',
-                    14 => '14 days',
-                    30 => '30 days',
-                    90 => '90 days',
-                    180 => '180 days',
-                    365 => '365 days',
-                ])
+                ->options(fn (): array => collect([7, 14, 30, 90, 180, 365])
+                    ->mapWithKeys(fn (int $days): array => [$days => trans_choice(':count day|:count days', $days)])
+                    ->all())
                 ->hintIcon(Icons::Help->value, __('How many days to keep logs for'))
                 ->required(),
         ]);
@@ -559,7 +554,7 @@ class AppSettingsPage extends SettingsPage
             [
                 TextInput::make('token')
                     ->label(__('Pushover token'))
-                    ->hint(new HtmlString('<a href="https://pushover.net/apps/build" target="_blank">Create an application</a>'))
+                    ->hint(new HtmlString('<a href="https://pushover.net/apps/build" target="_blank">'.e(__('Create an application')).'</a>'))
                     ->required(),
             ],
             __('Push notifications via Pushover'),
@@ -624,7 +619,7 @@ class AppSettingsPage extends SettingsPage
                     ->label(__('Bot token'))
                     ->password()
                     ->required()
-                    ->hint(new HtmlString('<a href="https://t.me/botfather" target="_blank">Create a bot</a>'))
+                    ->hint(new HtmlString('<a href="https://t.me/botfather" target="_blank">'.e(__('Create a bot')).'</a>'))
                     ->hintIcon(Icons::Help->value, __('Create a bot with @BotFather and paste the token here. Each user then adds their own chat id in their profile.'))
                     ->suffixAction(
                         TestTelegramAction::make()
@@ -710,34 +705,20 @@ class AppSettingsPage extends SettingsPage
                     ->label(__('Cache duration'))
                     ->required()
                     ->hintIcon(Icons::Help->value, __('How long to keep the parsed search results in the cache'))
-                    ->options([
-                        1 => '1 day',
-                        7 => '7 days',
-                        14 => '14 days',
-                        30 => '30 days',
-                        90 => '90 days',
-                        180 => '180 days',
-                        365 => '365 days',
-                    ])
+                    ->options(fn (): array => collect([1, 7, 14, 30, 90, 180, 365])
+                        ->mapWithKeys(fn (int $days): array => [$days => trans_choice(':count day|:count days', $days)])
+                        ->all())
                     ->default(UrlResearch::DEFAULT_PRUNE_DAYS),
                 Select::make('max_pages')
                     ->label(__('How many pages of results to fetch'))
                     ->required()
                     ->hintIcon(Icons::Help->value, __('The more pages you fetch, the longer it will take to search'))
-                    ->options(options: [
-                        1 => '1 page',
-                        2 => '2 pages',
-                        3 => '3 pages',
-                        4 => '4 pages',
-                        5 => '5 pages',
-                        10 => '10 pages',
-                        20 => '20 pages',
-                        50 => '50 pages',
-                        100 => '100 pages',
-                    ])
+                    ->options(fn (): array => collect([1, 2, 3, 4, 5, 10, 20, 50, 100])
+                        ->mapWithKeys(fn (int $pages): array => [$pages => trans_choice(':count page|:count pages', $pages)])
+                        ->all())
                     ->default(SearchService::DEFAULT_MAX_PAGES),
             ],
-            new HtmlString('Automatically search for additional products urls via <a href="https://searxng.org/" target="_blank">SearXng</a>'),
+            new HtmlString(e(__('Automatically search for additional product URLs via :service.', ['service' => 'SearXNG']))),
         );
     }
 
@@ -760,7 +741,7 @@ class AppSettingsPage extends SettingsPage
                     ->label(__('Providers'))
                     ->addActionLabel(__('Add provider'))
                     ->collapsible()
-                    ->itemLabel(fn (array $state): string => $state['name'] ?? 'Provider')
+                    ->itemLabel(fn (array $state): string => filled($state['name'] ?? null) ? $state['name'] : __('Provider'))
                     ->extraItemActions([
                         Action::make('testProvider')
                             ->icon('heroicon-m-signal')
@@ -868,7 +849,7 @@ class AppSettingsPage extends SettingsPage
                 ->helperText(__('Leave empty to use default model'))
                 ->options(fn (Get $get): array => collect($get('providers') ?? [])
                     ->filter(fn ($p): bool => filled($p['id'] ?? null))
-                    ->mapWithKeys(fn ($p): array => [$p['id'] => filled($p['name'] ?? null) ? $p['name'] : 'Provider'])
+                    ->mapWithKeys(fn ($p): array => [$p['id'] => filled($p['name'] ?? null) ? $p['name'] : __('Provider')])
                     ->all() + [IntegrationHelper::FEATURE_DISABLED => __('Disable this feature')]))
             ->all();
     }
@@ -879,14 +860,14 @@ class AppSettingsPage extends SettingsPage
             Select::make($settingsKey.'.locale')
                 ->label(__('Locale'))
                 ->searchable()
-                ->options(LocaleHelper::getAllLocalesAsOptions())
-                ->hintIcon(Icons::Help->value, __('Primarily used when extracting and displaying prices. Help translate this app on GitHub'))
+                ->options(fn (): array => LocaleHelper::getAllLocalesAsOptions())
+                ->hintIcon(Icons::Help->value, __('Controls how numbers and prices are read and displayed.'))
                 ->required()
                 ->default(CurrencyHelper::getLocale()),
             Select::make($settingsKey.'.currency')
                 ->label(__('Currency'))
                 ->searchable()
-                ->options(LocaleHelper::getAllCurrencyLocalesAsOptions())
+                ->options(fn (): array => LocaleHelper::getAllCurrencyLocalesAsOptions())
                 ->hintIcon(Icons::Help->value, __('Default currency for extracting and displaying prices'))
                 ->required()
                 ->default(CurrencyHelper::getCurrency()),

@@ -52,7 +52,7 @@ class ScrapeStrategyValue implements DataAwareRule, ValidationRule
         // its own must still be usable if it is there at all.
         if (blank($type)) {
             if (! is_null($value) && ! $this->isNonEmptyString($value)) {
-                $fail("The {$attribute} field must be a non-empty string.");
+                $fail(__('The :attribute field must be a non-empty string.', ['attribute' => $attribute]));
             }
 
             return;
@@ -60,20 +60,20 @@ class ScrapeStrategyValue implements DataAwareRule, ValidationRule
 
         if (! ScraperStrategyType::needsValue((string) $type)) {
             if (! is_null($value)) {
-                $fail("The {$attribute} field must be null when using {$type}.");
+                $fail(__('The :attribute field must be null when using :type.', ['attribute' => $attribute, 'type' => $type]));
             }
 
             return;
         }
 
         if (is_null($value)) {
-            $fail("The {$attribute} field is required when using {$type}.");
+            $fail(__('The :attribute field is required when using :type.', ['attribute' => $attribute, 'type' => $type]));
 
             return;
         }
 
         if (! $this->isNonEmptyString($value)) {
-            $fail("The {$attribute} field must be a non-empty string.");
+            $fail(__('The :attribute field must be a non-empty string.', ['attribute' => $attribute]));
         }
     }
 

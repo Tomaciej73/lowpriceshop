@@ -13,7 +13,8 @@ return [
     |
     */
 
-    'failed'   => 'Błędny login lub hasło.',
-    'throttle' => 'Za dużo nieudanych prób logowania. Proszę spróbować za :seconds sekund.',
+    'failed'   => 'Nieprawidłowy adres e-mail lub hasło.',
+    'password' => 'Hasło jest nieprawidłowe.',
+    'throttle' => 'Zbyt wiele nieudanych prób logowania. Spróbuj ponownie za :seconds s.',
 
 ];

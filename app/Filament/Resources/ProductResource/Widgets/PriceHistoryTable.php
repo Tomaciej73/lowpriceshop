@@ -197,7 +197,7 @@ class PriceHistoryTable extends Widget implements HasForms, HasTable
             ->emptyStateIcon('heroicon-o-clock')
             ->emptyStateDescription(__('Future price checks will appear here. Clear the filters to see other records.'))
             ->columns([
-                TextColumn::make('created_at')->label(__('Time'))->dateTime('H:i')->tooltip(fn (Price $record): string => $record->created_at->format('M j, Y H:i:s')),
+                TextColumn::make('created_at')->label(__('Time'))->dateTime('H:i')->tooltip(fn (Price $record): string => $record->created_at->locale(app()->getLocale())->translatedFormat('j M Y H:i:s')),
                 TextColumn::make('store.name')->label(__('Store'))->wrap()->placeholder(__('Unknown store')),
                 TextColumn::make('url.url')->label(__('Listing'))->limit(45)->tooltip(fn (Price $record): ?string => $record->url?->url)->wrap(),
                 TextColumn::make('store.currency')->label(__('Currency'))->placeholder(__('Unknown')),

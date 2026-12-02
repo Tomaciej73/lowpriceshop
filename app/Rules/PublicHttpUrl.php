@@ -56,7 +56,7 @@ class PublicHttpUrl implements ValidationRule
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
         if (! is_string($value) || trim($value) === '') {
-            $fail('The :attribute must be a valid URL.');
+            $fail(__('The :attribute must be a valid URL.'));
 
             return;
         }
@@ -64,13 +64,13 @@ class PublicHttpUrl implements ValidationRule
         $parts = parse_url($value);
 
         if ($parts === false || ! isset($parts['scheme'], $parts['host'])) {
-            $fail('The :attribute must be a valid URL.');
+            $fail(__('The :attribute must be a valid URL.'));
 
             return;
         }
 
         if (! in_array(strtolower($parts['scheme']), ['http', 'https'], true)) {
-            $fail('The :attribute must use the http or https scheme.');
+            $fail(__('The :attribute must use the http or https scheme.'));
 
             return;
         }
@@ -78,7 +78,7 @@ class PublicHttpUrl implements ValidationRule
         $host = $this->normaliseHost($parts['host']);
 
         if ($host === '' || $this->isBlockedHostname($host)) {
-            $fail('The :attribute must not point to an internal or reserved host.');
+            $fail(__('The :attribute must not point to an internal or reserved host.'));
 
             return;
         }
@@ -86,14 +86,14 @@ class PublicHttpUrl implements ValidationRule
         $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : $this->resolveHostIps($host);
 
         if ($ips === []) {
-            $fail('The :attribute host could not be resolved.');
+            $fail(__('The :attribute host could not be resolved.'));
 
             return;
         }
 
         foreach ($ips as $ip) {
             if (! $this->isPublicIp($ip)) {
-                $fail('The :attribute must not point to an internal or reserved host.');
+                $fail(__('The :attribute must not point to an internal or reserved host.'));
 
                 return;
             }

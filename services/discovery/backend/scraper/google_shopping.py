@@ -109,7 +109,7 @@ async def _get_browser():
                     "--disable-sync",
                 ],
             )
-            logger.info("Playwright Chromium browser launched")
+            logger.info("Uruchomiono przeglądarkę Chromium w Playwright")
         return _browser
 
 
@@ -227,7 +227,7 @@ class GoogleShoppingScraper:
 
         try:
             self._stats.total_requests += 1
-            logger.info("Playwright fetching: %s", url)
+            logger.info("Pobieranie strony przez Playwright: %s", url)
 
             # First visit google.com to establish session
             await page.goto("https://www.google.com", wait_until="domcontentloaded", timeout=15000)
@@ -249,7 +249,7 @@ class GoogleShoppingScraper:
                     timeout=10000,
                 )
             except Exception:
-                logger.debug("No known product selector found, extracting HTML anyway")
+                logger.debug("Nie znaleziono znanego selektora produktu; kontynuowanie analizy kodu HTML")
 
             # Wait for dynamic content
             await page.wait_for_timeout(2000)
@@ -263,14 +263,14 @@ class GoogleShoppingScraper:
             if self._detect_captcha(html):
                 self._stats.captcha_blocked += 1
                 # Save HTML for debugging
-                logger.error("CAPTCHA detected. HTML length: %d", len(html))
+                logger.error("Wykryto CAPTCHA. Długość kodu HTML: %d", len(html))
                 raise CaptchaError(
                     "Google returned a CAPTCHA challenge. "
                     "Configure a residential proxy via PROXY_URL in .env"
                 )
 
             self._stats.successful += 1
-            logger.info("Playwright got %d bytes of HTML", len(html))
+            logger.info("Pobrano %d bajtów kodu HTML przez Playwright", len(html))
             return html
 
         finally:
@@ -287,7 +287,7 @@ class GoogleShoppingScraper:
 
                 # If we got a JS stub instead of real content, retry
                 if self._is_js_stub(html):
-                    logger.warning("Got JS stub on attempt %d, retrying...", attempt + 1)
+                    logger.warning("Próba %d zwróciła stronę wymagającą JavaScript; ponawianie…", attempt + 1)
                     await asyncio.sleep(_BACKOFF_BASE * (attempt + 1))
                     continue
 
@@ -297,12 +297,12 @@ class GoogleShoppingScraper:
                 raise
             except RateLimitError:
                 wait = _BACKOFF_BASE * (2 ** attempt) + random.uniform(0, 2)
-                logger.warning("Rate limited, waiting %.1fs", wait)
+                logger.warning("Osiągnięto limit zapytań; oczekiwanie %.1f s", wait)
                 await asyncio.sleep(wait)
             except Exception as exc:
                 last_exc = exc
                 self._stats.errors += 1
-                logger.error("Fetch error attempt %d: %s", attempt + 1, exc)
+                logger.error("Błąd pobierania w próbie %d: %s", attempt + 1, exc)
                 await asyncio.sleep(_BACKOFF_BASE * (attempt + 1))
 
         raise ScraperError(f"Failed after {_MAX_RETRIES} attempts: {last_exc}")
@@ -325,7 +325,7 @@ class GoogleShoppingScraper:
             url = self._build_search_url(query, country_cfg, page_size, start)
 
             logger.info(
-                "Fetching page %d (start=%d) for query=%r country=%s",
+                "Pobieranie strony %d (początek=%d), zapytanie=%r, kraj=%s",
                 page_idx + 1, start, query, country_code,
             )
 
@@ -334,12 +334,12 @@ class GoogleShoppingScraper:
             all_results.extend(page_results)
 
             logger.info(
-                "Page %d yielded %d results (total: %d)",
+                "Strona %d: znaleziono %d wyników (łącznie: %d)",
                 page_idx + 1, len(page_results), len(all_results),
             )
 
             if not page_results:
-                logger.info("Empty page — no more results")
+                logger.info("Pusta strona — brak kolejnych wyników")
                 break
 
             if len(all_results) >= num_results:
@@ -350,7 +350,7 @@ class GoogleShoppingScraper:
                 await asyncio.sleep(delay)
 
         trimmed = all_results[:num_results]
-        logger.info("Search complete: %d results for %r in %s", len(trimmed), query, country_code)
+        logger.info("Zakończono wyszukiwanie: %d wyników dla %r w kraju %s", len(trimmed), query, country_code)
         return trimmed
 
     async def get_price_comparison(
@@ -363,10 +363,10 @@ class GoogleShoppingScraper:
         sep = "&" if "?" in product_url else "?"
         url = f"{product_url}{sep}gl={country_cfg.gl}&hl={country_cfg.hl}&pws=0"
 
-        logger.info("Fetching price comparison: %s", url)
+        logger.info("Pobieranie porównania cen: %s", url)
         html = await self._fetch(url, country_cfg)
         sellers = parse_price_comparison(html, country_code)
-        logger.info("Price comparison: %d sellers", len(sellers))
+        logger.info("Porównanie cen: liczba sprzedawców: %d", len(sellers))
         return sellers
 
     @property

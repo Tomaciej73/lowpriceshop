@@ -3,7 +3,7 @@
 namespace Tests\Unit\Rules;
 
 use App\Rules\ContainsSearchTermPlaceholder;
-use PHPUnit\Framework\TestCase;
+use Tests\TestCase;
 
 class ContainsSearchTermPlaceholderTest extends TestCase
 {

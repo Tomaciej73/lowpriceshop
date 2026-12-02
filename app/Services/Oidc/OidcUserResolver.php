@@ -24,7 +24,7 @@ class OidcUserResolver
 
         if ($email === null) {
             throw new AbortedLoginException(
-                'Your single sign-on account has no email address, so it can not be used to log in.'
+                __('Your single sign-on account has no email address, so it can not be used to log in.')
             );
         }
 
@@ -33,7 +33,7 @@ class OidcUserResolver
         if ($existing) {
             if (! config('oidc.link_by_email') || $this->emailIsUnverified()) {
                 throw new AbortedLoginException(
-                    'A user with this email already exists and is not linked to single sign-on.'
+                    __('A user with this email already exists and is not linked to single sign-on.')
                 );
             }
 
@@ -42,7 +42,7 @@ class OidcUserResolver
 
         if (! config('oidc.auto_register')) {
             throw new AbortedLoginException(
-                'No Cenowiec user exists for this account and automatic registration is disabled.'
+                __('No Cenowiec user exists for this account and automatic registration is disabled.')
             );
         }
 

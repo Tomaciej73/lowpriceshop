@@ -216,7 +216,7 @@ class UserResource extends Resource
                 Forms\Components\TextInput::make('chat_id')
                     ->label(__('Chat ID'))
                     ->required()
-                    ->hint(new HtmlString('<a href="https://t.me/userinfobot" target="_blank">Find your chat ID</a>'))
+                    ->hint(new HtmlString('<a href="https://t.me/userinfobot" target="_blank">'.e(__('Find your chat ID')).'</a>'))
                     ->hintIcon(Icons::Help->value, __('Your personal Telegram chat ID. Message @userinfobot to find it, and remember to start a chat with the bot first.')),
             ]
         );

@@ -99,7 +99,7 @@ class AiService
                 'message' => SecretRedactor::redact($e->getMessage(), $this->decrypt($provider->apiKey)),
             ]);
 
-            throw new AiProviderException('AI agent request failed ('.$e::class.').', previous: $e);
+            throw new AiProviderException(__('AI agent request failed (:type).', ['type' => $e::class]), previous: $e);
         }
     }
 
@@ -139,7 +139,7 @@ class AiService
                 'message' => SecretRedactor::redact($e->getMessage(), $this->decrypt($provider->apiKey)),
             ]);
 
-            throw new AiProviderException('AI provider request failed ('.$e::class.').', previous: $e);
+            throw new AiProviderException(__('AI provider request failed (:type).', ['type' => $e::class]), previous: $e);
         }
     }
 
@@ -149,13 +149,13 @@ class AiService
     public function testConnection(): true|string
     {
         if (! $this->isEnabled()) {
-            return 'AI is not enabled.';
+            return __('AI is not enabled.');
         }
 
         $provider = IntegrationHelper::getActiveAiProvider();
 
         if ($provider === null) {
-            return 'No AI provider is configured.';
+            return __('No AI provider is configured.');
         }
 
         return $this->testProviderConfig($provider);
@@ -181,7 +181,7 @@ class AiService
             return $e->getMessage();
         }
 
-        return $result === null ? 'The AI provider did not return a valid response.' : true;
+        return $result === null ? __('The AI provider did not return a valid response.') : true;
     }
 
     /**
@@ -196,7 +196,7 @@ class AiService
         $baseUrl = $provider->baseUrl;
 
         if (blank($baseUrl)) {
-            return 'No Ollama base URL is configured.';
+            return __('No Ollama base URL is configured.');
         }
 
         try {
@@ -204,16 +204,18 @@ class AiService
         } catch (Throwable $e) {
             Log::warning('Sprawdzenie połączenia z Ollama nie powiodło się.', ['exception' => $e::class]);
 
-            return "Could not reach Ollama at {$baseUrl}.";
+            return __('Could not reach Ollama at :url.', ['url' => $baseUrl]);
         }
 
         if (blank($provider->model)) {
-            return 'Connected to Ollama, but no model is selected.';
+            return __('Connected to Ollama, but no model is selected.');
         }
 
         if (! in_array($provider->model, $models, true)) {
-            return "Connected to Ollama, but model '{$provider->model}' was not found. Available: ".
-                (implode(', ', $models) ?: 'none').'.';
+            return __("Connected to Ollama, but model ':model' was not found. Available: :models.", [
+                'model' => $provider->model,
+                'models' => implode(', ', $models) ?: __('none'),
+            ]);
         }
 
         return true;

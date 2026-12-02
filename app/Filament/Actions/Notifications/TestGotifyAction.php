@@ -61,8 +61,8 @@ class TestGotifyAction extends Action
         try {
             $response = GotifyChannel::sendRequest(
                 GotifyChannel::makeUrl($baseUrl, $token),
-                'Test Notification',
-                'This is a test notification from Cenowiec',
+                __('Test notification from :app', ['app' => config('app.name')]),
+                __('This is a test notification from :app.', ['app' => config('app.name')]),
                 url('/')
             );
 

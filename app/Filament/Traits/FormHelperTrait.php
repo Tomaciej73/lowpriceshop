@@ -58,7 +58,9 @@ trait FormHelperTrait
         int $cols = 2,
     ): Section {
         $inner = Group::make([
-            Toggle::make($subPath.'.enabled')->reactive(),
+            Toggle::make($subPath.'.enabled')
+                ->label(fn (): string => __('Enabled'))
+                ->reactive(),
 
             // Only make additional settings if schema exists.
             Group::make($schema)
@@ -68,7 +70,7 @@ trait FormHelperTrait
                 ->reactive(),
         ])->statePath($rootPath);
 
-        return Section::make($label)
+        return Section::make(fn (): string => __($label))
             ->description($description)
             ->schema([$inner]);
     }

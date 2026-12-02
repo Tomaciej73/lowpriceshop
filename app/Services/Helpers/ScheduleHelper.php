@@ -6,6 +6,7 @@ use App\Console\Commands\FetchAll;
 use App\Console\Commands\FetchDue;
 use App\Console\Commands\FetchExchangeRates;
 use App\Models\UrlResearch;
+use App\Services\PolishCronTranslator;
 use Illuminate\Console\Scheduling\Schedule;
 use Lorisleiva\CronTranslator\CronTranslator;
 use Lorisleiva\CronTranslator\LanguageLoader;
@@ -28,7 +29,11 @@ class ScheduleHelper
     public static function parseCronExpression(?string $expression): string
     {
         try {
-            return CronTranslator::translate($expression, self::cronTranslatorLocale(CurrencyHelper::getLocale()));
+            $locale = self::cronTranslatorLocale(app()->getLocale());
+
+            return $locale === 'pl'
+                ? PolishCronTranslator::translate($expression, 'pl')
+                : CronTranslator::translate($expression, $locale);
         } catch (Throwable $e) {
             return self::getInvalidCronText();
         }
@@ -46,6 +51,10 @@ class ScheduleHelper
 
         if ($language === '') {
             return 'en';
+        }
+
+        if ($language === 'pl') {
+            return 'pl';
         }
 
         $candidates = isset($parts[1]) && $parts[1] !== ''

@@ -9,11 +9,12 @@ class LocaleHelperTest extends TestCase
 {
     public function test_get_all_locales_grouped_as_options()
     {
+        app()->setLocale('en');
         $locales = LocaleHelper::getAllLocalesAsOptions();
 
         $expected = [
             'en' => 'en (English)',
-            'en_US' => 'en_US (English)',
+            'en_US' => 'en_US (English (United States))',
             'es' => 'es (Spanish)',
             'fr' => 'fr (French)',
         ];
@@ -25,6 +26,7 @@ class LocaleHelperTest extends TestCase
 
     public function test_get_all_locale_currencies_grouped_as_options()
     {
+        app()->setLocale('en');
         $locales = LocaleHelper::getAllCurrencyLocalesAsOptions();
 
         $expected = [
@@ -38,5 +40,19 @@ class LocaleHelperTest extends TestCase
         foreach ($expected as $iso => $label) {
             $this->assertSame($label, $locales[$iso]);
         }
+    }
+
+    public function test_option_names_follow_the_interface_language(): void
+    {
+        app()->setLocale('pl');
+
+        $this->assertSame('pl (polski)', LocaleHelper::getAllLocalesAsOptions()['pl']);
+        $this->assertStringContainsString('Stany Zjednoczone', LocaleHelper::getAllLocalesAsOptions()['en_US']);
+        $this->assertStringContainsString('złoty', LocaleHelper::getAllCurrencyLocalesAsOptions()['PLN']);
+
+        app()->setLocale('en');
+
+        $this->assertSame('pl (Polish)', LocaleHelper::getAllLocalesAsOptions()['pl']);
+        $this->assertStringContainsString('Polish Zloty', LocaleHelper::getAllCurrencyLocalesAsOptions()['PLN']);
     }
 }

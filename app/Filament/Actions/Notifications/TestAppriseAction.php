@@ -61,8 +61,8 @@ class TestAppriseAction extends Action
         try {
             $response = AppriseChannel::sendRequest(
                 AppriseChannel::makeUrl($baseUrl, $token),
-                'Test Cenowiec notification',
-                'This is a test notification from Cenowiec',
+                __('Test notification from :app', ['app' => config('app.name')]),
+                __('This is a test notification from :app.', ['app' => config('app.name')]),
                 url('/')
             );
 

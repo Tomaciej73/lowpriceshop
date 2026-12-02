@@ -105,5 +105,5 @@ article.register_routes(
 
 if __name__ == '__main__':
     # Run Flask app with configurable host and port
-    logger.info(f"Starting server on {API_HOST}:{API_PORT}")
+    logger.info(f"Uruchamianie serwera pod adresem {API_HOST}:{API_PORT}")
     app.run(host=API_HOST, port=API_PORT, debug=False)

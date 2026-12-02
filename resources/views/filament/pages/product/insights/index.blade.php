@@ -61,7 +61,7 @@
             <div class="pb-tile pb-tile--panel">
                 <div class="pb-tile__label">{{ __('12-month low') }}</div>
                 <div class="pb-tile__value">{{ $money($stats->lowest) }}</div>
-                <div class="pb-tile__note">{{ $stats->lowestStore }} · {{ $stats->lowestDate ? \Illuminate\Support\Carbon::parse($stats->lowestDate)->isoFormat('D MMM YYYY') : '' }}</div>
+                <div class="pb-tile__note">{{ $stats->lowestStore }} · {{ $stats->lowestDate ? \Illuminate\Support\Carbon::parse($stats->lowestDate)->locale(app()->getLocale())->isoFormat('D MMM YYYY') : '' }}</div>
                 @if ($page->lowestIsUnusual)
                     <div class="pb-tile__note pb-tile__note--warn">
                         <x-filament::icon icon="heroicon-m-exclamation-triangle" class="h-3.5 w-3.5" />{{ __('Unusual reading, left out of the meter') }}
@@ -71,7 +71,7 @@
             <div class="pb-tile pb-tile--panel">
                 <div class="pb-tile__label">{{ __('12-month high') }}</div>
                 <div class="pb-tile__value">{{ $money($stats->highest) }}</div>
-                <div class="pb-tile__note">{{ $stats->highestDate ? \Illuminate\Support\Carbon::parse($stats->highestDate)->format('j M Y') : '' }}</div>
+                <div class="pb-tile__note">{{ $stats->highestDate ? \Illuminate\Support\Carbon::parse($stats->highestDate)->locale(app()->getLocale())->isoFormat('D MMM YYYY') : '' }}</div>
             </div>
             <div class="pb-tile pb-tile--panel">
                 <div class="pb-tile__label">{{ __('12-month average') }}</div>
@@ -167,7 +167,7 @@
                     </p>
                     <div class="pb-ins-progress" role="progressbar" aria-label="{{ __('Progress to the target') }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ (int) $t->progressPercent }}"><div style="width: {{ $t->progressPercent }}%"></div></div>
                     <p class="pb-ins-card__note">
-                        {{ __('Reached on :pct% of days', ['pct' => $t->hitPercent]) }}{{ $t->lastHitDate ? ', '.__('last on :date', ['date' => \Illuminate\Support\Carbon::parse($t->lastHitDate)->format('j M Y')]) : '' }}.
+                        {{ __('Reached on :pct% of days', ['pct' => $t->hitPercent]) }}{{ $t->lastHitDate ? ', '.__('last on :date', ['date' => \Illuminate\Support\Carbon::parse($t->lastHitDate)->locale(app()->getLocale())->isoFormat('D MMM YYYY')]) : '' }}.
                     </p>
                 @elseif ((float) $record->notify_price > 0)
                     <p class="pb-panel__sub">{{ __('target') }} <b class="pb-ins-alert-text">{{ $money($record->notify_price) }}</b></p>
@@ -236,12 +236,12 @@
                         @for ($m = 1; $m <= 12; $m++)<span>{{ $monthsLbl[$m] }}</span>@endfor
                     </div>
                     <p class="sr-only">
-                        {{ __('Cheapest months: :months.', ['months' => collect($season->cheapestMonths)->map(fn (int $m): string => \Illuminate\Support\Carbon::create(null, $m, 1)->translatedFormat('F'))->join(', ')]) }}
+                        {{ __('Cheapest months: :months.', ['months' => collect($season->cheapestMonths)->map(fn (int $m): string => \Illuminate\Support\Carbon::create(null, $m, 1)->locale(app()->getLocale())->translatedFormat('F'))->join(', ')]) }}
                     </p>
                     <ul class="sr-only">
                         @for ($m = 1; $m <= 12; $m++)
                             @if ($season->monthlyAverages[$m])
-                                <li>{{ __(':month: average :price', ['month' => \Illuminate\Support\Carbon::create(null, $m, 1)->translatedFormat('F'), 'price' => $money((float) $season->monthlyAverages[$m])]) }}</li>
+                                <li>{{ __(':month: average :price', ['month' => \Illuminate\Support\Carbon::create(null, $m, 1)->locale(app()->getLocale())->translatedFormat('F'), 'price' => $money((float) $season->monthlyAverages[$m])]) }}</li>
                             @endif
                         @endfor
                     </ul>

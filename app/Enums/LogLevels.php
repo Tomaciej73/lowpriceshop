@@ -19,7 +19,7 @@ enum LogLevels: string implements HasColor, HasIcon, HasLabel
 
     public function getLabel(): string
     {
-        return $this->name;
+        return __($this->name);
     }
 
     public function getColor(): string

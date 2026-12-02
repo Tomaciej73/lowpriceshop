@@ -31,13 +31,13 @@ class YahooFinanceRateSource implements RateSource
                     'interval' => '1d',
                 ]);
         } catch (Throwable $e) {
-            throw new ExchangeRateException("Yahoo Finance request failed: {$e->getMessage()}", previous: $e);
+            throw new ExchangeRateException(__('Yahoo Finance request failed: :error', ['error' => $e->getMessage()]), previous: $e);
         }
 
         if ($response->failed()) {
             throw new ExchangeRateException($response->status() === 404
-                ? "Yahoo Finance has no rates for {$base}/{$quote}"
-                : "Yahoo Finance returned HTTP {$response->status()}");
+                ? __('Yahoo Finance has no rates for :base/:quote', ['base' => $base, 'quote' => $quote])
+                : __('Yahoo Finance returned HTTP :status', ['status' => $response->status()]));
         }
 
         $result = $response->json('chart.result.0');
@@ -45,7 +45,7 @@ class YahooFinanceRateSource implements RateSource
         if (! is_array($result)) {
             $error = $response->json('chart.error.description');
 
-            throw new ExchangeRateException('Yahoo Finance returned no data'.($error ? ": {$error}" : ''));
+            throw new ExchangeRateException(__('Yahoo Finance returned no data').($error ? ": {$error}" : ''));
         }
 
         $timestamps = (array) data_get($result, 'timestamp', []);

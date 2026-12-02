@@ -151,7 +151,7 @@
                                 <div class="pb-tile">
                                     <div class="pb-tile__label">{{ __('12-month low') }}</div>
                                     <div class="pb-tile__value">{{ $page->lowestEverPrice }}</div>
-                                    <div class="pb-tile__note">{{ $page->lowestEver['store'] }} · {{ \Illuminate\Support\Carbon::parse($page->lowestEver['date'])->isoFormat('D MMM YYYY') }}</div>
+                                    <div class="pb-tile__note">{{ $page->lowestEver['store'] }} · {{ \Illuminate\Support\Carbon::parse($page->lowestEver['date'])->locale(app()->getLocale())->isoFormat('D MMM YYYY') }}</div>
                                     @if ($page->lowestIsUnusual)
                                         <div class="pb-tile__note pb-tile__note--warn">
                                             <x-filament::icon icon="heroicon-m-exclamation-triangle" class="h-3.5 w-3.5" />{{ __('Unusual reading, left out of the meter') }}
@@ -198,7 +198,7 @@
                                 <dt>{{ __('Next check') }}</dt>
                                 <dd>{{ $nextCheck ?? ($record->paused ? __('Paused') : '—') }}</dd>
                                 <dt>{{ __('Tracking since') }}</dt>
-                                <dd>{{ $record->created_at->isoFormat('D MMM YYYY') }}</dd>
+                                <dd>{{ $record->created_at->locale(app()->getLocale())->isoFormat('D MMM YYYY') }}</dd>
                             </dl>
                             @if ($searchEnabled)
                                 <button type="button" class="pb-btn-neutral pb-details__find" @click="tab = 'search'; window.scrollTo({ top: 0, behavior: 'smooth' })">

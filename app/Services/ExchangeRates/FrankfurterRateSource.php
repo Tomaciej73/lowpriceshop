@@ -25,14 +25,14 @@ class FrankfurterRateSource implements RateSource
                 ->acceptJson()
                 ->get($url, ['base' => $base, 'symbols' => $quote]);
         } catch (Throwable $e) {
-            throw new ExchangeRateException("Frankfurter request failed: {$e->getMessage()}", previous: $e);
+            throw new ExchangeRateException(__('Frankfurter request failed: :error', ['error' => $e->getMessage()]), previous: $e);
         }
 
         if ($response->failed()) {
             // Frankfurter answers 404 for a currency it does not publish.
             throw new ExchangeRateException($response->status() === 404
-                ? "Frankfurter does not publish rates for {$base}/{$quote}"
-                : "Frankfurter returned HTTP {$response->status()}");
+                ? __('Frankfurter does not publish rates for :base/:quote', ['base' => $base, 'quote' => $quote])
+                : __('Frankfurter returned HTTP :status', ['status' => $response->status()]));
         }
 
         $rates = [];

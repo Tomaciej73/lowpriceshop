@@ -142,10 +142,10 @@ def register_routes(app, cache_dir, user_scripts_dir, screenshots_dir,
             if use_cache:
                 cached_result = get_cached_result(cache_key, cache_dir, default_cache_ttl)
                 if cached_result:
-                    logger.info(f"Returning cached result for URL: {url}")
+                    logger.info(f"Użyto wyniku z pamięci podręcznej dla adresu URL: {url}")
                     return jsonify(cached_result), 200
 
-            logger.info(f"Fetching URL: {url}")
+            logger.info(f"Pobieranie strony: {url}")
 
             # Detect browser type: Chromium vs Chrome (Chromium is used for arm64 arch)
             # If /usr/bin/chromium-browser exists, we're using Chromium (uc=False)
@@ -153,7 +153,7 @@ def register_routes(app, cache_dir, user_scripts_dir, screenshots_dir,
             is_chromium = os.path.exists('/usr/bin/chromium-browser')
             use_uc_mode = not is_chromium
 
-            logger.info(f"Browser detected: {'Chromium' if is_chromium else 'Chrome'}, uc mode: {use_uc_mode}")
+            logger.info(f"Wykryta przeglądarka: {'Chromium' if is_chromium else 'Chrome'}, tryb UC: {use_uc_mode}")
 
             # Initialize SeleniumBase Driver with configuration
             driver_kwargs = {
@@ -191,11 +191,11 @@ def register_routes(app, cache_dir, user_scripts_dir, screenshots_dir,
                                 with open(script_path, 'r') as f:
                                     script_code = f.read()
                                 driver.execute_script(script_code)
-                                logger.info(f"Executed user script: {script_name}")
+                                logger.info(f"Wykonano skrypt użytkownika: {script_name}")
                             except Exception as e:
-                                logger.warning(f"Failed to execute user script {script_name}: {e}")
+                                logger.warning(f"Nie udało się wykonać skryptu użytkownika {script_name}: {e}")
                         else:
-                            logger.warning(f"User script not found: {script_name}")
+                            logger.warning(f"Nie znaleziono skryptu użytkownika: {script_name}")
 
                     # Wait after user scripts
                     if user_scripts_timeout > 0:
@@ -228,14 +228,14 @@ def register_routes(app, cache_dir, user_scripts_dir, screenshots_dir,
                         try:
                             driver.save_screenshot(str(screenshot_path))
                             screenshot_uri = f"file://screenshots/{screenshot_filename}"
-                            logger.info(f"Screenshot saved: {screenshot_filename}")
+                            logger.info(f"Zapisano zrzut ekranu: {screenshot_filename}")
                         except Exception as e:
-                            logger.warning(f"Failed to save screenshot: {e}")
+                            logger.warning(f"Nie udało się zapisać zrzutu ekranu: {e}")
                             screenshot_uri = None
                     except Exception as e:
-                        logger.warning(f"Screenshot failed: {e}")
+                        logger.warning(f"Nie udało się wykonać zrzutu ekranu: {e}")
 
-                logger.info(f"Successfully fetched {len(html_content)} bytes from {url}")
+                logger.info(f"Pobrano {len(html_content)} bajtów ze strony {url}")
 
             finally:
                 # Always close the driver
@@ -244,7 +244,7 @@ def register_routes(app, cache_dir, user_scripts_dir, screenshots_dir,
                         driver.quit()
                     except Exception as e:
                         # A failed quit must not skip the reap below
-                        logger.warning(f"driver.quit() failed: {e}")
+                        logger.warning(f"Nie udało się zamknąć sterownika przeglądarki: {e}")
                 # SeleniumBase abandons one chromedriver Popen object per
                 # driver start, which leaves a zombie. Reap it here, at the
                 # boundary that owns the driver. This also runs when Driver()
@@ -366,7 +366,7 @@ def register_routes(app, cache_dir, user_scripts_dir, screenshots_dir,
             return jsonify(response), 200
 
         except Exception as e:
-            logger.error(f"Error fetching URL {url}: {str(e)}", exc_info=True)
+            logger.error(f"Błąd pobierania strony {url}: {str(e)}", exc_info=True)
             return jsonify({
                 'detail': [
                     {

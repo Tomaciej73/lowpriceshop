@@ -108,14 +108,14 @@ def register_auth(app, tokens, exempt_paths=DEFAULT_EXEMPT_PATHS):
 
     if not app.config[TOKENS_CONFIG_KEY]:
         logger.warning(
-            "API_TOKEN is not set, so the API accepts every request. "
-            "Set API_TOKEN to require a bearer token."
+            "Nie ustawiono API_TOKEN; interfejs API przyjmuje żądania bez uwierzytelniania. "
+            "Ustaw API_TOKEN, aby wymagać tokena Bearer."
         )
     else:
         logger.info(
-            f"Bearer token authentication is on with "
-            f"{len(app.config[TOKENS_CONFIG_KEY])} valid token(s). "
-            f"Open paths: {', '.join(sorted(exempt)) or 'none'}"
+            f"Włączono uwierzytelnianie tokenem Bearer. Liczba prawidłowych tokenów: "
+            f"{len(app.config[TOKENS_CONFIG_KEY])}. "
+            f"Ścieżki bez uwierzytelniania: {', '.join(sorted(exempt)) or 'none'}"
         )
 
     @app.before_request
@@ -130,8 +130,8 @@ def register_auth(app, tokens, exempt_paths=DEFAULT_EXEMPT_PATHS):
         header = request.headers.get('Authorization')
         if not header:
             logger.warning(
-                f"Rejected {request.method} {request.path} "
-                f"from {request.remote_addr}: no Authorization header"
+                f"Odrzucono żądanie {request.method} {request.path} "
+                f"z adresu {request.remote_addr}: brak nagłówka Authorization"
             )
             return _reject(
                 'missing_token',
@@ -142,8 +142,8 @@ def register_auth(app, tokens, exempt_paths=DEFAULT_EXEMPT_PATHS):
         presented = _token_from_header(header)
         if not presented:
             logger.warning(
-                f"Rejected {request.method} {request.path} "
-                f"from {request.remote_addr}: malformed Authorization header"
+                f"Odrzucono żądanie {request.method} {request.path} "
+                f"z adresu {request.remote_addr}: nieprawidłowy format nagłówka Authorization"
             )
             return _reject(
                 'invalid_authorization_header',
@@ -152,8 +152,8 @@ def register_auth(app, tokens, exempt_paths=DEFAULT_EXEMPT_PATHS):
 
         if not _matches_any(presented, valid_tokens):
             logger.warning(
-                f"Rejected {request.method} {request.path} "
-                f"from {request.remote_addr}: invalid token"
+                f"Odrzucono żądanie {request.method} {request.path} "
+                f"z adresu {request.remote_addr}: nieprawidłowy token"
             )
             return _reject('invalid_token', 'The bearer token is not valid')
 

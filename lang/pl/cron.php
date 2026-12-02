@@ -1,0 +1,71 @@
+<?php
+
+return [
+    'days' => [
+        1 => 'w poniedziałek',
+        2 => 'we wtorek',
+        3 => 'w środę',
+        4 => 'w czwartek',
+        5 => 'w piątek',
+        6 => 'w sobotę',
+        7 => 'w niedzielę',
+    ],
+    'fields' => [
+        'extended' => ['@reboot' => 'jednorazowo po uruchomieniu systemu'],
+        'minutes' => [
+            'every' => 'co minutę',
+            'increment' => 'co :increment {minutę|minuty|minut}',
+            'times_per_increment' => ':times co :increment {minutę|minuty|minut}',
+            'multiple' => ':times na godzinę',
+        ],
+        'hours' => [
+            'every' => 'co godzinę',
+            'once_an_hour' => 'raz na godzinę',
+            'increment' => 'co :increment {godzinę|godziny|godzin}',
+            'multiple_per_increment' => 'przez :count {godzinę|godziny|godzin} w cyklu :increment godz.',
+            'times_per_increment' => ':times co :increment {godzinę|godziny|godzin}',
+            'increment_chained' => 'w cyklu :increment godz.',
+            'multiple_per_day' => 'przez :count {godzinę|godziny|godzin} dziennie',
+            'times_per_day' => ':times dziennie',
+            'once_at_time' => 'o :time',
+        ],
+        'days_of_month' => [
+            'every' => 'codziennie',
+            'increment' => 'co :increment {dzień|dni|dni}',
+            'multiple_per_increment' => 'przez :count {dzień|dni|dni} w cyklu :increment dni',
+            'multiple_per_month' => 'przez :count {dzień|dni|dni} w miesiącu',
+            'once_on_day' => ':day. dnia miesiąca',
+            'every_on_day' => ':day. dnia każdego miesiąca',
+        ],
+        'months' => [
+            'every' => 'co miesiąc',
+            'every_on_day' => ':day. dnia każdego miesiąca',
+            'increment' => 'co :increment {miesiąc|miesiące|miesięcy}',
+            'multiple_per_increment' => 'w :count {miesiącu|miesiącach|miesiącach} cyklu :increment miesięcy',
+            'multiple_per_year' => 'w :count {miesiącu|miesiącach|miesiącach} roku',
+            'once_on_month' => 'w miesiącu :month',
+            'once_on_day' => ':day :month',
+        ],
+        'days_of_week' => [
+            'every' => ':weekday',
+            'increment' => 'co :increment {dzień|dni|dni} tygodnia',
+            'multiple_per_increment' => 'przez :count {dzień|dni|dni} w cyklu :increment dni tygodnia',
+            'multiple_days_a_week' => 'przez :count {dzień|dni|dni} w tygodniu',
+            'once_on_day' => ':days',
+        ],
+        'years' => ['every' => 'co rok'],
+        'times' => ['am' => 'rano', 'pm' => 'po południu'],
+    ],
+    'months' => [
+        1 => 'styczeń', 2 => 'luty', 3 => 'marzec', 4 => 'kwiecień',
+        5 => 'maj', 6 => 'czerwiec', 7 => 'lipiec', 8 => 'sierpień',
+        9 => 'wrzesień', 10 => 'październik', 11 => 'listopad', 12 => 'grudzień',
+        'genitive' => [
+            1 => 'stycznia', 2 => 'lutego', 3 => 'marca', 4 => 'kwietnia',
+            5 => 'maja', 6 => 'czerwca', 7 => 'lipca', 8 => 'sierpnia',
+            9 => 'września', 10 => 'października', 11 => 'listopada', 12 => 'grudnia',
+        ],
+    ],
+    'ordinals' => ['default' => ':number'],
+    'times' => ['default' => ':number razy', 1 => 'raz', 2 => 'dwa razy'],
+];

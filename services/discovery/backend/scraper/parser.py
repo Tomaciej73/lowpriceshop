@@ -715,7 +715,7 @@ def parse_shopping_results(
         results = strategy(soup, country_code)
         if results:
             logger.debug(
-                "Strategy %s matched %d results", strategy.__name__, len(results)
+                "Reguła %s dopasowała %d wyników", strategy.__name__, len(results)
             )
             break
 
@@ -723,7 +723,7 @@ def parse_shopping_results(
     if not results:
         jsonld_products = _extract_jsonld_products(soup)
         if jsonld_products:
-            logger.debug("Falling back to JSON-LD extraction (%d items)", len(jsonld_products))
+            logger.debug("Przejście na odczyt danych JSON-LD (liczba elementów: %d)", len(jsonld_products))
             results = [_jsonld_to_result(p, country_code) for p in jsonld_products]
 
     # De-duplicate by title (keep first occurrence).
@@ -737,7 +737,7 @@ def parse_shopping_results(
             seen_titles.add(key)
         deduped.append(r)
 
-    logger.info("Parsed %d unique product results from HTML", len(deduped))
+    logger.info("Odczytano %d unikalnych ofert produktów z kodu HTML", len(deduped))
     return deduped
 
 
@@ -758,5 +758,5 @@ def parse_price_comparison(
     """
     soup = BeautifulSoup(html, "lxml")
     results = _parse_comparison_sellers(soup, country_code)
-    logger.info("Parsed %d sellers from price comparison page", len(results))
+    logger.info("Odczytano %d sprzedawców ze strony porównania cen", len(results))
     return results

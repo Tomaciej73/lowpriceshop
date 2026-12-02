@@ -116,7 +116,7 @@ class AiServiceTest extends TestCase
         }
 
         Log::shouldHaveReceived('error')->withArgs(function (string $message, array $context): bool {
-            return $message === 'AI structured prompt failed.'
+            return $message === 'Strukturalne zapytanie do AI nie powiodło się.'
                 && ! str_contains($context['message'], 'test-key')
                 && str_contains($context['message'], '[redacted]');
         });

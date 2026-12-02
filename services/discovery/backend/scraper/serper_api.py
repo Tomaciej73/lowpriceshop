@@ -65,7 +65,7 @@ async def serper_shopping_search(
         "Content-Type": "application/json",
     }
 
-    logger.info("Serper API search: query=%r country=%s", query, cc)
+    logger.info("Wyszukiwanie przez API Serper: zapytanie=%r, kraj=%s", query, cc)
 
     async with httpx.AsyncClient(timeout=settings.REQUEST_TIMEOUT) as client:
         resp = await client.post(_SERPER_URL, json=payload, headers=headers)
@@ -73,7 +73,7 @@ async def serper_shopping_search(
         data = resp.json()
 
     shopping_results = data.get("shopping", [])
-    logger.info("Serper returned %d shopping results", len(shopping_results))
+    logger.info("Serper zwrócił %d ofert produktów", len(shopping_results))
 
     results: list[dict[str, Any]] = []
     for item in shopping_results:

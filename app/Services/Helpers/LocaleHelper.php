@@ -2,7 +2,6 @@
 
 namespace App\Services\Helpers;
 
-use Locale;
 use Symfony\Component\Intl\Currencies;
 use Symfony\Component\Intl\Locales;
 
@@ -34,16 +33,16 @@ class LocaleHelper
 
     public static function getAllLocalesAsOptions(): array
     {
-        return collect(Locales::getNames())
+        return collect(Locales::getNames(app()->getLocale()))
             ->mapWithKeys(fn ($name, $locale) => [
-                $locale => $locale.' ('.Locale::getDisplayLanguage($locale).')',
+                $locale => $locale.' ('.$name.')',
             ])
             ->toArray();
     }
 
     public static function getAllCurrencyLocalesAsOptions(): array
     {
-        return collect(Currencies::getNames())
+        return collect(Currencies::getNames(app()->getLocale()))
             ->mapWithKeys(fn ($name, $iso) => [
                 $iso => $iso.' ('.$name.')',
             ])
