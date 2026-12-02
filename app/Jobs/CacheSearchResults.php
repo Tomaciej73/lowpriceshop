@@ -65,7 +65,7 @@ class CacheSearchResults implements ShouldQueue
                 ->log('Job dispatched')
                 ->build($this->searchQuery);
         } catch (Exception $e) {
-            logger()->error('Search results caching failed', [
+            logger()->error('Nie udało się zapisać wyników wyszukiwania w pamięci podręcznej', [
                 'query' => $this->searchQuery,
                 'product_source_id' => $this->productSourceId,
                 'error' => $e->getMessage(),

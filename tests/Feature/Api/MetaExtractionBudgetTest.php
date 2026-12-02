@@ -47,8 +47,8 @@ class MetaExtractionBudgetTest extends TestCase
         Cache::flush();
         Once::flush();
 
-        config()->set('price_buddy.meta_extraction.budget_seconds', self::BUDGET);
-        config()->set('price_buddy.meta_extraction.heal_floor_seconds', 1);
+        config()->set('cenowiec.meta_extraction.budget_seconds', self::BUDGET);
+        config()->set('cenowiec.meta_extraction.heal_floor_seconds', 1);
     }
 
     public function test_healing_is_not_attempted_by_default(): void
@@ -185,7 +185,7 @@ class MetaExtractionBudgetTest extends TestCase
     {
         // A floor above the whole budget can never be met, which is the same state a
         // request reaches when the scrape has already spent everything.
-        config()->set('price_buddy.meta_extraction.heal_floor_seconds', self::BUDGET + 10);
+        config()->set('cenowiec.meta_extraction.heal_floor_seconds', self::BUDGET + 10);
 
         $this->configureProviders();
         $this->fakeHtml($this->healHtml());
@@ -249,7 +249,7 @@ class MetaExtractionBudgetTest extends TestCase
 
     public function test_the_provider_is_tried_again_once_the_cooldown_lapses(): void
     {
-        config()->set('price_buddy.ai_provider_breaker.cooldown_seconds', 60);
+        config()->set('cenowiec.ai_provider_breaker.cooldown_seconds', 60);
 
         $this->configureProviders();
         $this->fakeHtml($this->healHtml());

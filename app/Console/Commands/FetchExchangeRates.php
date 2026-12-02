@@ -7,17 +7,17 @@ use Illuminate\Console\Command;
 
 class FetchExchangeRates extends Command
 {
-    const COMMAND = 'buddy:fetch-exchange-rates';
+    const COMMAND = 'cenowiec:fetch-exchange-rates';
 
     /**
      * The name and signature of the console command.
      */
-    protected $signature = self::COMMAND.' {--no-rebuild : Do not rebuild the product price caches after fetching}';
+    protected $signature = self::COMMAND.' {--no-rebuild : Nie przeliczaj pamięci podręcznej cen po pobraniu kursów}';
 
     /**
      * The console command description.
      */
-    protected $description = 'Fetch exchange rates for currency conversion and rebuild price caches when they change';
+    protected $description = 'Pobierz kursy walut i przelicz ceny po ich zmianie';
 
     /**
      * Execute the console command.
@@ -27,13 +27,13 @@ class FetchExchangeRates extends Command
         $converter = CurrencyConverter::new();
 
         if (! $converter->isEnabled()) {
-            $this->components->info('Currency conversion is disabled.');
+            $this->components->info('Przeliczanie walut jest wyłączone.');
 
             return self::SUCCESS;
         }
 
         if (! $converter->provider()->isRemote()) {
-            $this->components->info('Currency conversion uses manual rates, nothing to fetch.');
+            $this->components->info('Przeliczanie walut używa kursów ręcznych; nie ma nic do pobrania.');
 
             return self::SUCCESS;
         }
@@ -41,13 +41,13 @@ class FetchExchangeRates extends Command
         $results = $converter->syncRates();
 
         if ($results === []) {
-            $this->components->info('No store uses a currency other than '.$converter->targetCurrency().'.');
+            $this->components->info('Żaden sklep nie używa waluty innej niż '.$converter->targetCurrency().'.');
 
             return self::SUCCESS;
         }
 
         $this->table(
-            ['Currency', 'New rates', 'Changed rates', 'Error'],
+            ['Waluta', 'Nowe kursy', 'Zmienione kursy', 'Błąd'],
             collect($results)->map(fn (array $result, string $currency): array => [
                 $currency.' → '.$converter->targetCurrency(),
                 $result['added'],

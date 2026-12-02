@@ -1,0 +1,29 @@
+.locale-switcher {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--cw-border);
+    border-radius: 999px;
+    background: var(--cw-surface);
+}
+
+.locale-switcher__option {
+    min-width: 32px;
+    padding: 4px 7px;
+    border-radius: 999px;
+    color: var(--cw-sub);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.locale-switcher__option:hover,
+.locale-switcher__option:focus-visible {
+    color: var(--cw-brand-text);
+}
+
+.locale-switcher__option.is-active {
+    background: var(--cw-brand);
+    color: var(--cw-on-brand);
+}

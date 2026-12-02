@@ -1,4 +1,4 @@
-"""ShopSerp Google Shopping scraper engine."""
+"""Google Shopping scraper engine for product discovery."""
 
 from backend.scraper.google_shopping import (
     CaptchaError,

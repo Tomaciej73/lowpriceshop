@@ -79,10 +79,10 @@ class PriceAlertNotification extends Notification
             ->actions([
                 Action::make('view')
                     ->url(parse_url($this->getUrl(), PHP_URL_PATH), false)
-                    ->label('View product'),
+                    ->label(__('View product')),
                 Action::make('buy')
                     ->url($this->url->buy_url, true)
-                    ->label('Buy'),
+                    ->label(__('Buy')),
             ])
             ->getDatabaseMessage();
     }
@@ -161,22 +161,30 @@ class PriceAlertNotification extends Notification
 
     protected function getTitle(): string
     {
-        return ($this->isTest ? 'Test: ' : '').'Price '.$this->getChangeType().': '.$this->url->product_name_short.' ('.$this->getPriceFormatted().')';
+        return ($this->isTest ? __('Test').': ' : '').__('Price :change: :product (:price)', [
+            'change' => $this->getChangeType(),
+            'product' => $this->url->product_name_short,
+            'price' => $this->getPriceFormatted(),
+        ]);
     }
 
     protected function getSummary(): string
     {
-        $summary = $this->url->store_name.' has had a price '.$this->getChangeType().' for '.
-            $this->url->product_name_short.' - '.$this->getPriceFormatted();
+        $summary = __(':store has had a price :change for :product - :price', [
+            'product' => $this->url->product_name_short,
+            'store' => $this->url->store_name,
+            'change' => $this->getChangeType(),
+            'price' => $this->getPriceFormatted(),
+        ]);
 
         if (! is_null($this->previousPrice)) {
-            $summary .= ' (was '.CurrencyConverter::new()->formatWithOriginal(
+            $summary .= __(' (was :price)', ['price' => CurrencyConverter::new()->formatWithOriginal(
                 $this->previousPrice,
                 $this->url->store?->currency,
                 $this->url->store?->locale,
                 // The previous price is converted at the rate of its own date.
                 $this->price ? $this->url->previousPrice($this->price)?->created_at : null
-            ).')';
+            )]);
         }
 
         if ($breakdown = $this->getPriceBreakdown()) {
@@ -241,8 +249,8 @@ class PriceAlertNotification extends Notification
         $latestPrice = $latest?->price;
 
         return ! is_null($this->previousPrice) && ! is_null($latestPrice) && (float) $latestPrice > $this->previousPrice
-            ? 'increase'
-            : 'drop';
+            ? __('increase')
+            : __('drop');
     }
 
     protected function getUrl(): string

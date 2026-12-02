@@ -53,7 +53,7 @@ class AddSearchResultUrlBulkAction extends BulkAction
                             'title' => $searchQuery,
                         ]);
                     } catch (Exception $e) {
-                        logger()->error('Failed to create product from search: '.$e->getMessage(), [
+                        logger()->error('Nie udało się utworzyć produktu z wyszukiwania: '.$e->getMessage(), [
                             'search_query' => $searchQuery,
                         ]);
 
@@ -75,7 +75,7 @@ class AddSearchResultUrlBulkAction extends BulkAction
                             }
                         }
                     } catch (Exception $e) {
-                        logger()->warning('Failed to create URL: '.$e->getMessage(), [
+                        logger()->warning('Nie udało się utworzyć adresu URL: '.$e->getMessage(), [
                             'url' => $result->url,
                             'product_id' => $product->getKey(),
                         ]);

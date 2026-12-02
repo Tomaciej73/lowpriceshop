@@ -1,9 +1,9 @@
 // Dashboard product card, verdict pills, price meter and compare modal.
 
-.pb-tone-good { color: var(--pb-good); }
-.pb-tone-bad { color: var(--pb-bad); }
-.pb-tone-flat { color: var(--pb-sub); }
-.pb-tone-muted { color: var(--pb-muted); }
+.pb-tone-good { color: var(--cw-good); }
+.pb-tone-bad { color: var(--cw-bad); }
+.pb-tone-flat { color: var(--cw-sub); }
+.pb-tone-muted { color: var(--cw-muted); }
 
 // Pills: one tone per meaning. Stock never uses the price colours.
 .pb-pill {
@@ -18,14 +18,14 @@
     line-height: 1;
     white-space: nowrap;
 
-    &--great { background: var(--pb-good-solid); color: #FFFFFF; }
-    &--good { background: var(--pb-good-bg); color: var(--pb-good-text); }
+    &--great { background: var(--cw-good-solid); color: #FFFFFF; }
+    &--good { background: var(--cw-good-bg); color: var(--cw-good-text); }
     &--fair,
-    &--unknown { background: var(--pb-hover); color: var(--pb-text-2); }
-    &--pricey { background: var(--pb-bad-bg); color: var(--pb-bad-text); }
-    &--wait { background: var(--pb-bad); color: #FFFFFF; }
-    &--alert { background: var(--pb-alert-bg); color: var(--pb-alert-text); }
-    &--health { background: var(--pb-warn-bg); color: var(--pb-warn-text); }
+    &--unknown { background: var(--cw-hover); color: var(--cw-text-2); }
+    &--pricey { background: var(--cw-bad-bg); color: var(--cw-bad-text); }
+    &--wait { background: var(--cw-bad); color: #FFFFFF; }
+    &--alert { background: var(--cw-alert-bg); color: var(--cw-alert-text); }
+    &--health { background: var(--cw-warn-bg); color: var(--cw-warn-text); }
 }
 
 .dark .pb-pill--great { color: #042F2E; }
@@ -36,10 +36,10 @@
     flex-direction: column;
     min-width: 0;
     height: 100%;
-    background: var(--pb-surface);
-    border-radius: var(--pb-radius-card);
-    box-shadow: 0 0 0 1px var(--pb-border), 0 1px 2px rgba(16, 24, 40, .04);
-    color: var(--pb-text);
+    background: var(--cw-surface);
+    border-radius: var(--cw-radius-card);
+    box-shadow: 0 0 0 1px var(--cw-border), 0 1px 2px rgba(16, 24, 40, .04);
+    color: var(--cw-text);
 
     &__head {
         display: flex;
@@ -61,15 +61,15 @@
         font-size: 15px;
         font-weight: 600;
         line-height: 1.35;
-        color: var(--pb-text);
+        color: var(--cw-text);
 
-        &:hover { color: var(--pb-brand-text); }
+        &:hover { color: var(--cw-brand-text); }
     }
 
     &__meta {
         margin-top: 3px;
         font-size: 12px;
-        color: var(--pb-muted);
+        color: var(--cw-muted);
     }
 
     &__price-row {
@@ -92,19 +92,19 @@
 
     &__per {
         font-size: 13px;
-        color: var(--pb-sub);
+        color: var(--cw-sub);
     }
 
     &__pack {
         margin-top: 4px;
         font-size: 12px;
-        color: var(--pb-muted);
+        color: var(--cw-muted);
     }
 
     &__unavailable {
         font-size: 18px;
         font-weight: 600;
-        color: var(--pb-sub);
+        color: var(--cw-sub);
     }
 
     &__meter-wrap {
@@ -132,9 +132,9 @@
         gap: 10px;
         margin-top: auto;
         padding: 12px 16px;
-        border-top: 1px solid var(--pb-border);
-        border-radius: 0 0 var(--pb-radius-card) var(--pb-radius-card);
-        background: var(--pb-card-foot);
+        border-top: 1px solid var(--cw-border);
+        border-radius: 0 0 var(--cw-radius-card) var(--cw-radius-card);
+        background: var(--cw-card-foot);
         font-size: 13px;
     }
 
@@ -164,8 +164,8 @@
     position: relative;
     height: 6px;
     border-radius: 999px;
-    background: var(--pb-hover);
-    box-shadow: inset 0 0 0 1px var(--pb-border);
+    background: var(--cw-hover);
+    box-shadow: inset 0 0 0 1px var(--cw-border);
 
     &__avg {
         position: absolute;
@@ -174,7 +174,7 @@
         height: 14px;
         margin-left: -1px;
         border-radius: 2px;
-        background: var(--pb-sub);
+        background: var(--cw-sub);
     }
 
     &__dot {
@@ -184,12 +184,12 @@
         height: 16px;
         margin-left: -8px;
         border-radius: 999px;
-        border: 3px solid var(--pb-surface);
-        box-shadow: 0 0 0 1px var(--pb-border-strong);
-        background: var(--pb-muted);
+        border: 3px solid var(--cw-surface);
+        box-shadow: 0 0 0 1px var(--cw-border-strong);
+        background: var(--cw-muted);
 
-        &--good { background: var(--pb-good); }
-        &--bad { background: var(--pb-bad); }
+        &--good { background: var(--cw-good); }
+        &--bad { background: var(--cw-bad); }
     }
 
     // Unusual prices left out of the range. Amber, because a bad reading is a
@@ -200,14 +200,14 @@
         gap: 4px;
         margin: 8px 0 0;
         font-size: 12px;
-        color: var(--pb-warn-text);
+        color: var(--cw-warn-text);
     }
 
     // Shown in place of the meter when there is no range.
     &__flat {
         margin: 0;
         font-size: 13px;
-        color: var(--pb-sub);
+        color: var(--cw-sub);
     }
 
     // The verdict in words, above the track.
@@ -215,7 +215,7 @@
         margin: 0 0 10px;
         font-size: 13px;
         font-weight: 500;
-        color: var(--pb-text-2);
+        color: var(--cw-text-2);
     }
 
     &__labels {
@@ -223,21 +223,21 @@
         justify-content: space-between;
         margin-top: 8px;
         font-size: 11px;
-        color: var(--pb-muted);
+        color: var(--cw-muted);
     }
 }
 
 // Buy is the only filled brand-colour button. The hover state sets its own
 // colours, because the neutral button's hover loads later and would replace them.
 .pb-btn-neutral.pb-btn-buy {
-    background: var(--pb-good-solid);
+    background: var(--cw-good-solid);
     box-shadow: none;
-    color: var(--pb-on-brand);
+    color: var(--cw-on-brand);
 
     &:hover,
     &:focus-visible {
-        background: var(--pb-good-solid);
-        color: var(--pb-on-brand);
+        background: var(--cw-good-solid);
+        color: var(--cw-on-brand);
         filter: brightness(.92);
     }
 }
@@ -249,9 +249,9 @@
     .fi-modal-window {
         max-width: 600px;
         overflow: hidden;
-        border-radius: var(--pb-radius-card);
-        background: var(--pb-surface);
-        box-shadow: 0 0 0 1px var(--pb-border), 0 24px 48px rgb(16 24 40 / 24%);
+        border-radius: var(--cw-radius-card);
+        background: var(--cw-surface);
+        box-shadow: 0 0 0 1px var(--cw-border), 0 24px 48px rgb(16 24 40 / 24%);
     }
 
     .fi-modal-header {
@@ -259,7 +259,7 @@
     }
 
     .fi-modal-close-btn {
-        color: var(--pb-muted);
+        color: var(--cw-muted);
     }
 
     .fi-modal-content {
@@ -284,7 +284,7 @@
         font-size: 17px;
         font-weight: 800;
         line-height: 1.3;
-        color: var(--pb-text);
+        color: var(--cw-text);
     }
 
     &__meta {
@@ -311,7 +311,7 @@
         margin: 0;
         padding: 0;
         list-style: none;
-        border-top: 1px solid var(--pb-border);
+        border-top: 1px solid var(--cw-border);
     }
 
     &__row {
@@ -320,9 +320,9 @@
         gap: 12px;
         min-height: 56px;
         padding: 8px 20px;
-        border-bottom: 1px solid var(--pb-border);
+        border-bottom: 1px solid var(--cw-border);
 
-        &.is-cheapest { background: color-mix(in srgb, var(--pb-good-bg) 40%, transparent); }
+        &.is-cheapest { background: color-mix(in srgb, var(--cw-good-bg) 40%, transparent); }
 
         &.is-unavailable { opacity: .7; }
     }
@@ -337,7 +337,7 @@
     &__store-name {
         font-size: 14px;
         font-weight: 600;
-        color: var(--pb-text);
+        color: var(--cw-text);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -365,12 +365,12 @@
     &__amount {
         font-size: 16px;
         font-weight: 700;
-        color: var(--pb-text);
+        color: var(--cw-text);
     }
 
     &__unit {
         font-size: 12px;
-        color: var(--pb-muted);
+        color: var(--cw-muted);
     }
 
     &__stats {
@@ -379,19 +379,19 @@
         gap: 12px;
         margin: 0;
         padding: 14px 20px;
-        background: var(--pb-surface-2);
-        border-bottom: 1px solid var(--pb-border);
+        background: var(--cw-surface-2);
+        border-bottom: 1px solid var(--cw-border);
 
         dt {
             font-size: 11px;
-            color: var(--pb-muted);
+            color: var(--cw-muted);
         }
 
         dd {
             margin: 0;
             font-size: 14px;
             font-weight: 600;
-            color: var(--pb-text);
+            color: var(--cw-text);
         }
 
         @media (max-width: 480px) {
@@ -411,10 +411,10 @@
             height: 2rem;
             padding: 0 10px;
             gap: 6px;
-            border-radius: var(--pb-radius-control);
-            background: var(--pb-surface);
-            box-shadow: inset 0 0 0 1px var(--pb-border-strong);
-            color: var(--pb-text-2);
+            border-radius: var(--cw-radius-control);
+            background: var(--cw-surface);
+            box-shadow: inset 0 0 0 1px var(--cw-border-strong);
+            color: var(--cw-text-2);
             font-size: 13px;
             font-weight: 600;
 
@@ -423,8 +423,8 @@
 
             &:hover,
             &:focus-visible {
-                background: var(--pb-hover);
-                color: var(--pb-text);
+                background: var(--cw-hover);
+                color: var(--cw-text);
             }
         }
 
@@ -432,12 +432,12 @@
         .fi-btn.fi-color-danger {
             background: transparent;
             box-shadow: none;
-            color: var(--pb-bad);
+            color: var(--cw-bad);
 
             &:hover,
             &:focus-visible {
-                background: var(--pb-bad-bg);
-                color: var(--pb-bad-text);
+                background: var(--cw-bad-bg);
+                color: var(--cw-bad-text);
             }
         }
     }
@@ -449,6 +449,6 @@
 .pb-compare-loading {
     padding: 24px 20px;
     font-size: 13px;
-    color: var(--pb-muted);
+    color: var(--cw-muted);
     text-align: center;
 }

@@ -105,14 +105,14 @@ class ProductSourceSearchServiceTest extends TestCase
                 'product_url' => [
                     'type' => 'selector',
                     'value' => 'a.product-link|href',
-                    'append' => '?ref=pricebuddy',
+                    'append' => '?ref=cenowiec',
                 ],
             ],
         ]);
 
         $results = ProductSourceSearchService::new($source)->search('laptop');
 
-        $this->assertSame('https://example.com/p/42?ref=pricebuddy', $results->first()['url']);
+        $this->assertSame('https://example.com/p/42?ref=cenowiec', $results->first()['url']);
     }
 
     public function test_product_title_honors_prepend_and_append()

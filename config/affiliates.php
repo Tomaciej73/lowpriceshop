@@ -6,7 +6,7 @@ return [
     | Globally disable or enable all affiliate links
     |--------------------------------------------------------------------------
     */
-    'enabled' => env('AFFILIATE_ENABLED', true),
+    'enabled' => env('AFFILIATE_ENABLED', false),
 
     /*
     |--------------------------------------------------------------------------
@@ -16,7 +16,7 @@ return [
     'sites' => [
         'amazon' => [
             'query_params' => [
-                'tag' => env('AFFILIATE_CODE_AMAZON_US', 'pricebuddy07-20'),
+                'tag' => env('AFFILIATE_CODE_AMAZON_US'),
             ],
             'domains' => [
                 'amazon.com',
@@ -43,7 +43,7 @@ return [
 
         'amazon_au' => [
             'query_params' => [
-                'tag' => env('AFFILIATE_CODE_AMAZON_AU', 'pricebuddy-22'),
+                'tag' => env('AFFILIATE_CODE_AMAZON_AU'),
             ],
             'domains' => [
                 'amazon.com.au',
@@ -52,12 +52,12 @@ return [
 
         'ebay' => [
             'query_params' => [
-                'mkrid' => env('AFFILIATE_CODE_EBAY_MKRID', '705-53470-19255-0'),
-                'mkcid' => env('AFFILIATE_CODE_EBAY_MKCID', '1'),
-                'campid' => env('AFFILIATE_CODE_EBAY_CAMPID', '5339100273'),
-                'siteid' => env('AFFILIATE_CODE_EBAY_SITEID', '15'),
-                'toolid' => env('AFFILIATE_CODE_EBAY_TOOLID', '10001'),
-                'mkevt' => env('AFFILIATE_CODE_EBAY_MKEVT', '1'),
+                'mkrid' => env('AFFILIATE_CODE_EBAY_MKRID'),
+                'mkcid' => env('AFFILIATE_CODE_EBAY_MKCID'),
+                'campid' => env('AFFILIATE_CODE_EBAY_CAMPID'),
+                'siteid' => env('AFFILIATE_CODE_EBAY_SITEID'),
+                'toolid' => env('AFFILIATE_CODE_EBAY_TOOLID'),
+                'mkevt' => env('AFFILIATE_CODE_EBAY_MKEVT'),
             ],
             'domains' => [
                 'ebay.com',

@@ -91,7 +91,7 @@ class ProductResource extends Resource
 
         $components[] = TextInput::make('url')
             ->label(__('Product URL'))
-            ->hintIcon(Icons::Help->value, __('The URL of the product page. Its domain must match a store. Under More settings, PriceBuddy can also create a store'))
+            ->hintIcon(Icons::Help->value, __('The URL of the product page. Its domain must match a store. Under More settings, Cenowiec can also create a store'))
             ->rules(fn (Get $get): array => [StoreUrl::forVariant((array) $get('variant'))])
             ->live(onBlur: true)
             ->afterStateUpdated(VariantFilterFields::resetOnUrlChange())
@@ -124,7 +124,7 @@ class ProductResource extends Resource
         return [
             Forms\Components\Section::make(__('Product URL'))->schema($components)
                 ->columns(2)
-                ->description(__('PriceBuddy reads the title, price and image from the page. Each product and its URLs belong to your account.')),
+                ->description(__('Cenowiec reads the title, price and image from the page. Each product and its URLs belong to your account.')),
         ];
     }
 

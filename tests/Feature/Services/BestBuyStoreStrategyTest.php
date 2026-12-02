@@ -21,7 +21,7 @@ class BestBuyStoreStrategyTest extends TestCase
         Store::query()->delete();
         Http::preventStrayRequests();
 
-        $this->artisan('buddy:create-stores', ['country' => 'usa'])->assertExitCode(0);
+        $this->artisan('cenowiec:create-stores', ['country' => 'usa'])->assertExitCode(0);
     }
 
     public function test_new_item_uses_visible_price_instead_of_embedded_open_box_offers(): void
@@ -111,10 +111,10 @@ class BestBuyStoreStrategyTest extends TestCase
         $strategy['price']['value'] = '~"price":(\d+(\.\d{2})?)~';
         $store->update(['scrape_strategy' => $strategy]);
 
-        $this->artisan('buddy:create-stores', ['country' => 'usa'])->assertExitCode(0);
+        $this->artisan('cenowiec:create-stores', ['country' => 'usa'])->assertExitCode(0);
         $this->assertSame($strategy['price']['value'], $store->refresh()->scrape_strategy->price->value);
 
-        $this->artisan('buddy:create-stores', ['country' => 'usa', '--update' => true])->assertExitCode(0);
+        $this->artisan('cenowiec:create-stores', ['country' => 'usa', '--update' => true])->assertExitCode(0);
         $this->assertSame('~>\$((?:\d{1,3}(?:,\d{3})+|\d+)(\.\d{2})?)<~', $store->refresh()->scrape_strategy->price->value);
 
         $url = 'https://www.bestbuy.com/site/laptop/1234567.p';

@@ -22,7 +22,7 @@ class ExtractionBudget
 
     public static function start(?int $totalSeconds = null): self
     {
-        return new self($totalSeconds ?? (int) config('price_buddy.meta_extraction.budget_seconds', 25));
+        return new self($totalSeconds ?? (int) config('cenowiec.meta_extraction.budget_seconds', 25));
     }
 
     public function elapsedSeconds(): float

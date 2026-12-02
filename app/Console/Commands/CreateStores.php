@@ -13,18 +13,18 @@ use function Laravel\Prompts\multiselect;
 
 class CreateStores extends Command implements PromptsForMissingInput
 {
-    const COMMAND = 'buddy:create-stores';
+    const COMMAND = 'cenowiec:create-stores';
 
     /**
      * The name and signature of the console command.
      */
-    protected $signature = self::COMMAND.' {country : The country to create stores for, use "all" to create for all countries}'.
-        ' {--update : If a store exists with the same slug, update it to match defaults}';
+    protected $signature = self::COMMAND.' {country : Kraj, dla którego utworzyć sklepy; "all" oznacza wszystkie kraje}'.
+        ' {--update : Zaktualizuj istniejący sklep z tym samym identyfikatorem}';
 
     /**
      * The console command description.
      */
-    protected $description = 'Create stores';
+    protected $description = 'Utwórz sklepy';
 
     /**
      * Execute the console command.
@@ -41,12 +41,12 @@ class CreateStores extends Command implements PromptsForMissingInput
 
                 if ($store = Store::where('slug', $slug)->first()) {
                     if ($this->option('update')) {
-                        $this->components->task('Updating - '.$storeData['name'], fn () => $store->update($storeData));
+                        $this->components->task('Aktualizacja - '.$storeData['name'], fn () => $store->update($storeData));
                     } else {
-                        $this->info('Skipping - '.$storeData['name']);
+                        $this->info('Pomijam - '.$storeData['name']);
                     }
                 } else {
-                    $this->components->task('Creating - '.$storeData['name'], fn () => Store::factory()->createOne($storeData));
+                    $this->components->task('Tworzenie - '.$storeData['name'], fn () => Store::factory()->createOne($storeData));
                 }
             }
 
@@ -59,7 +59,7 @@ class CreateStores extends Command implements PromptsForMissingInput
     {
         return [
             'country' => fn () => multiselect(
-                label: 'Which country would you like to create stores for?',
+                label: 'Dla którego kraju chcesz utworzyć sklepy?',
                 options: StoreSeeder::getAllCountries(),
             ),
         ];

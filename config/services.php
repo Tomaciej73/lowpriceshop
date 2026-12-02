@@ -39,13 +39,13 @@ return [
         'token' => env('PUSHOVER_APP_TOKEN'),
     ],
 
-    'shopserp' => [
-        'enabled' => env('SHOPSERP_ENABLED', false),
-        'base_url' => env('SHOPSERP_BASE_URL'),
-        'api_key' => env('SHOPSERP_API_KEY'),
-        'countries' => env('SHOPSERP_COUNTRIES'),
-        'max_results' => env('SHOPSERP_MAX_RESULTS'),
-        'timeout' => env('SHOPSERP_TIMEOUT'),
+    'discovery' => [
+        'enabled' => env('DISCOVERY_ENABLED', false),
+        'base_url' => env('DISCOVERY_BASE_URL'),
+        'api_key' => env('DISCOVERY_API_KEY'),
+        'countries' => env('DISCOVERY_COUNTRIES'),
+        'max_results' => env('DISCOVERY_MAX_RESULTS'),
+        'timeout' => env('DISCOVERY_TIMEOUT'),
     ],
 
 ];

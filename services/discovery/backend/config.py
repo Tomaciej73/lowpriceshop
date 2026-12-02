@@ -1,4 +1,4 @@
-"""Configuration of the search-only ShopSerp service."""
+"""Configuration of the product discovery service."""
 
 from __future__ import annotations
 

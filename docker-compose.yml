@@ -1,6 +1,7 @@
 services:
   app:
     image: ${APP_IMAGE}
+    pull_policy: build
     restart: ${RESTART_POLICY}
     build:
       context: .
@@ -27,16 +28,16 @@ services:
       APP_USER_EMAIL: ${APP_USER_EMAIL}
       APP_USER_PASSWORD: ${APP_USER_PASSWORD}
       SCRAPER_BASE_URL: ${SCRAPER_BASE_URL}
-      SHOPSERP_ENABLED: ${SHOPSERP_ENABLED}
-      SHOPSERP_BASE_URL: ${SHOPSERP_BASE_URL}
-      SHOPSERP_API_KEY: ${SHOPSERP_API_KEY}
-      SHOPSERP_COUNTRIES: ${SHOPSERP_COUNTRIES}
-      SHOPSERP_MAX_RESULTS: ${SHOPSERP_MAX_RESULTS}
-      SHOPSERP_TIMEOUT: ${SHOPSERP_TIMEOUT}
+      DISCOVERY_ENABLED: ${DISCOVERY_ENABLED}
+      DISCOVERY_BASE_URL: ${DISCOVERY_BASE_URL}
+      DISCOVERY_API_KEY: ${DISCOVERY_API_KEY}
+      DISCOVERY_COUNTRIES: ${DISCOVERY_COUNTRIES}
+      DISCOVERY_MAX_RESULTS: ${DISCOVERY_MAX_RESULTS}
+      DISCOVERY_TIMEOUT: ${DISCOVERY_TIMEOUT}
     depends_on:
       database:
         condition: service_healthy
-      shopserp:
+      discovery:
         condition: service_healthy
 
   database:
@@ -59,24 +60,33 @@ services:
 
   scraper:
     image: ${SCRAPER_IMAGE}
-    restart: ${RESTART_POLICY}
-
-  shopserp:
-    image: ${SHOPSERP_IMAGE}
+    pull_policy: build
     restart: ${RESTART_POLICY}
     build:
-      context: ./services/shopserp
+      context: ./services/scraper
+      args:
+        UBUNTU_IMAGE: ${UBUNTU_IMAGE}
+        API_VERSION: ${APP_VERSION}
+        SELENIUMBASE_VERSION: ${SELENIUMBASE_VERSION}
+        TZ: ${APP_TIMEZONE}
+
+  discovery:
+    image: ${DISCOVERY_IMAGE}
+    pull_policy: build
+    restart: ${RESTART_POLICY}
+    build:
+      context: ./services/discovery
       args:
         PLAYWRIGHT_IMAGE: ${PLAYWRIGHT_IMAGE}
     environment:
-      API_KEY: ${SHOPSERP_API_KEY}
-      DEFAULT_COUNTRIES: ${SHOPSERP_COUNTRIES}
+      API_KEY: ${DISCOVERY_API_KEY}
+      DEFAULT_COUNTRIES: ${DISCOVERY_COUNTRIES}
       SERPER_API_KEY: ${SERPER_API_KEY}
       SERPAPI_KEY: ${SERPAPI_KEY}
-      REQUEST_TIMEOUT: ${SHOPSERP_TIMEOUT}
-      MAX_CONCURRENT_SCRAPES: ${SHOPSERP_CONCURRENCY}
+      REQUEST_TIMEOUT: ${DISCOVERY_TIMEOUT}
+      MAX_CONCURRENT_SCRAPES: ${DISCOVERY_CONCURRENCY}
     ports:
-      - "${APP_BIND_HOST}:${SHOPSERP_PORT}:8000"
+      - "${APP_BIND_HOST}:${DISCOVERY_PORT}:8000"
 
   searxng:
     image: ${SEARXNG_IMAGE}

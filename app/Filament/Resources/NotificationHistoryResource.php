@@ -44,7 +44,7 @@ class NotificationHistoryResource extends Resource
     protected static ?int $navigationSort = 115;
 
     /**
-     * The PriceBuddy notification types shown in the history, with display meta.
+     * The Cenowiec notification types shown in the history, with display meta.
      *
      * @return array<class-string, array{label: string, color: string, icon: string}>
      */
@@ -59,7 +59,7 @@ class NotificationHistoryResource extends Resource
     }
 
     /**
-     * Only show the current user's PriceBuddy notifications.
+     * Only show the current user's Cenowiec notifications.
      */
     public static function getEloquentQuery(): Builder
     {

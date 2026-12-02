@@ -84,7 +84,7 @@ class HealingContext
         }
 
         if ($scraper instanceof WebScraperApi) {
-            $scraper->setScraperApiBaseUrl(config('price_buddy.scraper_api_url', 'http://scraper:3000'));
+            $scraper->setScraperApiBaseUrl(config('cenowiec.scraper_api_url', 'http://scraper:3000'));
         }
 
         if (filled($this->store->cookies)) {

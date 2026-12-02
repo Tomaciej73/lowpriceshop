@@ -8,7 +8,7 @@ use Illuminate\Console\Command;
 
 class RegeneratePriceCache extends Command
 {
-    const COMMAND = 'buddy:regenerate-price-cache';
+    const COMMAND = 'cenowiec:regenerate-price-cache';
 
     /**
      * The name and signature of the console command.
@@ -18,7 +18,7 @@ class RegeneratePriceCache extends Command
     /**
      * The console command description.
      */
-    protected $description = 'Regenerate product price cache';
+    protected $description = 'Przelicz pamięć podręczną cen produktów';
 
     /**
      * Execute the console command.

@@ -23,8 +23,8 @@ class AiServiceHealthTest extends TestCase
         parent::setUp();
 
         Cache::flush();
-        config()->set('price_buddy.ai_provider_breaker.failure_threshold', 1);
-        config()->set('price_buddy.ai_provider_breaker.cooldown_seconds', 300);
+        config()->set('cenowiec.ai_provider_breaker.failure_threshold', 1);
+        config()->set('cenowiec.ai_provider_breaker.cooldown_seconds', 300);
     }
 
     public function test_a_failed_agent_run_feeds_the_circuit_breaker(): void

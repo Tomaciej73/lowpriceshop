@@ -172,7 +172,7 @@ class HomeDashboard extends Page
                     ->where('paused', false)
                     ->pluck('id');
 
-                $ids->chunk((int) config('price_buddy.chunk_size', 10) ?: 10)
+                $ids->chunk((int) config('cenowiec.chunk_size', 10) ?: 10)
                     ->each(fn ($chunk) => UpdateAllPricesJob::dispatch($chunk->values()->all()));
 
                 Notification::make()

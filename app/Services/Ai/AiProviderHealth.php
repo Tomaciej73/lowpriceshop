@@ -54,7 +54,7 @@ class AiProviderHealth
 
         Cache::put($this->openKey($provider), true, $cooldown);
 
-        Log::warning('AI provider circuit breaker opened.', [
+        Log::warning('Dostawca AI został tymczasowo wyłączony po błędach.', [
             'provider' => $provider->name,
             'failures' => $failures,
             'cooldown_seconds' => $cooldown,
@@ -69,12 +69,12 @@ class AiProviderHealth
 
     public function failureThreshold(): int
     {
-        return max(1, (int) config('price_buddy.ai_provider_breaker.failure_threshold', 3));
+        return max(1, (int) config('cenowiec.ai_provider_breaker.failure_threshold', 3));
     }
 
     public function cooldownSeconds(): int
     {
-        return max(1, (int) config('price_buddy.ai_provider_breaker.cooldown_seconds', 300));
+        return max(1, (int) config('cenowiec.ai_provider_breaker.cooldown_seconds', 300));
     }
 
     protected function failureKey(AiProviderConfigDto $provider): string

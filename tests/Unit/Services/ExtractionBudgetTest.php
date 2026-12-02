@@ -59,7 +59,7 @@ class ExtractionBudgetTest extends TestCase
 
     public function test_it_defaults_to_the_configured_budget(): void
     {
-        config()->set('price_buddy.meta_extraction.budget_seconds', 37);
+        config()->set('cenowiec.meta_extraction.budget_seconds', 37);
 
         $this->assertSame(37, ExtractionBudget::start()->totalSeconds);
     }

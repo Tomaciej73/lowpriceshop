@@ -369,7 +369,7 @@ class CurrencyConverter
                 $rates = $source->fetch($currency, $target, $start, $today);
                 $results[$currency] = [...$this->storeRates($provider, $currency, $target, $rates), 'error' => null];
             } catch (ExchangeRateException $e) {
-                Log::warning('Could not fetch exchange rates', ['currency' => $currency, 'error' => $e->getMessage()]);
+                Log::warning('Nie udało się pobrać kursów walut', ['currency' => $currency, 'error' => $e->getMessage()]);
                 $results[$currency] = ['added' => 0, 'changed' => 0, 'error' => $e->getMessage()];
             }
         }

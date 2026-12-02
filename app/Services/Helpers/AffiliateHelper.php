@@ -46,11 +46,11 @@ class AffiliateHelper
 
         $settings = $this->getSettingsFromUrl($uri);
 
-        if ($settings === null || ! $settings['query_params']) {
+        if ($settings === null || ! array_filter($settings['query_params'] ?? [], fn ($value) => filled($value))) {
             return $url;
         }
 
-        $uri = $uri->withQueryIfMissing($settings['query_params']);
+        $uri = $uri->withQueryIfMissing(array_filter($settings['query_params'], fn ($value) => filled($value)));
 
         return $uri->value();
     }

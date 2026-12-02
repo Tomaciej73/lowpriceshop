@@ -174,7 +174,7 @@ class RecalculateStorePrices implements ShouldQueue
     {
         Store::endPriceRecalculation($this->storeId, $this->runId);
 
-        logger()->error('Recalculating store prices stopped', [
+        logger()->error('Przeliczanie cen sklepu zostało przerwane', [
             'store_id' => $this->storeId,
             'step' => $this->step,
             'after_id' => $this->afterId,

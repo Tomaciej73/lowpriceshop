@@ -8,7 +8,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * Socialment saves the provider's tokens in plain text. PriceBuddy never uses
+ * Socialment saves the provider's tokens in plain text. Cenowiec never uses
  * them after login, so they must not reach the database.
  */
 class OidcConnectedAccountTest extends TestCase

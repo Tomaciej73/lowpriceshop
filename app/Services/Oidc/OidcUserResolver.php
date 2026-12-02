@@ -9,7 +9,7 @@ use ChrisReedIO\Socialment\Models\ConnectedAccount;
 use Illuminate\Support\Str;
 
 /**
- * Decides which PriceBuddy user a first-time OIDC login belongs to.
+ * Decides which Cenowiec user a first-time OIDC login belongs to.
  *
  * Returning logins are matched on (provider, subject) by Socialment and never
  * reach this class.
@@ -42,7 +42,7 @@ class OidcUserResolver
 
         if (! config('oidc.auto_register')) {
             throw new AbortedLoginException(
-                'No PriceBuddy user exists for this account and automatic registration is disabled.'
+                'No Cenowiec user exists for this account and automatic registration is disabled.'
             );
         }
 

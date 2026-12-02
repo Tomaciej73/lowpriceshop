@@ -71,9 +71,9 @@
 
 // The "⋯" menu of a table row: sub ink for 3:1, and a 44px target on phones.
 .fi-body .fi-icon-btn.pb-row-menu-trigger {
-    color: var(--pb-sub);
+    color: var(--cw-sub);
 
-    &:hover { color: var(--pb-text); }
+    &:hover { color: var(--cw-text); }
 
     @media screen and (max-width: 639.98px) {
         width: 44px;

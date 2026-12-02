@@ -17,7 +17,7 @@ class PriceFetcherService
 
     public function __construct()
     {
-        $this->config = config('price_buddy');
+        $this->config = config('cenowiec');
     }
 
     public static function new(): self

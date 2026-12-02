@@ -109,7 +109,7 @@ class TestNotificationAction extends Action
             if ($failed->isNotEmpty()) {
                 // Any user can read the db log, so remove URLs, which can hold tokens.
                 $failed->each(fn (string $error, string $name) => Log::channel('db')->error(
-                    sprintf('Test notification failed for %s: %s', $name, self::redactUrls($error))
+                    sprintf('Testowe powiadomienie przez %s nie powiodło się: %s', $name, self::redactUrls($error))
                 ));
 
                 // Error messages can include service URLs and tokens set by an admin, so only admins see them.

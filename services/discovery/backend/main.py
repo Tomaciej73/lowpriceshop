@@ -1,4 +1,4 @@
-"""Search-only ShopSerp service for LowPriceShop."""
+"""Product discovery service for Cenowiec."""
 
 from __future__ import annotations
 

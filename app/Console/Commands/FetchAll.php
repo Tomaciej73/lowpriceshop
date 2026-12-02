@@ -7,17 +7,17 @@ use Illuminate\Console\Command;
 
 class FetchAll extends Command
 {
-    const COMMAND = 'buddy:fetch-all';
+    const COMMAND = 'cenowiec:fetch-all';
 
     /**
      * The name and signature of the console command.
      */
-    protected $signature = self::COMMAND.' {--log : Log the price fetching}';
+    protected $signature = self::COMMAND.' {--log : Zapisuj przebieg pobierania cen w logach}';
 
     /**
      * The console command description.
      */
-    protected $description = 'Fetch all prices';
+    protected $description = 'Pobierz wszystkie ceny';
 
     /**
      * Execute the console command.

@@ -15,7 +15,7 @@ RUN docker-php-ext-install exif pcntl posix mysqli pdo pdo_mysql pdo_pgsql zip i
 COPY --from=composer/composer:2-bin /composer /usr/bin/composer
 
 COPY . /app
-RUN mkdir -p storage/framework/sessions storage/framework/views \
+RUN mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views \
         storage/framework/testing storage/logs storage/app/public \
     && composer install --no-dev --no-interaction --prefer-dist --no-progress
 
@@ -41,7 +41,7 @@ RUN rm -rf /var/www/html \
     && chmod 0644 /etc/cron.d/schedule-cron \
     && chmod +x /start-app.sh /start-cron.sh \
     && touch /var/log/cron.log \
-    && mkdir -p storage/framework/sessions storage/framework/views \
+    && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views \
         storage/framework/testing storage/logs storage/app/public
 
 CMD ["/start-app.sh"]

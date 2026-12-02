@@ -17,13 +17,13 @@ class AssignUserRole extends Command implements PromptsForMissingInput
     /**
      * The name and signature of the console command.
      */
-    protected $signature = self::COMMAND.' {email : The email of the user to assign the role to}'.
-        ' {role : The role to assign to the user}';
+    protected $signature = self::COMMAND.' {email : Adres e-mail użytkownika}'.
+        ' {role : Rola do przypisania użytkownikowi}';
 
     /**
      * The console command description.
      */
-    protected $description = 'Assign a role to the user with the given email';
+    protected $description = 'Przypisz rolę użytkownikowi o podanym adresie e-mail';
 
     /**
      * Execute the console command.
@@ -35,7 +35,7 @@ class AssignUserRole extends Command implements PromptsForMissingInput
 
         if ($role === null) {
             $validRoles = implode(', ', array_column(Role::cases(), 'value'));
-            $this->components->error("Invalid role '{$this->argument('role')}'. Valid roles: {$validRoles}.");
+            $this->components->error("Nieprawidłowa rola '{$this->argument('role')}'. Dostępne role: {$validRoles}.");
 
             return self::FAILURE;
         }
@@ -43,14 +43,14 @@ class AssignUserRole extends Command implements PromptsForMissingInput
         $user = User::whereEmail($email)->first();
 
         if ($user === null) {
-            $this->components->error("No user found with email '{$email}'.");
+            $this->components->error("Nie znaleziono użytkownika o adresie e-mail '{$email}'.");
 
             return self::FAILURE;
         }
 
         $user->update(['role' => $role]);
 
-        $this->components->info("Assigned the '{$role->value}' role to {$user->email}.");
+        $this->components->info("Przypisano rolę '{$role->value}' użytkownikowi {$user->email}.");
 
         return self::SUCCESS;
     }
@@ -64,7 +64,7 @@ class AssignUserRole extends Command implements PromptsForMissingInput
     {
         return [
             'email' => fn () => search(
-                label: 'Which user would you like to assign a role to?',
+                label: 'Któremu użytkownikowi przypisać rolę?',
                 options: fn (string $value) => User::query()
                     ->when($value !== '', fn ($query) => $query
                         ->where('email', 'like', "%{$value}%")
@@ -75,10 +75,10 @@ class AssignUserRole extends Command implements PromptsForMissingInput
                     ->get()
                     ->mapWithKeys(fn (User $user) => [$user->email => "{$user->name} ({$user->email})"])
                     ->all(),
-                placeholder: 'Search by name or email',
+                placeholder: 'Szukaj po nazwie lub adresie e-mail',
             ),
             'role' => fn () => select(
-                label: 'Which role would you like to assign?',
+                label: 'Którą rolę przypisać?',
                 options: collect(Role::cases())
                     ->mapWithKeys(fn (Role $role) => [$role->value => $role->name])
                     ->all(),

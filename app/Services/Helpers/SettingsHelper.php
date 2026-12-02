@@ -28,7 +28,7 @@ class SettingsHelper
                     : []
                 );
         } catch (MissingSettings $e) {
-            Log::error('Settings not fully configured: '.$e->getMessage());
+            Log::error('Ustawienia nie są kompletne: '.$e->getMessage());
 
             return [];
         } catch (Exception $e) {
@@ -46,7 +46,7 @@ class SettingsHelper
         try {
             return data_get(static::getSettings(), $name, $default);
         } catch (MissingSettings $e) {
-            Log::error("Attempted to get missing setting: $name, you need to run the migrations");
+            Log::error("Próba odczytu brakującego ustawienia: $name, uruchom migracje bazy danych");
 
             return $default;
         }
@@ -60,7 +60,7 @@ class SettingsHelper
             AppSettings::new()->fill($settings)->save();
             self::$settings = $settings;
         } catch (MissingSettings $e) {
-            Log::error("Cannot set setting '$name': Settings not fully configured - ".$e->getMessage());
+            Log::error("Nie można zapisać ustawienia '$name': ustawienia nie są kompletne - ".$e->getMessage());
             throw $e;
         }
     }

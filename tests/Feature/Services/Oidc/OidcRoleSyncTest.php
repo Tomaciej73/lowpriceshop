@@ -21,7 +21,7 @@ class OidcRoleSyncTest extends TestCase
     {
         parent::setUp();
 
-        config()->set('oidc.admin_group', 'pricebuddy_admins');
+        config()->set('oidc.admin_group', 'cenowiec_admins');
         config()->set('oidc.groups_claim', 'groups');
     }
 
@@ -42,7 +42,7 @@ class OidcRoleSyncTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->login($user, ['groups' => ['family', 'pricebuddy_admins']]);
+        $this->login($user, ['groups' => ['family', 'cenowiec_admins']]);
 
         $this->assertSame(Role::Admin, $user->fresh()->role);
     }
@@ -97,7 +97,7 @@ class OidcRoleSyncTest extends TestCase
         $user = User::factory()->create();
 
         $this->login($admin, ['groups' => []]);
-        $this->login($user, ['groups' => ['pricebuddy_admins']]);
+        $this->login($user, ['groups' => ['cenowiec_admins']]);
 
         $this->assertSame(Role::Admin, $admin->fresh()->role);
         $this->assertSame(Role::User, $user->fresh()->role);
@@ -107,7 +107,7 @@ class OidcRoleSyncTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->login($user, ['groups' => ['PriceBuddy_Admins', 'pricebuddy_admins_old']]);
+        $this->login($user, ['groups' => ['Cenowiec_Admins', 'cenowiec_admins_old']]);
 
         $this->assertSame(Role::User, $user->fresh()->role);
     }
@@ -116,7 +116,7 @@ class OidcRoleSyncTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->login($user, ['groups' => 'family, pricebuddy_admins']);
+        $this->login($user, ['groups' => 'family, cenowiec_admins']);
 
         $this->assertSame(Role::Admin, $user->fresh()->role);
     }
@@ -126,10 +126,10 @@ class OidcRoleSyncTest extends TestCase
         config()->set('oidc.groups_claim', 'roles');
         $user = User::factory()->create();
 
-        $this->login($user, ['groups' => ['pricebuddy_admins'], 'roles' => ['other']]);
+        $this->login($user, ['groups' => ['cenowiec_admins'], 'roles' => ['other']]);
         $this->assertSame(Role::User, $user->fresh()->role);
 
-        $this->login($user, ['roles' => ['pricebuddy_admins']]);
+        $this->login($user, ['roles' => ['cenowiec_admins']]);
         $this->assertSame(Role::Admin, $user->fresh()->role);
     }
 }

@@ -25,7 +25,7 @@ class NotificationHistoryResourceTest extends TestCase
         ]);
     }
 
-    public function test_query_returns_only_current_users_pricebuddy_notifications()
+    public function test_query_returns_only_current_users_cenowiec_notifications()
     {
         $user = User::factory()->create();
         $other = User::factory()->create();
@@ -33,7 +33,7 @@ class NotificationHistoryResourceTest extends TestCase
         $this->makeNotification($user, PriceAlertNotification::class);
         $this->makeNotification($user, StockAlertNotification::class);
         $this->makeNotification($user, ScrapeFailNotification::class);
-        // Excluded: not a PriceBuddy notification type.
+        // Excluded: not a Cenowiec notification type.
         $this->makeNotification($user, 'Some\\Other\\Notification');
         // Excluded: belongs to another user.
         $this->makeNotification($other, PriceAlertNotification::class);
@@ -61,7 +61,7 @@ class NotificationHistoryResourceTest extends TestCase
         $this->assertSame(0, NotificationHistoryResource::getEloquentQuery()->count());
     }
 
-    public function test_type_filter_metadata_covers_every_pricebuddy_notification()
+    public function test_type_filter_metadata_covers_every_cenowiec_notification()
     {
         $meta = NotificationHistoryResource::typeMeta();
 

@@ -70,7 +70,7 @@ class ClientConfigApiTest extends TestCase
 
     public function test_meta_extraction_limit_comes_from_config(): void
     {
-        config()->set('price_buddy.meta_extraction.budget_seconds', 40);
+        config()->set('cenowiec.meta_extraction.budget_seconds', 40);
         $this->authenticateWith(['*']);
 
         $this->getJson('/api/client-config')

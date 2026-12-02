@@ -11,7 +11,7 @@ use Illuminate\Queue\SerializesModels;
 /**
  * Fired when a URL's availability changes between scrapes.
  *
- * `$previous` and `$current` are null when the item is in stock (PriceBuddy
+ * `$previous` and `$current` are null when the item is in stock (Cenowiec
  * stores in-stock as a null availability) or a StockStatus when unavailable.
  */
 class AvailabilityChangedEvent implements ShouldDispatchAfterCommit

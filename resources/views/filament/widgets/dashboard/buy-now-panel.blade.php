@@ -21,7 +21,7 @@
                 @endif
             @else
                 <h2 id="pb-buy-now" class="pb-dash-panel__title">{{ __('No good deals right now') }}</h2>
-                <p class="pb-panel__sub">{{ __('PriceBuddy shows a product here when its verdict is a good or great price and a store has it in stock.') }}</p>
+                <p class="pb-panel__sub">{{ __('Cenowiec shows a product here when its verdict is a good or great price and a store has it in stock.') }}</p>
             @endif
         </div>
         @if ($summary['count'] > 0)

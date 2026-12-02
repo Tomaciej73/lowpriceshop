@@ -92,7 +92,7 @@ class AiService
         } catch (Throwable $e) {
             $this->health->recordFailure($provider);
 
-            Log::error('AI agent run failed.', [
+            Log::error('Uruchomienie agenta AI nie powiodło się.', [
                 'provider' => $provider->type->driver(),
                 'model' => $provider->model,
                 'exception' => $e::class,
@@ -132,7 +132,7 @@ class AiService
         } catch (Throwable $e) {
             $this->health->recordFailure($provider);
 
-            Log::error('AI structured prompt failed.', [
+            Log::error('Strukturalne zapytanie do AI nie powiodło się.', [
                 'provider' => $provider->type->driver(),
                 'model' => $provider->model,
                 'exception' => $e::class,
@@ -202,7 +202,7 @@ class AiService
         try {
             $models = OllamaService::new()->listModels($baseUrl);
         } catch (Throwable $e) {
-            Log::warning('Ollama reachability check failed.', ['exception' => $e::class]);
+            Log::warning('Sprawdzenie połączenia z Ollama nie powiodło się.', ['exception' => $e::class]);
 
             return "Could not reach Ollama at {$baseUrl}.";
         }
@@ -247,7 +247,7 @@ class AiService
         try {
             return Crypt::decryptString($value);
         } catch (Throwable) {
-            Log::warning('AI provider API key could not be decrypted; check APP_KEY and the stored credentials.');
+            Log::warning('Nie można odszyfrować klucza API dostawcy AI; sprawdź APP_KEY i zapisane dane dostępowe.');
 
             return null;
         }

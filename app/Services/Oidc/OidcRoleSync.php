@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Log;
  *
  * With OIDC_ADMIN_GROUP set, members of that group are Admins and everyone else
  * is a User, re-evaluated on every login. With it unset roles are managed in
- * PriceBuddy as normal.
+ * Cenowiec as normal.
  */
 class OidcRoleSync
 {
@@ -32,7 +32,7 @@ class OidcRoleSync
         // A missing claim usually means the scope was not granted. Treating it as
         // "in no groups" would demote every admin, so leave roles alone instead.
         if (! $this->claims->has($groupsClaim)) {
-            Log::warning("OIDC login for user {$user->id} has no '{$groupsClaim}' claim, role left unchanged.");
+            Log::warning("Logowanie OIDC użytkownika {$user->id} nie zawiera atrybutu '{$groupsClaim}'; rola pozostaje bez zmian.");
 
             return;
         }
@@ -45,7 +45,7 @@ class OidcRoleSync
 
         if ($role === Role::User && $this->isLastAdmin($user)) {
             Log::warning(
-                "OIDC login for user {$user->id} is not in '{$adminGroup}' but is the only Admin, role left unchanged."
+                "Użytkownik {$user->id} nie należy do grupy '{$adminGroup}', ale jest jedynym administratorem; rola pozostaje bez zmian."
             );
 
             return;

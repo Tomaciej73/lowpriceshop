@@ -44,6 +44,7 @@
                     },
                 ])
             >
+                <div class="flex justify-end pb-3"><livewire:locale-switcher /></div>
                 <div class="p-0 md:p-8">
                     {{ $slot }}
                 </div>
@@ -51,7 +52,7 @@
             </main>
         </div>
 
-        <div class="auth-bg hidden md:block fixed inset-0 z-10 bg-right bg-no-repeat bg-w bg-cover" style="background-image: url('/images/auth-bg.jpg')">
+        <div class="auth-bg hidden md:block fixed inset-0 z-10 bg-right bg-no-repeat bg-w bg-cover" style="background-image: url('{{ asset('images/auth-bg.jpg') }}')" aria-hidden="true">
         </div>
 
         {{ \Filament\Support\Facades\FilamentView::renderHook(\Filament\View\PanelsRenderHook::FOOTER, scopes: $livewire->getRenderHookScopes()) }}

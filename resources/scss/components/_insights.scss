@@ -48,9 +48,9 @@
 
 .pb-tile--panel {
     padding: 16px;
-    background: var(--pb-surface);
-    border-radius: var(--pb-radius-card);
-    box-shadow: 0 0 0 1px var(--pb-border), 0 1px 2px rgba(16, 24, 40, .04);
+    background: var(--cw-surface);
+    border-radius: var(--cw-radius-card);
+    box-shadow: 0 0 0 1px var(--cw-border), 0 1px 2px rgba(16, 24, 40, .04);
 
     .pb-tile__value {
         font-size: 22px;
@@ -65,9 +65,9 @@
     gap: 16px 24px;
     padding: 24px;
 
-    &--good { background: color-mix(in srgb, var(--pb-good-bg) 45%, var(--pb-surface)); }
-    &--bad { background: color-mix(in srgb, var(--pb-bad-bg) 45%, var(--pb-surface)); }
-    &--flat { background: var(--pb-surface-2); }
+    &--good { background: color-mix(in srgb, var(--cw-good-bg) 45%, var(--cw-surface)); }
+    &--bad { background: color-mix(in srgb, var(--cw-bad-bg) 45%, var(--cw-surface)); }
+    &--flat { background: var(--cw-surface-2); }
 
     &__text {
         flex: 1 1 420px;
@@ -81,7 +81,7 @@
         gap: 8px;
         font-size: 13px;
         font-weight: 500;
-        color: var(--pb-sub);
+        color: var(--cw-sub);
     }
 
     &__headline {
@@ -118,13 +118,13 @@
         font-size: 15px;
         font-weight: 800;
 
-        &--alert { color: var(--pb-alert-text); }
+        &--alert { color: var(--cw-alert-text); }
     }
 
     &__note {
         margin-top: 8px;
         font-size: 12px;
-        color: var(--pb-sub);
+        color: var(--cw-sub);
         text-wrap: pretty;
     }
 
@@ -134,10 +134,10 @@
         height: 8px;
         margin-right: 6px;
         border-radius: 2px;
-        background: var(--pb-good);
+        background: var(--cw-good);
 
-        &--bad { background: var(--pb-bad); }
-        &--flat { background: var(--pb-sub); }
+        &--bad { background: var(--cw-bad); }
+        &--flat { background: var(--cw-sub); }
     }
 
     &__waiting {
@@ -148,7 +148,7 @@
         padding: 20px 8px;
         text-align: center;
         font-size: 13px;
-        color: var(--pb-muted);
+        color: var(--cw-muted);
     }
 }
 
@@ -163,12 +163,12 @@
     &__bar {
         flex: 1;
         border-radius: 3px 3px 0 0;
-        background: var(--pb-border-strong);
+        background: var(--cw-border-strong);
 
         // Today's band takes the verdict colour.
-        &.is-current { background: var(--pb-good); }
-        &.is-current.is-bad { background: var(--pb-bad); }
-        &.is-current.is-flat { background: var(--pb-sub); }
+        &.is-current { background: var(--cw-good); }
+        &.is-current.is-bad { background: var(--cw-bad); }
+        &.is-current.is-flat { background: var(--cw-sub); }
     }
 }
 
@@ -176,7 +176,7 @@
     display: flex;
     gap: 4px;
     font-size: 10px;
-    color: var(--pb-muted);
+    color: var(--cw-muted);
 
     span {
         flex: 1;
@@ -202,16 +202,16 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        color: var(--pb-text-2);
+        color: var(--cw-text-2);
 
-        &.is-best { font-weight: 600; color: var(--pb-text); }
+        &.is-best { font-weight: 600; color: var(--cw-text); }
     }
 
     &__track {
         flex: 1;
         height: 8px;
         border-radius: 999px;
-        background: var(--pb-hover);
+        background: var(--cw-hover);
         overflow: hidden;
     }
 
@@ -231,23 +231,23 @@
     &__price {
         width: 4.5rem;
         text-align: right;
-        color: var(--pb-sub);
+        color: var(--cw-sub);
     }
 }
 
-.pb-ins-alert-text { color: var(--pb-alert-text); }
+.pb-ins-alert-text { color: var(--cw-alert-text); }
 
 .pb-ins-progress {
     height: 8px;
     margin-top: 10px;
     border-radius: 999px;
-    background: var(--pb-hover);
+    background: var(--cw-hover);
     overflow: hidden;
 
     > div {
         height: 100%;
         border-radius: 999px;
-        background: var(--pb-alert);
+        background: var(--cw-alert);
     }
 }
 
@@ -259,7 +259,7 @@
         align-items: center;
         gap: 8px;
         padding: 8px 0;
-        border-bottom: 1px solid var(--pb-border);
+        border-bottom: 1px solid var(--cw-border);
         font-size: 13px;
 
         &:last-child { border-bottom: 0; }
@@ -268,7 +268,7 @@
     &__store {
         flex: 1;
         min-width: 0;
-        color: var(--pb-text-2);
+        color: var(--cw-text-2);
     }
 
     &__amount { font-weight: 600; }
@@ -276,7 +276,7 @@
     &__when {
         width: 3.5rem;
         text-align: right;
-        color: var(--pb-muted);
+        color: var(--cw-muted);
     }
 }
 
@@ -289,7 +289,7 @@
         justify-content: space-between;
         margin-bottom: 4px;
         font-size: 12px;
-        color: var(--pb-sub);
+        color: var(--cw-sub);
     }
 
     &__bar {
@@ -297,9 +297,9 @@
         height: 10px;
         border-radius: 4px;
         overflow: hidden;
-        background: var(--pb-hover);
+        background: var(--cw-hover);
 
         span { background: transparent; }
-        span.is-in { background: var(--pb-sub); }
+        span.is-in { background: var(--cw-sub); }
     }
 }

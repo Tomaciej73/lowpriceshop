@@ -32,7 +32,7 @@ class NtfyChannelTest extends TestCase
         $this->user = User::factory()->withNotificationSettings([
             NotificationMethods::Ntfy->value => [
                 'enabled' => true,
-                'topic' => 'pricebuddy-test',
+                'topic' => 'cenowiec-test',
             ],
         ])->createOne();
     }
@@ -42,7 +42,7 @@ class NtfyChannelTest extends TestCase
         $settings = NtfyChannel::getSettings($this->user);
         $this->assertTrue($settings['enabled']);
         $this->assertEquals('https://ntfy.example.com', $settings['server_url']);
-        $this->assertEquals('pricebuddy-test', $settings['topic']);
+        $this->assertEquals('cenowiec-test', $settings['topic']);
     }
 
     public function test_defaults_to_public_server_when_blank()
@@ -57,8 +57,8 @@ class NtfyChannelTest extends TestCase
     public function test_make_url()
     {
         $this->assertSame(
-            'https://ntfy.example.com/pricebuddy-test',
-            NtfyChannel::makeUrl('https://ntfy.example.com/', '/pricebuddy-test')
+            'https://ntfy.example.com/cenowiec-test',
+            NtfyChannel::makeUrl('https://ntfy.example.com/', '/cenowiec-test')
         );
     }
 
@@ -71,7 +71,7 @@ class NtfyChannelTest extends TestCase
         $notification = new PriceAlertNotification($product->urls()->first());
         $message = $notification->toNtfy($this->user);
 
-        $postUrl = 'ntfy.example.com/pricebuddy-test';
+        $postUrl = 'ntfy.example.com/cenowiec-test';
 
         Http::fake([
             $postUrl => Http::response(),
@@ -101,7 +101,7 @@ class NtfyChannelTest extends TestCase
         $notification = new PriceAlertNotification($product->urls()->first());
 
         Http::fake([
-            'ntfy.example.com/pricebuddy-test' => Http::response(),
+            'ntfy.example.com/cenowiec-test' => Http::response(),
         ]);
 
         (new NtfyChannel)->send($this->user, $notification);

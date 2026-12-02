@@ -23,7 +23,7 @@ class YahooFinanceRateSource implements RateSource
         try {
             $response = Http::timeout(20)
                 // Yahoo rejects requests without a browser-like user agent.
-                ->withUserAgent('Mozilla/5.0 (compatible; PriceBuddy)')
+                ->withUserAgent('Mozilla/5.0 (compatible; Cenowiec)')
                 ->acceptJson()
                 ->get(self::BASE_URL.$symbol, [
                     'period1' => $start->copy()->startOfDay()->getTimestamp(),

@@ -101,6 +101,11 @@ class AppServiceProvider extends ServiceProvider
             ])->render(),
         );
 
+        FilamentView::registerRenderHook(
+            PanelsRenderHook::TOPBAR_END,
+            fn (): string => Blade::render('@livewire(\'locale-switcher\')'),
+        );
+
         Filament::registerUserMenuItems([
             MenuItem::make()
                 ->label(__('Account settings'))
@@ -141,9 +146,13 @@ class AppServiceProvider extends ServiceProvider
 
     protected function registerAbout(): void
     {
-        AboutCommand::add('PriceBuddy', fn () => [
-            'Version' => config('app.version', 'development'),
-            'Queue Worker' => QueueHelper::isRunning() ? 'Running' : 'Stopped',
+        if (blank(config('app.name'))) {
+            return;
+        }
+
+        AboutCommand::add(config('app.name'), fn () => [
+            __('Version') => config('app.version', 'development'),
+            __('Queue Worker') => QueueHelper::isRunning() ? __('Running') : __('Stopped'),
         ]);
     }
 
@@ -156,7 +165,7 @@ class AppServiceProvider extends ServiceProvider
 
     /**
      * Socialment saves the provider's access and refresh tokens in plain text.
-     * PriceBuddy never calls the provider after login, so don't keep them.
+     * Cenowiec never calls the provider after login, so don't keep them.
      */
     protected function doNotStoreOidcTokens(): void
     {
@@ -176,14 +185,16 @@ class AppServiceProvider extends ServiceProvider
     {
         config()->set('livewire-ui-spotlight.shortcuts', ['slash']);
 
-        app('translator')->addLines(
-            [
-                'global-search.field.label' => __('Search products, stores and URLs'),
-                'global-search.field.placeholder' => __('Search products, stores, URLs'),
-                'global-search.no_results_message' => __('No search results found.'),
-            ],
-            app()->getLocale(),
-            'filament-panels',
-        );
+        foreach (['pl', 'en'] as $locale) {
+            app('translator')->addLines(
+                [
+                    'global-search.field.label' => trans('Search products, stores and URLs', [], $locale),
+                    'global-search.field.placeholder' => trans('Search products, stores, URLs', [], $locale),
+                    'global-search.no_results_message' => trans('No search results found.', [], $locale),
+                ],
+                $locale,
+                'filament-panels',
+            );
+        }
     }
 }

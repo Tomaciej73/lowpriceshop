@@ -405,7 +405,7 @@ HTML),
     }
 
     /**
-     * A relative image src is relative to the store page, not to PriceBuddy. A store
+     * A relative image src is relative to the store page, not to Cenowiec. A store
      * that prepends its own path, such as a local image proxy, keeps that path.
      */
     #[DataProvider('scrapedImageCases')]

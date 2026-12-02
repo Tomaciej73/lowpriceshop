@@ -756,7 +756,7 @@ class Url extends Model
 
                 // @phpstan-ignore-next-line - withContext is valid.
                 Log::channel('db')->withContext(['url' => $url->url])->warning(
-                    'Price outside the product\'s price range, the price was not saved',
+                    'Cena poza zakresem produktu; nie zapisano ceny',
                     ['price' => $finalPrice, 'currency' => $url->store?->currency, 'below' => $product->ignore_price_below, 'above' => $product->ignore_price_above],
                 );
 
@@ -852,7 +852,7 @@ class Url extends Model
         if ($shipping === null && ! $this->ignore_shipping) {
             // @phpstan-ignore-next-line - withContext is valid.
             Log::channel('db')->withContext(['url' => $this->url])->warning(
-                'Shipping not found on the page, used the flat shipping fee',
+                'Nie znaleziono kosztu dostawy na stronie; użyto stałej opłaty',
                 ['store_id' => $store->getKey(), 'scraped_shipping' => $scraped],
             );
         }

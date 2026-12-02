@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  pricebuddy:
+  cenowiec:
     runs-on: ubuntu-latest
     services:
       mysql:
@@ -31,7 +31,7 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: |
-          mkdir -p storage/framework/sessions storage/framework/views storage/framework/testing storage/logs storage/app/public
+          mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/framework/testing storage/logs storage/app/public
           composer install --no-interaction --prefer-dist --no-progress
           npm ci
           npm run build
@@ -44,7 +44,7 @@ jobs:
           sed -i -e 's/tests_db/127.0.0.1/g' phpunit.xml
           php -d memory_limit=512M artisan test -p
 
-  shopserp:
+  discovery:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -52,9 +52,9 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: services/shopserp/requirements.txt
+          cache-dependency-path: services/discovery/requirements.txt
       - name: Run discovery tests
         run: |
-          python -m pip install -r services/shopserp/requirements.txt pytest
-          cd services/shopserp
+          python -m pip install -r services/discovery/requirements.txt pytest
+          cd services/discovery
           python -m pytest -q tests

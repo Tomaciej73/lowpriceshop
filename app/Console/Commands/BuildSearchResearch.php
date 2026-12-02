@@ -11,7 +11,7 @@ use function Laravel\Prompts\text;
 
 class BuildSearchResearch extends Command implements PromptsForMissingInput
 {
-    const COMMAND = 'buddy:build-search-research';
+    const COMMAND = 'cenowiec:build-search-research';
 
     /**
      * The name and signature of the console command.
@@ -21,7 +21,7 @@ class BuildSearchResearch extends Command implements PromptsForMissingInput
     /**
      * The console command description.
      */
-    protected $description = 'Build search research cache for a product';
+    protected $description = 'Zbuduj pamięć podręczną wyszukiwania produktu';
 
     /**
      * Execute the console command.
@@ -30,7 +30,7 @@ class BuildSearchResearch extends Command implements PromptsForMissingInput
     {
         $productName = $this->argument('product_name');
 
-        $this->getOutput()->title('Search for: '.$productName);
+        $this->getOutput()->title('Wyszukiwanie: '.$productName);
 
         $service = SearchService::new($productName)
             ->setUseLaravelLog(true);
@@ -38,9 +38,9 @@ class BuildSearchResearch extends Command implements PromptsForMissingInput
         try {
             $service->build($productName);
 
-            $this->getOutput()->success('Done building search cache');
+            $this->getOutput()->success('Zbudowano pamięć podręczną wyszukiwania');
         } catch (Exception $e) {
-            $this->getOutput()->error('Failed to build search cache: '.$e->getMessage());
+            $this->getOutput()->error('Nie udało się zbudować pamięci podręcznej wyszukiwania: '.$e->getMessage());
 
             return self::FAILURE;
         }
@@ -52,7 +52,7 @@ class BuildSearchResearch extends Command implements PromptsForMissingInput
     {
         return [
             'product_name' => fn () => text(
-                label: 'What is the product you want to search for',
+                label: 'Jakiego produktu chcesz szukać?',
             ),
         ];
     }

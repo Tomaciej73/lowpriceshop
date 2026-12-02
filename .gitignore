@@ -3,6 +3,11 @@
 .env.backup
 .env.production
 
+# Lokalna dokumentacja pozostaje poza repozytorium
+*.md
+/docs/
+/.impeccable/
+
 # Storage
 /public/storage
 /storage/*.key
@@ -14,7 +19,7 @@
 /docs/node_modules
 /docs/public/node_modules
 /vendor
-/services/shopserp/.venv
+/services/discovery/.venv
 __pycache__/
 *.py[cod]
 

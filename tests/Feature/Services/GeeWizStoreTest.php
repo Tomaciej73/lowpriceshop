@@ -25,7 +25,7 @@ class GeeWizStoreTest extends TestCase
     {
         parent::setUp();
 
-        config()->set('price_buddy.scraper_api_url', 'http://scraper:3000');
+        config()->set('cenowiec.scraper_api_url', 'http://scraper:3000');
         Http::preventStrayRequests();
 
         $this->artisan(CreateStores::COMMAND, ['country' => 'south-africa'])->assertExitCode(0);

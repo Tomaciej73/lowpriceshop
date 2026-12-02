@@ -123,7 +123,7 @@ class EditStore extends EditRecord
         } catch (Throwable $e) {
             // @pun-ignore-next-line analyse/undefined/method -- withContext is valid.
             Log::channel('db')->withContext(['url' => $url])
-                ->error('Test scrape failed.', ['error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
+                ->error('Testowe pobranie danych nie powiodło się.', ['error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
 
             $this->testScrapeResult = null;
             $this->testAiResult = null;

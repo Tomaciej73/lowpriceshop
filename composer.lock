@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "df8050d28ce835a533951c52e577c4fc",
+    "content-hash": "cc998a087535145105e8b0932ee1385e",
     "packages": [
         {
             "name": "anourvalar/eloquent-serialize",
@@ -2705,16 +2705,10 @@
         {
             "name": "jez500/web-scraper-for-laravel",
             "version": "1.0.12",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/jez500/Web-scraper-for-Laravel.git",
-                "reference": "5ee50b591eac8aba778615a98c2eb846ef35ed45"
-            },
             "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/jez500/Web-scraper-for-Laravel/zipball/5ee50b591eac8aba778615a98c2eb846ef35ed45",
-                "reference": "5ee50b591eac8aba778615a98c2eb846ef35ed45",
-                "shasum": ""
+                "type": "path",
+                "url": "local-packages/web-scraper-for-laravel",
+                "reference": "320776bfd73b06239d8819b0c3a4e662659ce0df"
             },
             "require": {
                 "symfony/dom-crawler": "^7.2"
@@ -2727,12 +2721,12 @@
             "type": "library",
             "extra": {
                 "laravel": {
-                    "aliases": {
-                        "WebScraper": "Jez500\\WebScraperForLaravel\\Facades\\WebScraper"
-                    },
                     "providers": [
                         "Jez500\\WebScraperForLaravel\\WebScraperServiceProvider"
-                    ]
+                    ],
+                    "aliases": {
+                        "WebScraper": "Jez500\\WebScraperForLaravel\\Facades\\WebScraper"
+                    }
                 }
             },
             "autoload": {
@@ -2740,7 +2734,14 @@
                     "Jez500\\WebScraperForLaravel\\": "src/"
                 }
             },
-            "notification-url": "https://packagist.org/downloads/",
+            "scripts": {
+                "analyse": [
+                    "vendor/bin/pint --test; vendor/bin/phpstan analyse"
+                ],
+                "test": [
+                    "vendor/bin/phpunit src/tests"
+                ]
+            },
             "authors": [
                 {
                     "name": "Jeremy Graham",
@@ -2750,12 +2751,10 @@
                 }
             ],
             "description": "A web scraper for laravel",
-            "support": {
-                "issues": "https://github.com/jez500/Web-scraper-for-Laravel/issues",
-                "source": "https://github.com/jez500/Web-scraper-for-Laravel/tree/1.0.12"
-            },
-            "time": "2026-05-03T22:36:48+00:00",
-            "published-time": "2026-05-03T22:41:10+00:00"
+            "transport-options": {
+                "symlink": false,
+                "relative": true
+            }
         },
         {
             "name": "kirschbaum-development/eloquent-power-joins",

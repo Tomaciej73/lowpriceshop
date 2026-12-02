@@ -11,6 +11,7 @@ fi
 
 # Ensure storage exists
 mkdir -p storage/framework/sessions \
+    && mkdir -p storage/framework/cache \
     && mkdir -p storage/framework/views \
     && mkdir -p storage/framework/testing \
     && mkdir -p storage/logs \
@@ -23,12 +24,12 @@ php artisan config:clear
 
 # Wait for the database to be available
 while ! nc -z "${DB_HOST}" "${DB_PORT}"; do
-  >&2 echo "Database unavailable - sleeping"
+  >&2 echo "Baza danych niedostępna — ponawiam połączenie"
   sleep 1
 done
 
 # Run migrations and seed the database if required
-php artisan buddy:init-db
+php artisan cenowiec:init-db
 
 # Cache it all
 php artisan optimize:clear
@@ -38,7 +39,7 @@ php artisan icons:cache
 php artisan config:cache
 php artisan route:cache
 php artisan event:cache
-php artisan buddy:regenerate-price-cache
+php artisan cenowiec:regenerate-price-cache
 
 # Install xdebug if running in Lando environment
 if [ ! -z "${LANDO_INFO}" ]; then

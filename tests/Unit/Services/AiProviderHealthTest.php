@@ -17,8 +17,8 @@ class AiProviderHealthTest extends TestCase
         parent::setUp();
 
         Cache::flush();
-        config()->set('price_buddy.ai_provider_breaker.failure_threshold', 3);
-        config()->set('price_buddy.ai_provider_breaker.cooldown_seconds', 300);
+        config()->set('cenowiec.ai_provider_breaker.failure_threshold', 3);
+        config()->set('cenowiec.ai_provider_breaker.cooldown_seconds', 300);
 
         $this->health = new AiProviderHealth;
     }
@@ -73,7 +73,7 @@ class AiProviderHealthTest extends TestCase
 
     public function test_the_breaker_closes_when_the_cooldown_lapses(): void
     {
-        config()->set('price_buddy.ai_provider_breaker.cooldown_seconds', 60);
+        config()->set('cenowiec.ai_provider_breaker.cooldown_seconds', 60);
         $provider = $this->provider();
 
         for ($i = 0; $i < 3; $i++) {

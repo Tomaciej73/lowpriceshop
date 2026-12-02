@@ -18,7 +18,7 @@ foreach ($line in $templateLines) {
         $content = $content.TrimEnd("`r", "`n") + "`n" + $line + "`n"
     }
 }
-$keys = @('APP_USER_PASSWORD', 'DB_PASSWORD', 'MYSQL_ROOT_PASSWORD', 'SHOPSERP_API_KEY', 'SEARXNG_SECRET')
+$keys = @('APP_USER_PASSWORD', 'DB_PASSWORD', 'MYSQL_ROOT_PASSWORD', 'DISCOVERY_API_KEY', 'SEARXNG_SECRET')
 foreach ($key in $keys) {
     $pattern = '(?m)^' + [regex]::Escape($key) + '=$'
     if ($content -match $pattern) {

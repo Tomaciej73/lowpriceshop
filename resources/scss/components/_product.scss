@@ -2,10 +2,10 @@
 
 // A white card with the design radius. Panels on the product page use it.
 .pb-panel {
-    background: var(--pb-surface);
-    border-radius: var(--pb-radius-card);
-    box-shadow: 0 0 0 1px var(--pb-border), 0 1px 2px rgba(16, 24, 40, .04);
-    color: var(--pb-text);
+    background: var(--cw-surface);
+    border-radius: var(--cw-radius-card);
+    box-shadow: 0 0 0 1px var(--cw-border), 0 1px 2px rgba(16, 24, 40, .04);
+    color: var(--cw-text);
     overflow: hidden;
 
     &__head {
@@ -27,14 +27,14 @@
     &__sub {
         margin: 2px 0 0;
         font-size: 13px;
-        color: var(--pb-sub);
+        color: var(--cw-sub);
         text-wrap: pretty;
     }
 
     &__empty {
         padding: 0 20px 20px;
         font-size: 14px;
-        color: var(--pb-sub);
+        color: var(--cw-sub);
     }
 }
 
@@ -57,7 +57,7 @@
     align-items: center;
     gap: 8px;
     font-size: 13px;
-    color: var(--pb-sub);
+    color: var(--cw-sub);
 }
 
 // The thumbnail spans both rows. The title and the subline sit next to it, with
@@ -105,7 +105,7 @@
     overflow-x: auto;
     border-radius: 0;
     background: transparent;
-    box-shadow: inset 0 -1px 0 var(--pb-border);
+    box-shadow: inset 0 -1px 0 var(--cw-border);
 
     .fi-tabs-item {
         position: relative;
@@ -116,32 +116,32 @@
 
         // The same 2px brand ring as the other controls. Filament draws none here.
         &:focus-visible {
-            outline: 2px solid var(--pb-brand);
+            outline: 2px solid var(--cw-brand);
             outline-offset: -2px;
         }
 
         .fi-tabs-item-label {
-            color: var(--pb-sub);
+            color: var(--cw-sub);
             font-weight: 500;
         }
 
         .fi-tabs-item-icon {
-            color: var(--pb-muted);
+            color: var(--cw-muted);
         }
 
         &:hover .fi-tabs-item-label,
         &:hover .fi-tabs-item-icon {
-            color: var(--pb-text);
+            color: var(--cw-text);
         }
 
         &.fi-active {
             .fi-tabs-item-label {
-                color: var(--pb-text);
+                color: var(--cw-text);
                 font-weight: 600;
             }
 
             .fi-tabs-item-icon {
-                color: var(--pb-brand);
+                color: var(--cw-brand);
             }
 
             &::after {
@@ -152,14 +152,14 @@
                 bottom: 0;
                 height: 2px;
                 border-radius: 2px;
-                background: var(--pb-brand);
+                background: var(--cw-brand);
             }
         }
 
         .fi-badge {
-            background: var(--pb-hover);
+            background: var(--cw-hover);
             box-shadow: none;
-            color: var(--pb-text-2);
+            color: var(--cw-text-2);
         }
     }
 }
@@ -201,19 +201,19 @@
         flex-direction: column;
         gap: 14px;
         padding: 24px;
-        border-right: 1px solid var(--pb-border);
+        border-right: 1px solid var(--cw-border);
 
         &--good {
-            --pb-verdict-muted: color-mix(in srgb, var(--pb-good-text) 55%, var(--pb-sub));
-            background: color-mix(in srgb, var(--pb-good-bg) 45%, var(--pb-surface));
+            --cw-verdict-muted: color-mix(in srgb, var(--cw-good-text) 55%, var(--cw-sub));
+            background: color-mix(in srgb, var(--cw-good-bg) 45%, var(--cw-surface));
         }
 
         &--bad {
-            --pb-verdict-muted: color-mix(in srgb, var(--pb-bad-text) 55%, var(--pb-sub));
-            background: color-mix(in srgb, var(--pb-bad-bg) 45%, var(--pb-surface));
+            --cw-verdict-muted: color-mix(in srgb, var(--cw-bad-text) 55%, var(--cw-sub));
+            background: color-mix(in srgb, var(--cw-bad-bg) 45%, var(--cw-surface));
         }
 
-        &--flat { background: var(--pb-surface-2); }
+        &--flat { background: var(--cw-surface-2); }
 
         // On a tinted panel, gray text looks dirty. Muted text takes a tint of
         // the verdict colour. A panel without a verdict stays gray.
@@ -223,7 +223,7 @@
             .pb-verdict__per,
             .pb-verdict__sub,
             .pb-verdict__meta {
-                color: var(--pb-verdict-muted);
+                color: var(--cw-verdict-muted);
             }
         }
     }
@@ -242,7 +242,7 @@
         margin: 8px 0 0;
         font-size: 13px;
         font-weight: 500;
-        color: var(--pb-warn-text);
+        color: var(--cw-warn-text);
 
         svg {
             flex: none;
@@ -285,13 +285,13 @@
 
     &__per {
         font-size: 16px;
-        color: var(--pb-text-2);
+        color: var(--cw-text-2);
     }
 
     &__sub {
         margin: 6px 0 0;
         font-size: 14px;
-        color: var(--pb-text-2);
+        color: var(--cw-text-2);
     }
 
     &__buy {
@@ -303,7 +303,7 @@
 
     &__meta {
         font-size: 13px;
-        color: var(--pb-sub);
+        color: var(--cw-sub);
     }
 
     &__side {
@@ -318,7 +318,7 @@
         margin: 0 0 14px;
         font-size: 13px;
         font-weight: 600;
-        color: var(--pb-sub);
+        color: var(--cw-sub);
     }
 
     &__tiles {
@@ -329,7 +329,7 @@
 
         &:empty { display: none; }
 
-        .pb-tile { background: var(--pb-tile-tint); }
+        .pb-tile { background: var(--cw-tile-tint); }
     }
 }
 
@@ -356,20 +356,20 @@
     height: 18px;
     margin-left: -1px;
     border-radius: 2px;
-    background: var(--pb-alert);
+    background: var(--cw-alert);
 }
 
 .pb-tile {
     padding: 12px 14px;
-    border-radius: var(--pb-radius-tile);
-    box-shadow: inset 0 0 0 1px var(--pb-border);
+    border-radius: var(--cw-radius-tile);
+    box-shadow: inset 0 0 0 1px var(--cw-border);
 
     &__label {
         display: flex;
         align-items: center;
         gap: 4px;
         font-size: 12px;
-        color: var(--pb-sub);
+        color: var(--cw-sub);
     }
 
     &__value {
@@ -380,7 +380,7 @@
 
     &__note {
         font-size: 12px;
-        color: var(--pb-muted);
+        color: var(--cw-muted);
     }
 
     // A low that the meter leaves out. Amber, because a bad reading is a
@@ -390,7 +390,7 @@
         align-items: flex-start;
         gap: 4px;
         margin-top: 4px;
-        color: var(--pb-warn-text);
+        color: var(--cw-warn-text);
 
         // The icon keeps its size and sits on the first line when the text wraps.
         svg {
@@ -400,12 +400,12 @@
     }
 
     &--alert {
-        background: color-mix(in srgb, var(--pb-alert-bg) 50%, var(--pb-surface));
-        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pb-alert) 30%, transparent);
+        background: color-mix(in srgb, var(--cw-alert-bg) 50%, var(--cw-surface));
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cw-alert) 30%, transparent);
 
         .pb-tile__label,
         .pb-tile__note {
-            color: var(--pb-alert-text);
+            color: var(--cw-alert-text);
         }
     }
 }
@@ -425,19 +425,19 @@
 
         th {
             padding: 10px 12px;
-            background: var(--pb-surface-2);
-            border-top: 1px solid var(--pb-border);
-            border-bottom: 1px solid var(--pb-border);
+            background: var(--cw-surface-2);
+            border-top: 1px solid var(--cw-border);
+            border-bottom: 1px solid var(--cw-border);
             font-size: 12px;
             font-weight: 600;
-            color: var(--pb-sub);
+            color: var(--cw-sub);
             text-align: left;
             white-space: nowrap;
         }
 
         td {
             padding: 12px;
-            border-bottom: 1px solid var(--pb-border);
+            border-bottom: 1px solid var(--cw-border);
             vertical-align: middle;
         }
 
@@ -456,11 +456,11 @@
         }
 
         tbody tr:hover td {
-            background: var(--pb-surface-2);
+            background: var(--cw-surface-2);
         }
 
         tr.is-best td {
-            background: color-mix(in srgb, var(--pb-good-bg) 30%, var(--pb-surface));
+            background: color-mix(in srgb, var(--cw-good-bg) 30%, var(--cw-surface));
         }
 
         .pb-num {
@@ -469,7 +469,7 @@
         }
 
         &.is-oos td {
-            color: var(--pb-sub);
+            color: var(--cw-sub);
         }
     }
 
@@ -483,7 +483,7 @@
 
     &__pack {
         font-size: 12px;
-        color: var(--pb-muted);
+        color: var(--cw-muted);
     }
 
     // The currency code, shown only when listings use different currencies.
@@ -491,7 +491,7 @@
         margin-inline-start: 4px;
         font-size: 11px;
         font-weight: 600;
-        color: var(--pb-sub);
+        color: var(--cw-sub);
     }
 
     &__price {
@@ -501,7 +501,7 @@
 
     &__checked {
         font-size: 13px;
-        color: var(--pb-sub);
+        color: var(--cw-sub);
         white-space: nowrap;
     }
 
@@ -520,9 +520,9 @@
 
     // Gray-400 is 2.6:1 on white. An icon button needs 3:1, so it uses the sub ink.
     .fi-icon-btn.pb-where__menu-trigger {
-        color: var(--pb-sub);
+        color: var(--cw-sub);
 
-        &:hover { color: var(--pb-text); }
+        &:hover { color: var(--cw-text); }
 
         // A 44px touch target on phones.
         @media screen and (max-width: 639.98px) {
@@ -532,7 +532,7 @@
     }
 
     &__oos {
-        border-top: 1px solid var(--pb-border);
+        border-top: 1px solid var(--cw-border);
 
         summary {
             display: flex;
@@ -543,7 +543,7 @@
             list-style: none;
             font-size: 14px;
             font-weight: 600;
-            color: var(--pb-text-2);
+            color: var(--cw-text-2);
 
             &::-webkit-details-marker { display: none; }
         }
@@ -553,7 +553,7 @@
         }
 
         .pb-where__table td {
-            border-top: 1px solid var(--pb-border);
+            border-top: 1px solid var(--cw-border);
             border-bottom: 0;
         }
     }
@@ -579,10 +579,10 @@
                 align-items: center;
                 gap: 6px 12px;
                 padding: 14px 16px;
-                border-top: 1px solid var(--pb-border);
+                border-top: 1px solid var(--cw-border);
             }
 
-            tr.is-best { background: color-mix(in srgb, var(--pb-good-bg) 30%, var(--pb-surface)); }
+            tr.is-best { background: color-mix(in srgb, var(--cw-good-bg) 30%, var(--cw-surface)); }
 
             // The row draws the line and the background, not each cell.
             td,
@@ -609,7 +609,7 @@
 
             &::before {
                 content: attr(data-label) " ";
-                color: var(--pb-muted);
+                color: var(--cw-muted);
             }
         }
 
@@ -635,7 +635,7 @@
         gap: 10px 16px;
         font-size: 14px;
 
-        dt { color: var(--pb-sub); }
+        dt { color: var(--cw-sub); }
         dd { margin: 0; font-weight: 500; }
     }
 

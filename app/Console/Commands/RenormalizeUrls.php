@@ -17,7 +17,7 @@ class RenormalizeUrls extends Command
     /**
      * The console command description.
      */
-    protected $description = 'Rebuild the normalised match key for every tracked URL. Run this after changing the tracking parameter denylist in config/url_matching.php.';
+    protected $description = 'Przelicz znormalizowane klucze dopasowania wszystkich obserwowanych adresów URL';
 
     /**
      * Execute the console command.
@@ -26,7 +26,7 @@ class RenormalizeUrls extends Command
     {
         $changed = Url::renormalizeAll();
 
-        $this->components->info(sprintf('Re-normalised %d URL(s).', $changed));
+        $this->components->info(sprintf('Przeliczono %d adresów URL.', $changed));
 
         return self::SUCCESS;
     }

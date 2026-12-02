@@ -10,16 +10,16 @@ class ProductDiscoveryServiceTest extends TestCase
 {
     public function test_filters_variants_and_normalizes_offer_urls(): void
     {
-        config()->set('services.shopserp', [
+        config()->set('services.discovery', [
             'enabled' => true,
-            'base_url' => 'https://shopserp.example.test',
+            'base_url' => 'https://discovery.example.test',
             'api_key' => 'test-key',
             'countries' => 'PL',
             'max_results' => 10,
             'timeout' => 5,
         ]);
 
-        Http::fake(['shopserp.example.test/*' => Http::response([
+        Http::fake(['discovery.example.test/*' => Http::response([
             'countries' => [[
                 'country_code' => 'PL',
                 'results' => [

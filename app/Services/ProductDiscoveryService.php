@@ -10,10 +10,10 @@ class ProductDiscoveryService
 {
     public static function isEnabled(): bool
     {
-        return (bool) config('services.shopserp.enabled')
-            && filled(config('services.shopserp.base_url'))
-            && filled(config('services.shopserp.api_key'))
-            && filled(config('services.shopserp.countries'));
+        return (bool) config('services.discovery.enabled')
+            && filled(config('services.discovery.base_url'))
+            && filled(config('services.discovery.api_key'))
+            && filled(config('services.discovery.countries'));
     }
 
     public function search(string $query): Collection
@@ -24,7 +24,7 @@ class ProductDiscoveryService
 
         $countries = array_values(array_filter(array_map(
             fn ($country) => strtoupper(trim($country)),
-            explode(',', (string) config('services.shopserp.countries'))
+            explode(',', (string) config('services.discovery.countries'))
         )));
         if ($countries === []) {
             return collect();
@@ -32,7 +32,7 @@ class ProductDiscoveryService
 
         $payload = [
             'countries' => $countries,
-            'max_results' => max(1, min(100, (int) config('services.shopserp.max_results', 30))),
+            'max_results' => max(1, min(100, (int) config('services.discovery.max_results', 30))),
         ];
         if (preg_match('/^\d{8}$|^\d{12,14}$/', trim($query))) {
             $payload['upc'] = trim($query);
@@ -41,9 +41,9 @@ class ProductDiscoveryService
         }
 
         $response = Http::acceptJson()
-            ->withHeaders(['X-API-Key' => (string) config('services.shopserp.api_key')])
-            ->timeout(max(1, (int) config('services.shopserp.timeout', 30)))
-            ->post(rtrim((string) config('services.shopserp.base_url'), '/').'/api/v1/search', $payload)
+            ->withHeaders(['X-API-Key' => (string) config('services.discovery.api_key')])
+            ->timeout(max(1, (int) config('services.discovery.timeout', 30)))
+            ->post(rtrim((string) config('services.discovery.base_url'), '/').'/api/v1/search', $payload)
             ->throw();
 
         return collect($response->json('countries', []))
@@ -70,7 +70,7 @@ class ProductDiscoveryService
     protected function matchesQuery(string $query, string $title): bool
     {
         // UPC/EAN is searched by the provider but is rarely displayed in the title.
-        // PriceBuddy re-scrapes the selected page before accepting its price.
+        // Cenowiec re-scrapes the selected page before accepting its price.
         if (preg_match('/^\d{8}$|^\d{12,14}$/', trim($query))) {
             return true;
         }

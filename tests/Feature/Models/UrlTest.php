@@ -780,10 +780,17 @@ class UrlTest extends TestCase
 
     public function test_affiliate_urls()
     {
+        config()->set('affiliates.enabled', true);
+        config()->set('affiliates.sites.amazon.query_params.tag', 'test-us-20');
+        config()->set('affiliates.sites.amazon_au.query_params.tag', 'test-au-22');
+        config()->set('affiliates.sites.ebay.query_params', [
+            'mkrid' => '705-53470-19255-0', 'mkcid' => '1', 'campid' => '5339100273',
+            'siteid' => '15', 'toolid' => '10001', 'mkevt' => '1',
+        ]);
         $urls = [
             'https://www.ebay.com.au/itm/315209278735' => 'https://www.ebay.com.au/itm/315209278735?mkrid=705-53470-19255-0&mkcid=1&campid=5339100273&siteid=15&toolid=10001&mkevt=1',
-            'https://www.amazon.com.au/dp/B08P3V5K7Y' => 'https://www.amazon.com.au/dp/B08P3V5K7Y?tag=pricebuddy-22',
-            'https://www.amazon.com/dp/B08P3V5K7Y' => 'https://www.amazon.com/dp/B08P3V5K7Y?tag=pricebuddy07-20',
+            'https://www.amazon.com.au/dp/B08P3V5K7Y' => 'https://www.amazon.com.au/dp/B08P3V5K7Y?tag=test-au-22',
+            'https://www.amazon.com/dp/B08P3V5K7Y' => 'https://www.amazon.com/dp/B08P3V5K7Y?tag=test-us-20',
         ];
 
         foreach ($urls as $original => $new) {

@@ -24,8 +24,8 @@ class MetaExtractionService
         ?int $budgetSeconds = null,
         ?int $healFloorSeconds = null,
     ) {
-        $this->budgetSeconds = $budgetSeconds ?? (int) config('price_buddy.meta_extraction.budget_seconds', 25);
-        $this->healFloorSeconds = $healFloorSeconds ?? (int) config('price_buddy.meta_extraction.heal_floor_seconds', 5);
+        $this->budgetSeconds = $budgetSeconds ?? (int) config('cenowiec.meta_extraction.budget_seconds', 25);
+        $this->healFloorSeconds = $healFloorSeconds ?? (int) config('cenowiec.meta_extraction.heal_floor_seconds', 5);
     }
 
     public static function new(int $timeout = 10): self

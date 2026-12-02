@@ -15,7 +15,7 @@ class RegeneratePriceCacheTest extends TestCase
     {
         Artisan::shouldReceive('call')
             ->once()
-            ->with('buddy:regenerate-price-cache')
+            ->with('cenowiec:regenerate-price-cache')
             ->andReturn(0);
 
         $job = new RegeneratePriceCache;

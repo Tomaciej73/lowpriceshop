@@ -5,6 +5,7 @@ namespace App\Providers\Filament;
 use App\Filament\Pages\HomeDashboard;
 use App\Filament\Pages\Login;
 use App\Filament\Pages\StatusPage;
+use App\Http\Middleware\ApplyUiLocale;
 use App\Filament\Plugins\ApiKeyPlugin;
 use App\Filament\Resources\ApiKeyResource;
 use App\Filament\Resources\NotificationHistoryResource;
@@ -33,7 +34,7 @@ use pxlrbt\FilamentSpotlight\SpotlightPlugin;
 
 class AdminPanelProvider extends PanelProvider
 {
-    public const array PRIMARY_COLOR = Color::Teal;
+    public const array PRIMARY_COLOR = Color::Blue;
 
     public const array DEFAULT_PAGINATION = [25, 50, 100, 'all'];
 
@@ -45,31 +46,31 @@ class AdminPanelProvider extends PanelProvider
             ->path('admin')
             ->font('Inter', url: 'https://fonts.bunny.net/css?family=inter:400,500,600,700,800&display=swap')
             ->brandLogo(fn () => view('filament.logo'))
-            ->favicon('/favicon.ico')
+            ->brandLogoHeight('2.5rem')
+            ->favicon(asset('favicon.ico').'?v='.filemtime(public_path('favicon.ico')))
             ->login(Login::class)
             // Warn before leaving a form with unsaved changes.
             ->unsavedChangesAlerts()
             ->maxContentWidth(MaxWidth::Full)
             // Scale the sidebar with the screen, so it does not take a quarter of a laptop screen.
             ->sidebarWidth('clamp(14rem, 16vw, 17rem)')
-            // Teal is brand, actions and a good price. Success uses the brand colour, so the
-            // panel has no second green. Rose is a bad price, violet is a user alert,
+            // Blue marks actions, green means a good price. Rose is a bad price, violet is a user alert,
             // amber is system health.
             ->colors([
                 'primary' => self::PRIMARY_COLOR,
                 'gray' => Color::Zinc,
-                'success' => self::PRIMARY_COLOR,
+                'success' => Color::Emerald,
                 'danger' => Color::Rose,
                 'warning' => Color::Amber,
                 'info' => Color::Violet,
             ])
-            ->navigationItems([
+            ->navigationItems(filled(config('cenowiec.help_url')) ? [
                 NavigationItem::make(__('Help'))
                     ->group(__('System'))
                     ->sort(1000)
-                    ->url(config('price_buddy.help_url'), shouldOpenInNewTab: true)
+                    ->url(config('cenowiec.help_url'), shouldOpenInNewTab: true)
                     ->icon('heroicon-o-question-mark-circle'),
-            ])
+            ] : [])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\\Filament\\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\\Filament\\Pages')
             ->pages([
@@ -87,11 +88,11 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->userMenuItems([
                 MenuItem::make()
-                    ->label('Notifications')
+                    ->label(__('Notifications'))
                     ->icon('heroicon-o-bell')
                     ->url(fn (): string => NotificationHistoryResource::getUrl('index')),
                 MenuItem::make()
-                    ->label('API keys')
+                    ->label(__('API keys'))
                     ->icon('heroicon-o-key')
                     ->url(fn (): string => ApiKeyResource::getUrl('index')),
             ])
@@ -106,6 +107,7 @@ class AdminPanelProvider extends PanelProvider
                 DisableBladeIconComponents::class,
                 DispatchServingFilamentEvent::class,
             ])
+            ->middleware([ApplyUiLocale::class], isPersistent: true)
             ->authMiddleware([
                 Authenticate::class,
             ])

@@ -25,7 +25,7 @@ class UpdateProductPricesJob implements ShouldQueue
     public function handle(): void
     {
         if ($this->logging) {
-            logger()->info("Starting price fetch for: '{$this->product->title}'", [
+            logger()->info("Rozpoczynam pobieranie ceny dla: '{$this->product->title}'", [
                 'product_id' => $this->product->id,
             ]);
         }
@@ -34,9 +34,9 @@ class UpdateProductPricesJob implements ShouldQueue
         $successful = $failedUrls->isEmpty();
 
         if ($this->logging) {
-            $prefix = $successful ? 'Successful' : 'Failed (or partially failed)';
+            $prefix = $successful ? 'Pomyślnie zakończono' : 'Nie udało się zakończyć (w całości lub częściowo)';
             $method = $successful ? 'info' : 'warning';
-            logger()->{$method}("$prefix price fetch for product: '{$this->product->title}'", [
+            logger()->{$method}("$prefix pobieranie ceny produktu: '{$this->product->title}'", [
                 'product_id' => $this->product->id,
             ]);
         }

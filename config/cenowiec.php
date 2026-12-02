@@ -8,7 +8,9 @@ return [
     | Help link in sidebar.
     |--------------------------------------------------------------------------
     */
-    'help_url' => env('HELP_URL', 'https://pricebuddy.jez.me?ref=pb-app'),
+    'help_url' => env('HELP_URL'),
+    'theme_color' => env('APP_THEME_COLOR'),
+    'background_color' => env('APP_BACKGROUND_COLOR'),
 
     /*
     |--------------------------------------------------------------------------

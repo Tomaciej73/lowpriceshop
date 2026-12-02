@@ -92,7 +92,7 @@ class DiscordChannelTest extends TestCase
                 $embed['color'] === DiscordChannel::COLOR_PRICE_DROP &&
                 $embed['thumbnail']['url'] === 'https://example.com/product.jpg' &&
                 in_array('Current price', array_column($embed['fields'], 'name')) &&
-                $embed['footer']['text'] === 'PriceBuddy';
+                $embed['footer']['text'] === 'Cenowiec';
         });
     }
 

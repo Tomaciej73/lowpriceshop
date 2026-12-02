@@ -73,8 +73,8 @@ html:not(.dark) input:checked + label.fi-btn-color-primary {
             display: flex;
             gap: .5rem;
             padding: .5rem .75rem calc(.5rem + env(safe-area-inset-bottom));
-            background: var(--pb-surface);
-            border-top: 1px solid var(--pb-border);
+            background: var(--cw-surface);
+            border-top: 1px solid var(--cw-border);
             box-shadow: 0 -4px 12px rgba(black, .06);
 
             > * {
@@ -104,7 +104,7 @@ html:not(.dark) input:checked + label.fi-btn-color-primary {
             // A gray action uses the body ink, so it does not look disabled.
             .fi-btn-color-gray,
             .fi-btn-color-gray .fi-btn-label {
-                color: var(--pb-text);
+                color: var(--cw-text);
             }
         }
     }

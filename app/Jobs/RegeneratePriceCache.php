@@ -14,6 +14,6 @@ class RegeneratePriceCache implements ShouldQueue
 
     public function handle(): void
     {
-        Artisan::call('buddy:regenerate-price-cache');
+        Artisan::call('cenowiec:regenerate-price-cache');
     }
 }

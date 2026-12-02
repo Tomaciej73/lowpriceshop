@@ -1,6 +1,6 @@
 .env
 .git
-services/shopserp
+services/discovery
 services/searxng
 storage
 public/build

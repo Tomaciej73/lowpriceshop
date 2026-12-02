@@ -31,7 +31,7 @@ class StatusPage extends Page
 
     public function getTitle(): string|Htmlable
     {
-        return static::$title ?? __('filament-panels::pages/dashboard.title');
+        return __(static::$title ?? 'Status');
     }
 
     public function getViewData(): array
@@ -40,7 +40,7 @@ class StatusPage extends Page
 
         Artisan::call('about', ['--json' => true]);
         $items = json_decode(Artisan::output(), true);
-        $data['about'] = ['price_buddy' => $items['price_buddy']] + $items;
+        $data['about'] = $items;
 
         return $data;
     }

@@ -13,26 +13,27 @@ class ManifestController extends Controller
      */
     public function __invoke(Request $request): JsonResponse
     {
-        $name = config('app.name', 'PriceBuddy');
+        $name = config('app.name');
         $scheme = parse_url($request->url(), PHP_URL_SCHEME);
         $domain = parse_url($request->url(), PHP_URL_HOST);
         $url = $scheme.'://'.$domain;
+        $iconUrl = asset('images/icon.png').'?v='.filemtime(public_path('images/icon.png'));
 
         return (new JsonResponse([
             'id' => Str::slug(str_replace('.', '-', $domain)),
-            'theme_color' => '#000000',
-            'background_color' => '#000000',
+            'theme_color' => config('cenowiec.theme_color'),
+            'background_color' => config('cenowiec.background_color'),
             'icons' => [
-                ['purpose' => 'maskable', 'sizes' => '512x512', 'src' => '/images/icon.png', 'type' => 'image/png'],
-                ['purpose' => 'any', 'sizes' => '512x512', 'src' => '/images/icon.png', 'type' => 'image/png'],
+                ['purpose' => 'maskable', 'sizes' => '512x512', 'src' => $iconUrl, 'type' => 'image/png'],
+                ['purpose' => 'any', 'sizes' => '512x512', 'src' => $iconUrl, 'type' => 'image/png'],
             ],
             'orientation' => 'any',
             'display' => 'standalone',
             'dir' => 'auto',
-            'lang' => 'en-AU',
+            'lang' => app()->getLocale(),
             'name' => $name,
             'short_name' => $name,
-            'description' => 'Price tracking app',
+            'description' => __('Price tracking app'),
             'start_url' => $url,
         ]))
             ->withHeaders([

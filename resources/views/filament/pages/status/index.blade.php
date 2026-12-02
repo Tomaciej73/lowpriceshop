@@ -6,7 +6,7 @@
 
 
         @foreach($about as $name => $items)
-            <x-filament::section :heading="Str::of($name)->replace('_', ' ')->title()" class="mb-4">
+            <x-filament::section :heading="__(Str::of($name)->replace('_', ' ')->title()->toString())" class="mb-4">
                 @foreach($items as $key => $val)
                     @include('filament.pages.status.item', ['key' => $key, 'val' => $val])
                 @endforeach

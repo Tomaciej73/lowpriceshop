@@ -229,7 +229,7 @@ class ScrapeUrl
         if ($this->scraperService === ScraperService::Api->value) {
             /** @var WebScraperApi $scraper */
             $scraper->setScraperApiBaseUrl(
-                config('price_buddy.scraper_api_url', 'http://scraper:3000')
+                config('cenowiec.scraper_api_url', 'http://scraper:3000')
             );
         }
 
@@ -720,7 +720,7 @@ class ScrapeUrl
         }
 
         Notification::make()
-            ->title('Scrape error')
+            ->title(__('Scrape error'))
             ->body($message)
             ->danger()
             ->send();

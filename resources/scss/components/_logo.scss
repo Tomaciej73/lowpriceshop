@@ -1,15 +1,14 @@
 :root {
-    --logo-symbol: rgba(var(--primary-400), 1);
-    --logo-text-first: black;
-    --logo-text-second: black;
+    --logo-symbol: #1D4ED8;
+    --logo-text-first: #111827;
 }
 
 .dark {
-    --logo-text-first: white;
-    --logo-text-second: white;
+    --logo-symbol: #60A5FA;
+    --logo-text-first: #F9FAFB;
 }
 
 .logo-full {
     width: auto;
-    height: 25px;
+    height: 32px;
 }

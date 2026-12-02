@@ -47,9 +47,9 @@
         font-size: 13px;
         font-weight: 600;
 
-        &--good { color: var(--pb-good-text); }
-        &--health { color: var(--pb-warn-text); }
-        &--alert { color: var(--pb-alert-text); }
+        &--good { color: var(--cw-good-text); }
+        &--health { color: var(--cw-warn-text); }
+        &--alert { color: var(--cw-alert-text); }
     }
 
     // The heading of a panel that opens and closes. It is a full-width button.
@@ -60,17 +60,17 @@
         text-align: left;
         cursor: pointer;
 
-        &:hover { background: var(--pb-surface-2); }
+        &:hover { background: var(--cw-surface-2); }
 
         &:focus-visible {
-            outline: 2px solid var(--pb-brand);
+            outline: 2px solid var(--cw-brand);
             outline-offset: -2px;
         }
     }
 
     &__chevron {
         flex: none;
-        color: var(--pb-sub);
+        color: var(--cw-sub);
         transition: transform .15s ease;
 
         &.is-open { transform: rotate(180deg); }
@@ -82,14 +82,14 @@
         font-size: 20px;
         font-weight: 800;
         letter-spacing: -.01em;
-        color: var(--pb-text);
+        color: var(--cw-text);
 
         &--sm { font-size: 16px; }
     }
 }
 
 .pb-dash-deals__saving {
-    color: var(--pb-good-text);
+    color: var(--cw-good-text);
     font-weight: 600;
 }
 
@@ -98,7 +98,7 @@
     align-items: center;
     gap: 14px;
     padding: 12px 20px;
-    border-top: 1px solid var(--pb-border);
+    border-top: 1px solid var(--cw-border);
 
     &__text {
         flex: 1;
@@ -112,16 +112,16 @@
         overflow: hidden;
         font-size: 14px;
         font-weight: 600;
-        color: var(--pb-text);
+        color: var(--cw-text);
 
-        &:hover { color: var(--pb-brand-text); }
+        &:hover { color: var(--cw-brand-text); }
     }
 
     &__store {
         margin-top: 2px;
         overflow: hidden;
         font-size: 13px;
-        color: var(--pb-sub);
+        color: var(--cw-sub);
         text-overflow: ellipsis;
         white-space: nowrap;
     }
@@ -180,17 +180,17 @@
     align-items: center;
     gap: 12px;
     padding: 11px 20px;
-    border-top: 1px solid var(--pb-border);
-    color: var(--pb-text);
+    border-top: 1px solid var(--cw-border);
+    color: var(--cw-text);
 
-    &[href]:hover { background: var(--pb-surface-2); }
+    &[href]:hover { background: var(--cw-surface-2); }
 
     &__dot {
         flex: none;
         width: 8px;
         height: 8px;
         border-radius: 999px;
-        background: var(--pb-warn);
+        background: var(--cw-warn);
     }
 
     &__text {
@@ -213,13 +213,13 @@
         text-overflow: ellipsis;
         white-space: nowrap;
         font-size: 13px;
-        color: var(--pb-sub);
+        color: var(--cw-sub);
     }
 
     &__when {
         flex: none;
         font-size: 12px;
-        color: var(--pb-muted);
+        color: var(--cw-muted);
     }
 }
 
@@ -241,7 +241,7 @@
         margin: 0;
         font-size: 20px;
         font-weight: 800;
-        color: var(--pb-text);
+        color: var(--cw-text);
     }
 
     &__controls {
@@ -253,12 +253,12 @@
 
     &__label {
         font-size: 13px;
-        color: var(--pb-sub);
+        color: var(--cw-sub);
     }
 
     &__empty {
         font-size: 14px;
-        color: var(--pb-sub);
+        color: var(--cw-sub);
     }
 }
 
@@ -266,14 +266,14 @@
     height: 36px;
     padding: 0 32px 0 12px;
     border: 0;
-    border-radius: var(--pb-radius-control);
-    background-color: var(--pb-surface);
-    box-shadow: inset 0 0 0 1px var(--pb-border-strong);
-    color: var(--pb-text);
+    border-radius: var(--cw-radius-control);
+    background-color: var(--cw-surface);
+    box-shadow: inset 0 0 0 1px var(--cw-border-strong);
+    color: var(--cw-text);
     font-size: 14px;
 
     &:focus {
-        outline: 2px solid var(--pb-brand);
+        outline: 2px solid var(--cw-brand);
         outline-offset: 1px;
     }
 }
@@ -292,26 +292,26 @@
     height: 36px;
     padding: 0 12px;
     border-radius: 999px;
-    background: var(--pb-surface);
-    box-shadow: inset 0 0 0 1px var(--pb-border-strong);
-    color: var(--pb-text-2);
+    background: var(--cw-surface);
+    box-shadow: inset 0 0 0 1px var(--cw-border-strong);
+    color: var(--cw-text-2);
     font-size: 14px;
     font-weight: 500;
     white-space: nowrap;
 
     b {
         font-weight: 600;
-        color: var(--pb-sub);
+        color: var(--cw-sub);
     }
 
-    &:hover { background: var(--pb-hover); }
+    &:hover { background: var(--cw-hover); }
 
     &.is-active {
-        background: var(--pb-text);
+        background: var(--cw-text);
         box-shadow: none;
-        color: var(--pb-surface);
+        color: var(--cw-surface);
 
-        b { color: color-mix(in srgb, var(--pb-surface) 70%, transparent); }
+        b { color: color-mix(in srgb, var(--cw-surface) 70%, transparent); }
     }
 
     &--good,
@@ -327,10 +327,10 @@
         }
     }
 
-    &--good::before { background: var(--pb-good); }
-    &--bad::before { background: var(--pb-bad); }
-    &--alert::before { background: var(--pb-alert); }
-    &--warn::before { background: var(--pb-warn); }
+    &--good::before { background: var(--cw-good); }
+    &--bad::before { background: var(--cw-bad); }
+    &--alert::before { background: var(--cw-alert); }
+    &--warn::before { background: var(--cw-warn); }
 }
 
 .pb-dash-group {
@@ -343,7 +343,7 @@
         margin: 0 0 12px;
         font-size: 15px;
         font-weight: 800;
-        color: var(--pb-text);
+        color: var(--cw-text);
     }
 
     // A 32px target around the 16px chevron (WCAG 2.2 asks for at least 24px).
@@ -356,16 +356,16 @@
         width: 32px;
         height: 32px;
         margin-inline-start: -8px;
-        border-radius: var(--pb-radius-control);
-        color: var(--pb-sub);
+        border-radius: var(--cw-radius-control);
+        color: var(--cw-sub);
 
         &:hover {
-            background: var(--pb-hover);
-            color: var(--pb-text);
+            background: var(--cw-hover);
+            color: var(--cw-text);
         }
 
         &:focus-visible {
-            outline: 2px solid var(--pb-brand);
+            outline: 2px solid var(--cw-brand);
             outline-offset: 0;
         }
     }
@@ -373,11 +373,11 @@
     &__count {
         padding: 0 8px;
         border-radius: 999px;
-        background: var(--pb-hover);
+        background: var(--cw-hover);
         font-size: 12px;
         font-weight: 600;
         line-height: 20px;
-        color: var(--pb-text-2);
+        color: var(--cw-text-2);
     }
 }
 

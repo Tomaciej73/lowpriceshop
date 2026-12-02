@@ -13,7 +13,7 @@ clipboard.on('success', (event) => {
     }
 
     new window.FilamentNotification()
-        .title('Copied to clipboard')
+        .title(document.documentElement.lang === 'pl' ? 'Skopiowano do schowka' : 'Copied to clipboard')
         .success()
         .send();
 });
@@ -55,3 +55,7 @@ function delaySortableTouchDrags() {
 // `alpine:init`, before Alpine runs the `x-sortable` directives.
 delaySortableTouchDrags();
 document.addEventListener('alpine:init', delaySortableTouchDrags);
+
+document.addEventListener('livewire:init', () => {
+    Livewire.on('ui-locale-changed', () => Livewire.navigate(window.location.href));
+});

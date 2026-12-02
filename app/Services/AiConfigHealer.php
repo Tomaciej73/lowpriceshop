@@ -210,7 +210,7 @@ class AiConfigHealer
             return false;
         }
 
-        $this->log($url)->info('AI self-healing skipped; the store config still works on another product.', [
+        $this->log($url)->info('Pominięto naprawę przez AI; konfiguracja sklepu działa dla innego produktu.', [
             'store_id' => $store->getKey(),
             'checked_url' => $otherUrl->url,
         ]);
@@ -266,7 +266,7 @@ class AiConfigHealer
             if ($store !== null) {
                 $this->applyConfigToStore($store, $config);
                 $store->clearAiHealFailed();
-                $this->log($url)->info('Store scraper config healed.', [
+                $this->log($url)->info('Naprawiono konfigurację pobierania danych ze sklepu.', [
                     'store_id' => $store->getKey(),
                     'fields' => array_keys($config['fields']),
                     'scraper_service' => data_get($store->settings, 'scraper_service'),
@@ -284,12 +284,12 @@ class AiConfigHealer
             $created = (new CreateStoreAction)($attributes);
 
             if ($created !== null) {
-                $this->log($url)->info('Store created via self-healing.', [
+                $this->log($url)->info('Utworzono sklep podczas automatycznej naprawy.', [
                     'store_id' => $created->getKey(),
                     'fields' => array_keys($config['fields']),
                 ]);
             } else {
-                $this->log($url)->warning('Self-healing resolved a config but store creation failed.');
+                $this->log($url)->warning('Automatyczna naprawa ustaliła konfigurację, ale nie udało się utworzyć sklepu.');
             }
 
             return $created;
@@ -335,14 +335,14 @@ class AiConfigHealer
             try {
                 $context->fetch(false);
             } catch (Throwable $e) {
-                $this->log($url)->warning('AI healing could not fetch page HTML.', ['error' => $e->getMessage()]);
+                $this->log($url)->warning('Naprawa przez AI nie mogła pobrać kodu HTML strony.', ['error' => $e->getMessage()]);
 
                 return null;
             }
         }
 
         if ($detected = $this->detectConfig($url, (string) $context->getHtml())) {
-            $this->log($url)->info('Store config detected deterministically.', ['fields' => array_keys($detected['fields']), 'rendered' => false]);
+            $this->log($url)->info('Wykryto konfigurację sklepu na podstawie reguł.', ['fields' => array_keys($detected['fields']), 'rendered' => false]);
 
             return ['fields' => $detected['fields'], 'extracted' => $detected['extracted'], 'usedBrowser' => $context->usedBrowser(), 'html' => $context->getHtml()];
         }
@@ -354,11 +354,11 @@ class AiConfigHealer
                 $context->fetch(true);
                 $browserFetched = true;
             } catch (Throwable $e) {
-                $this->log($url)->warning('AI healing could not fetch browser-rendered HTML.', ['error' => $e->getMessage()]);
+                $this->log($url)->warning('Naprawa przez AI nie mogła pobrać strony po wyrenderowaniu w przeglądarce.', ['error' => $e->getMessage()]);
             }
 
             if ($browserFetched && ($detected = $this->detectConfig($url, (string) $context->getHtml()))) {
-                $this->log($url)->info('Store config detected deterministically.', ['fields' => array_keys($detected['fields']), 'rendered' => true]);
+                $this->log($url)->info('Wykryto konfigurację sklepu na podstawie reguł.', ['fields' => array_keys($detected['fields']), 'rendered' => true]);
 
                 return ['fields' => $detected['fields'], 'extracted' => $detected['extracted'], 'usedBrowser' => true, 'html' => $context->getHtml()];
             }
@@ -492,7 +492,7 @@ class AiConfigHealer
             unset($scrapeResult[ScrapeUrl::SCRAPE_FAILED_KEY]);
         }
 
-        $this->log($url->url)->info('Store scraper config healed.', [
+        $this->log($url->url)->info('Naprawiono konfigurację pobierania danych ze sklepu.', [
             'fields' => array_keys($config['fields']),
             'scraper_service' => data_get($store->settings, 'scraper_service'),
         ]);
@@ -519,7 +519,7 @@ class AiConfigHealer
             $timeout = $budget->remainingSecondsForTimeout();
 
             if ($timeout === null) {
-                $this->log($url)->info('AI healing skipped; extraction budget exhausted before the agent started.');
+                $this->log($url)->info('Pominięto naprawę przez AI; upłynął czas na analizę przed uruchomieniem agenta.');
 
                 return null;
             }
@@ -531,7 +531,7 @@ class AiConfigHealer
             new TestRegexTool($context),
         ];
 
-        $this->log($url)->info('AI self-healing started; attempting to repair store scraper config.', [
+        $this->log($url)->info('Rozpoczęto automatyczną naprawę konfiguracji pobierania danych ze sklepu.', [
             'provider' => $provider->name,
         ]);
 
@@ -550,13 +550,13 @@ class AiConfigHealer
                 $timeout,
             );
         } catch (AiProviderException $e) {
-            $this->log($url)->warning('AI healing provider error; config unchanged.', ['error' => $e->getMessage()]);
+            $this->log($url)->warning('Błąd dostawcy AI podczas naprawy; konfiguracja bez zmian.', ['error' => $e->getMessage()]);
 
             return null;
         }
 
         if (data_get($proposal, 'is_product') === false) {
-            $this->log($url)->info('AI determined the page is not a product; config unchanged.');
+            $this->log($url)->info('AI uznało, że strona nie dotyczy produktu; konfiguracja bez zmian.');
 
             return null;
         }
@@ -564,7 +564,7 @@ class AiConfigHealer
         $fields = data_get($proposal, 'fields');
 
         if (! is_array($fields)) {
-            $this->log($url)->warning('AI healing returned no usable proposal; config unchanged.');
+            $this->log($url)->warning('Naprawa przez AI nie zwróciła użytecznej propozycji; konfiguracja bez zmian.');
 
             return null;
         }
@@ -589,7 +589,7 @@ class AiConfigHealer
 
         foreach (self::REQUIRED_FIELDS as $required) {
             if (! filled($extracted[$required] ?? null)) {
-                $this->log($url)->info('AI healing could not validate required field: '.$required);
+                $this->log($url)->info('Naprawa przez AI nie mogła potwierdzić wymaganego pola: '.$required);
 
                 return null;
             }

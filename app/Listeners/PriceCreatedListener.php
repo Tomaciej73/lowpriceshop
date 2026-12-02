@@ -43,7 +43,7 @@ class PriceCreatedListener
             }
         } catch (Exception $e) {
             // Log the error.
-            logger()->error('Error sending price alert notification: '.$e->getMessage(), [
+            logger()->error('Błąd wysyłania alertu cenowego: '.$e->getMessage(), [
                 'product' => $product->title,
                 'product_id' => $product->getKey(),
                 'url' => $event->price->url,

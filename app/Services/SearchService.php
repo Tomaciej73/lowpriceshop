@@ -64,7 +64,7 @@ class SearchService
         $this->searchQuery = $searchQuery;
 
         $this->logReset();
-        $this->log('Starting research for: '.$searchQuery);
+        $this->log(__('Starting research for: :query', ['query' => $searchQuery]));
 
         try {
             $builder = $this
@@ -74,7 +74,7 @@ class SearchService
 
             // Only call getRawResults() if no specific product source is set
             if (! $this->productSource) {
-                $builder->getShopSerpResults();
+                $builder->getDiscoveryResults();
                 if (IntegrationHelper::isSearchEnabled()) {
                     $builder->getRawResults();
                 }
@@ -158,7 +158,7 @@ class SearchService
             } catch (Throwable $e) {
                 $msg = __('Error searching via :source', ['source' => $source->name]);
                 $this->log($msg, ['icon' => Icons::Warning->value]);
-                logger()->error($msg.'. Error: '.$e->getMessage(), [
+                logger()->error($msg.'. Błąd: '.$e->getMessage(), [
                     'backtrace' => $e->getTraceAsString(),
                 ]);
             }
@@ -167,7 +167,7 @@ class SearchService
         return $this;
     }
 
-    public function getShopSerpResults(): self
+    public function getDiscoveryResults(): self
     {
         if (! ProductDiscoveryService::isEnabled()) {
             return $this;
@@ -176,11 +176,11 @@ class SearchService
         try {
             $results = resolve(ProductDiscoveryService::class)->search($this->searchQuery);
             $this->results = $this->results->merge($results);
-            $this->log(__('Found :count results via ShopSerp', ['count' => $results->count()]));
+            $this->log(__('Found :count results via Discovery', ['count' => $results->count()]));
         } catch (Throwable $e) {
-            $this->log(__('Error fetching results via ShopSerp: :error', ['error' => $e->getMessage()]),
+            $this->log(__('Error fetching results via Discovery: :error', ['error' => $e->getMessage()]),
                 ['icon' => Icons::Warning->value]);
-            logger()->warning('ShopSerp discovery failed', ['error' => $e->getMessage()]);
+            logger()->warning('Wyszukiwanie ofert nie powiodło się', ['error' => $e->getMessage()]);
         }
 
         return $this;
@@ -188,7 +188,7 @@ class SearchService
 
     public function getRawResults(): self
     {
-        $this->log('Fetching raw search results');
+        $this->log(__('Fetching raw search results'));
 
         $results = [];
 
@@ -277,7 +277,7 @@ class SearchService
 
     public function filterResults(): self
     {
-        $this->log('Filtering incompatible results');
+        $this->log(__('Filtering incompatible results'));
         $usedUrls = [];
 
         $this->results = $this->results->filter(function ($result) use (&$usedUrls) {
@@ -314,7 +314,7 @@ class SearchService
 
     protected function addStores(): self
     {
-        $this->log('Adding stores to search results');
+        $this->log(__('Adding stores to search results'));
 
         $domains = array_values(array_filter(
             $this->results->pluck('domain')->all(),
@@ -338,7 +338,7 @@ class SearchService
 
     public function hydrateWithScrapedData(): self
     {
-        $this->log('Hydrating results');
+        $this->log(__('Hydrating results'));
 
         $existing = $this->getUrlResearch();
         $maxPricedResults = $this->getMaxPricedResults();
@@ -372,7 +372,7 @@ class SearchService
                     // Closures and will throw "Serialization of 'Closure' is not allowed",
                     // aborting the job before setIsComplete() runs. Catch Throwable so
                     // TypeError and friends also stay per-result instead of killing the job.
-                    logger()->warning('Search hydration failed', [
+                    logger()->warning('Uzupełnianie wyników wyszukiwania nie powiodło się', [
                         'url' => $result['url'],
                         'error' => $e->getMessage(),
                         'trace' => $e->getTraceAsString(),
@@ -439,7 +439,7 @@ class SearchService
             UrlResearch::updateOrCreate(['url' => $result['url']], $payload);
         } catch (Throwable $e) {
             // Persistence failures must not abort the rest of the search job.
-            logger()->warning('Failed to persist url research', [
+            logger()->warning('Nie udało się zapisać analizy adresu URL', [
                 'url' => $result['url'],
                 'error' => $e->getMessage(),
             ]);

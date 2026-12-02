@@ -36,11 +36,11 @@ class OidcLoginPageTest extends TestCase
 
     public function test_the_sso_error_is_a_danger_alert(): void
     {
-        $html = view('filament.auth.sso-error', ['message' => 'No PriceBuddy user exists for this account.'])->render();
+        $html = view('filament.auth.sso-error', ['message' => 'No Cenowiec user exists for this account.'])->render();
 
         $this->assertStringContainsString('role="alert"', $html);
         $this->assertStringContainsString('bg-danger-50', $html);
-        $this->assertStringContainsString('No PriceBuddy user exists for this account.', $html);
+        $this->assertStringContainsString('No Cenowiec user exists for this account.', $html);
     }
 
     public function test_the_sso_button_is_a_filament_button(): void

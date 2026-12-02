@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Schema;
 
 class InitDatabase extends Command
 {
-    const COMMAND = 'buddy:init-db';
+    const COMMAND = 'cenowiec:init-db';
 
     /**
      * The name and signature of the console command.
@@ -21,7 +21,7 @@ class InitDatabase extends Command
     /**
      * The console command description.
      */
-    protected $description = 'Initialize the database';
+    protected $description = 'Zainicjalizuj bazę danych';
 
     /**
      * Execute the console command.
@@ -32,47 +32,52 @@ class InitDatabase extends Command
             DB::connection()->getPdo();
             $hasTables = Schema::hasTable('migrations');
         } catch (Exception $e) {
-            $this->getOutput()->error('Database connection failed, check environment settings');
+            $this->getOutput()->error('Połączenie z bazą danych nie powiodło się; sprawdź ustawienia środowiska');
 
             return self::FAILURE;
         }
 
         if ($hasTables) {
-            $this->getOutput()->info('Database already initialized');
+            $this->getOutput()->info('Baza danych jest już zainicjalizowana');
 
-            $this->components->task('Applying database updates', function () {
+            $this->components->task('Aktualizacja bazy danych', function () {
                 $this->callSilent('migrate', ['--force' => true]);
             });
 
             // @todo sync stores?
         } else {
-            $this->getOutput()->info('Database exists, but not initialized');
+            $this->getOutput()->info('Baza danych istnieje, ale nie została zainicjalizowana');
 
-            $this->components->task('Setting up the database', fn () => $this
+            $this->components->task('Przygotowanie bazy danych', fn () => $this
                 ->callSilent('migrate:fresh', ['--force' => true])
             );
 
             // @pun-ignore-next-line analyse/laravel/no-env-outside-config
-            $storeCountry = env('DEFAULT_STORES_COUNTRY', 'all');
-            $this->components->task('Creating stores for country: '.$storeCountry, fn () => $this
+            $storeCountry = env('DEFAULT_STORES_COUNTRY');
+            $this->components->task('Tworzenie sklepów dla kraju: '.$storeCountry, fn () => $this
                 ->callSilent(CreateStores::COMMAND, ['country' => $storeCountry])
             );
 
+        }
+
+        // A previous start may have created tables before account details were supplied.
+        // Only seed an administrator when there are no users to avoid changing existing accounts.
+        if (User::query()->doesntExist()) {
             // @pun-ignore-next-line analyse/laravel/no-env-outside-config
             $email = env('APP_USER_EMAIL');
             // @pun-ignore-next-line analyse/laravel/no-env-outside-config
             $pass = env('APP_USER_PASSWORD');
-            if ($email && $pass) {
-                $this->line('Creating new user with email: '.$email);
-                // @pun-ignore-next-line analyse/laravel/no-env-outside-config
-                $name = env('APP_USER_NAME', 'Admin');
-                $this->components->task('Creating the default user', fn () => $this
+            // @pun-ignore-next-line analyse/laravel/no-env-outside-config
+            $name = env('APP_USER_NAME');
+            if ($email && $pass && $name) {
+                $this->line('Tworzenie użytkownika o adresie e-mail: '.$email);
+                $this->components->task('Tworzenie użytkownika początkowego', fn () => $this
                     ->createDefaultUser($name, $email, $pass)->exists
                 );
             }
         }
 
-        $this->getOutput()->success('Database init complete');
+        $this->getOutput()->success('Zakończono inicjalizację bazy danych');
 
         return self::SUCCESS;
     }

@@ -72,7 +72,7 @@ class AddUrlToProductJob implements ShouldQueue
                 ignoreShipping: $this->ignoreShipping,
             );
         } catch (Exception $e) {
-            logger()->warning('Failed to add URL to product: '.$e->getMessage(), [
+            logger()->warning('Nie udało się dodać adresu URL do produktu: '.$e->getMessage(), [
                 'url' => $this->url,
                 'product_id' => $product->getKey(),
             ]);

@@ -43,7 +43,7 @@ class SearchAllHandler extends Handlers
                     ->map(fn ($result) => array_merge($result, ['source' => $source->name, 'source_id' => $source->getKey()]));
                 $results->push($sourceResults);
             } catch (Throwable $e) {
-                logger()->error('Error getting source results: '.$e->getMessage(), [
+                logger()->error('Błąd pobierania wyników ze źródła: '.$e->getMessage(), [
                     'source' => $source->name,
                     'source_id' => $source->getKey(),
                 ]);

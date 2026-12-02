@@ -32,7 +32,7 @@ class AvailabilityChangedListener
         try {
             $product->user?->notify(new StockAlertNotification($url));
         } catch (Exception $e) {
-            logger()->error('Error sending back-in-stock notification: '.$e->getMessage(), [
+            logger()->error('Błąd wysyłania powiadomienia o dostępności: '.$e->getMessage(), [
                 'product' => $product->title,
                 'product_id' => $product->getKey(),
                 'url' => $url->url,

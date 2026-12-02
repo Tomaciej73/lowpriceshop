@@ -111,7 +111,7 @@ class DiscordProductMessage extends GenericNotificationMessage
         }
 
         $remaining = 6000 - mb_strlen(Str::limit($this->title, 256, ''))
-            - mb_strlen(Str::limit($this->content, 4096, '')) - mb_strlen('PriceBuddy');
+            - mb_strlen(Str::limit($this->content, 4096, '')) - mb_strlen('Cenowiec');
         $embedFields = [];
 
         foreach (array_slice($fields, 0, 25) as $field) {
@@ -132,7 +132,7 @@ class DiscordProductMessage extends GenericNotificationMessage
 
         $embed = [
             'fields' => $embedFields,
-            'footer' => ['text' => 'PriceBuddy'],
+            'footer' => ['text' => 'Cenowiec'],
             'timestamp' => now()->toIso8601String(),
         ];
 

@@ -42,24 +42,24 @@ return [
         ],
     ] : [],
 
-    // PriceBuddy specific settings.
+    // Cenowiec specific settings.
     'enabled' => $enabled,
 
     // Text shown on the login button.
     'label' => env('OIDC_LABEL', 'Single sign-on'),
 
-    // Create a PriceBuddy user the first time someone signs in via OIDC. Off by
+    // Create a Cenowiec user the first time someone signs in via OIDC. Off by
     // default: with a public issuer, anyone with an account there could sign up.
     'auto_register' => (bool) env('OIDC_AUTO_REGISTER', false),
 
-    // Let an OIDC login sign in as an existing PriceBuddy user with the same
+    // Let an OIDC login sign in as an existing Cenowiec user with the same
     // email. Off by default because it trusts the issuer to have verified the
     // address. When on, a login is refused if the issuer reports the email as
     // not verified (email_verified claim).
     'link_by_email' => (bool) env('OIDC_LINK_BY_EMAIL', false),
 
     // Optional. Members of this group in the issuer are Admins, everyone else is
-    // a User, checked on every login. Leave empty to manage roles in PriceBuddy.
+    // a User, checked on every login. Leave empty to manage roles in Cenowiec.
     'admin_group' => $adminGroup,
 
     // Claim in the token that lists the user's groups.
