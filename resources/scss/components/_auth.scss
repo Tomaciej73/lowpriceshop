@@ -2,10 +2,18 @@
     margin-bottom: 2rem;
 }
 
+.auth-page {
+    min-block-size: 100svh;
+}
+
 .auth-bg {
-    background-color: #0b141a;
+    inset-block: 0;
+    inset-inline-end: 0;
+    inset-inline-start: min(36rem, 50vw);
+    background-color: #0b1229;
+    background-position: center;
 }
 
 .auth-frame {
-    box-shadow: 0 1px 10px 6px rgba(0, 0, 0, 0.2) !important;
+    box-shadow: 12px 0 48px rgba(2, 6, 23, 0.24) !important;
 }

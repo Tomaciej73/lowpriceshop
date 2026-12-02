@@ -20,10 +20,12 @@ use Filament\Widgets\TableWidget as BaseWidget;
 use Illuminate\Contracts\Database\Eloquent\Builder;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
+use Livewire\WithoutUrlPagination;
 
 class CreateViaSearchTable extends BaseWidget
 {
     use HasLoadingMessage;
+    use WithoutUrlPagination;
 
     public function getLoadingMessage(): string
     {

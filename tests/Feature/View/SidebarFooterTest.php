@@ -13,7 +13,7 @@ class SidebarFooterTest extends TestCase
     {
         $html = (string) $this->view('components.sidebar-footer', ['content' => 'v1.2.3']);
 
-        $this->assertStringContainsString('href="/admin/status"', $html);
+        $this->assertStringContainsString('href="'.\App\Filament\Pages\StatusPage::getUrl().'"', $html);
         $this->assertStringContainsString('v1.2.3', $html);
         $this->assertStringNotContainsString('pb-health', $html);
     }

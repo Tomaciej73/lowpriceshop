@@ -68,7 +68,7 @@ class ProductSourceResource extends Resource
                         ->options(collect(range(-50, 50))->mapWithKeys(fn ($value) => [strval($value) => strval($value)])->all()),
 
                 ])->columns(2)
-                    ->description(__('A product source is a website that you can use to search for products'))
+                    ->description(__('Optional: configure a search page for a specific store or deals site. Tracking products by URL does not require a product source. Provide a search URL and rules for extracting product links from its results.'))
                     ->live(),
 
                 Forms\Components\Group::make([
@@ -166,7 +166,7 @@ class ProductSourceResource extends Resource
             'index' => Pages\ListProductSources::route('/'),
             'create' => Pages\CreateProductSource::route('/create'),
             'edit' => Pages\EditProductSource::route('/{record}/edit'),
-            'search' => Pages\SearchProductSource::route('/{record}/search/{search?}'),
+            'search' => Pages\SearchProductSource::route('/{record}/search'),
         ];
     }
 }

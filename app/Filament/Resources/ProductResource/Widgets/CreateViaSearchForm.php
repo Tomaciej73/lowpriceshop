@@ -4,6 +4,7 @@ namespace App\Filament\Resources\ProductResource\Widgets;
 
 use App\Enums\Icons;
 use App\Filament\Concerns\InteractsWithSearchProgress;
+use App\Filament\Resources\ProductResource;
 use App\Filament\Traits\HasLoadingMessage;
 use App\Jobs\CacheSearchResults;
 use App\Models\Product;
@@ -18,7 +19,6 @@ use Filament\Forms\Contracts\HasForms;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use Filament\Widgets\Widget;
-use Livewire\Attributes\Url;
 
 /**
  * @property Form $form
@@ -37,7 +37,6 @@ class CreateViaSearchForm extends Widget implements HasForms
 
     public ?array $data = [];
 
-    #[Url]
     public ?string $searchQuery = null;
 
     public array $filters = [];
@@ -46,11 +45,6 @@ class CreateViaSearchForm extends Widget implements HasForms
 
     public ?Product $product = null;
 
-    /**
-     * Url of the page this component is embedded on.
-     */
-    public string $pageUrl = '/admin/products/create';
-
     public static function canView(): bool
     {
         return SearchService::canSearch();
@@ -58,12 +52,7 @@ class CreateViaSearchForm extends Widget implements HasForms
 
     public function mount(): void
     {
-        // If the component is mounted from a product page, we want to set
-        // the search query to the product title.
-        if ($this->product && ! $this->searchQuery) {
-            $this->searchQuery = $this->product->title;
-            $this->pageUrl = $this->product->view_url;
-        }
+        $this->searchQuery = session()->get($this->searchSessionKey(), $this->product?->title);
 
         // Populate the form and setup the log.
         $this->form->fill(['keyword' => $this->searchQuery]);
@@ -117,11 +106,12 @@ class CreateViaSearchForm extends Widget implements HasForms
     {
         $this->form->validate();
         $formSearchQuery = $this->getSearchKeywordFromForm();
+        session()->put($this->searchSessionKey(), $formSearchQuery);
 
         // To prevent issues with livewire not refreshing the page we
         // simply redirect to the page to refresh the component.
         if ($this->searchQuery !== $formSearchQuery && ! empty($formSearchQuery) && ! empty($this->searchQuery)) {
-            $this->redirect($this->pageUrl.'?searchQuery='.$formSearchQuery);
+            $this->redirect($this->product?->view_url ?? ProductResource::getUrl('create'), navigate: true);
 
             return;
         }
@@ -178,5 +168,10 @@ class CreateViaSearchForm extends Widget implements HasForms
     protected function getSearchKeywordFromForm(): string
     {
         return data_get($this->data, 'keyword', '');
+    }
+
+    protected function searchSessionKey(): string
+    {
+        return 'product-search.'.auth()->id().'.'.($this->product?->getKey() ?? 'new');
     }
 }

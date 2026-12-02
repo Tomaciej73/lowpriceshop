@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\BrandAssets;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -14,10 +15,8 @@ class ManifestController extends Controller
     public function __invoke(Request $request): JsonResponse
     {
         $name = config('app.name');
-        $scheme = parse_url($request->url(), PHP_URL_SCHEME);
         $domain = parse_url($request->url(), PHP_URL_HOST);
-        $url = $scheme.'://'.$domain;
-        $iconUrl = asset('images/icon.png').'?v='.filemtime(public_path('images/icon.png'));
+        $iconUrl = BrandAssets::url('images/icon.png');
 
         return (new JsonResponse([
             'id' => Str::slug(str_replace('.', '-', $domain)),
@@ -34,7 +33,7 @@ class ManifestController extends Controller
             'name' => $name,
             'short_name' => $name,
             'description' => __('Price tracking app'),
-            'start_url' => $url,
+            'start_url' => route('filament.admin.pages.home-dashboard', [], false),
         ]))
             ->withHeaders([
                 'Pragma' => 'public',

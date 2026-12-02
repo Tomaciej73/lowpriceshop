@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Enums\NotificationMethods;
 use App\Filament\Resources\ProductResource;
+use App\Filament\Resources\UserResource;
 use App\Models\Product;
 use App\Models\ProductSource;
 use App\Models\Store;
@@ -28,6 +29,7 @@ use Filament\Navigation\MenuItem;
 use Filament\Support\Facades\FilamentView;
 use Filament\Tables\Columns\Column;
 use Filament\Tables\Filters\BaseFilter;
+use Filament\Tables\Table;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Foundation\Console\AboutCommand;
 use Illuminate\Support\Facades\Blade;
@@ -78,12 +80,18 @@ class AppServiceProvider extends ServiceProvider
         BaseFilter::configureUsing(fn (BaseFilter $filter) => $filter->translateLabel());
         Entry::configureUsing(fn (Entry $entry) => $entry->translateLabel());
         StaticAction::configureUsing(fn (StaticAction $action) => $action->translateLabel());
+        Table::configureUsing(fn (Table $table) => $table
+            ->persistFiltersInSession()
+            ->persistSearchInSession()
+            ->persistColumnSearchesInSession()
+            ->persistSortInSession());
 
         FilamentView::registerRenderHook(
             PanelsRenderHook::HEAD_END,
             fn (): string => Blade::render(
                 '@vite([\'resources/scss/app.scss\', \'resources/js/app.js\'])'.
                 '@include(\'body.js-settings\')'.
+                '@include(\'components.brand-icons\')'.
                 '<link rel="manifest" href="/manifest.json">'.
                 '<script src="/js/clipboard.js"></script>'
             ),
@@ -111,7 +119,9 @@ class AppServiceProvider extends ServiceProvider
         Filament::registerUserMenuItems([
             MenuItem::make()
                 ->label(fn (): string => __('Account settings'))
-                ->url(fn () => '/admin/users/'.auth()->id().'/edit')
+                ->url(fn (): ?string => auth()->check()
+                    ? UserResource::getUrl('edit', ['record' => auth()->id()])
+                    : null)
                 ->icon('heroicon-s-cog'),
         ]);
     }

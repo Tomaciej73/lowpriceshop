@@ -2,9 +2,9 @@
 
 namespace App\Filament\Resources\NotificationHistoryResource\Pages;
 
+use App\Filament\Pages\ListRecords;
 use App\Filament\Resources\NotificationHistoryResource;
 use Filament\Actions\Action;
-use Filament\Resources\Pages\ListRecords;
 
 class ListNotifications extends ListRecords
 {

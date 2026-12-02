@@ -1114,5 +1114,11 @@
     "CACHED": "W pamięci podręcznej",
     "NOT CACHED": "Brak pamięci podręcznej",
     "ENABLED": "Włączony",
-    "DISABLED": "Wyłączony"
+    "DISABLED": "Wyłączony",
+    "Add user": "Dodaj użytkownika",
+    "Add tag": "Dodaj tag",
+    "Add product source": "Dodaj źródło produktów",
+    "Paste a product URL. If its store is unknown, the enabled Create a store if none matches option attempts to detect the configuration automatically.": "Wklej adres strony produktu. Jeśli sklep nie jest jeszcze zapisany, włączona opcja „Utwórz sklep, jeśli żaden nie pasuje” spróbuje automatycznie rozpoznać konfigurację.",
+    "Optional: configure a search page for a specific store or deals site. Tracking products by URL does not require a product source. Provide a search URL and rules for extracting product links from its results.": "Opcjonalnie dodaj wyszukiwanie w wybranym sklepie lub serwisie z ofertami. Do obserwowania produktu wystarczy jego adres URL. Źródło wymaga adresu wyszukiwarki i reguł odczytu linków do produktów z wyników.",
+    "Stores contain reusable rules for reading product data from a domain. When you add a product URL, the application attempts to detect these rules automatically. Edit the store if detection fails or the website changes.": "Sklepy zawierają reguły odczytu danych produktów z danej domeny. Przy dodawaniu adresu produktu aplikacja próbuje rozpoznać te reguły automatycznie. Edytuj sklep, jeśli wykrywanie się nie powiedzie lub zmieni się jego strona."
 }

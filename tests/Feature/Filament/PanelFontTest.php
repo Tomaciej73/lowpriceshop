@@ -26,7 +26,7 @@ class PanelFontTest extends TestCase
     {
         $this->actingAs(User::factory()->create());
 
-        $this->get('/admin')
+        $this->get(route('filament.admin.pages.home-dashboard'))
             ->assertOk()
             ->assertSee('family=inter:400,500,600,700,800', false);
     }

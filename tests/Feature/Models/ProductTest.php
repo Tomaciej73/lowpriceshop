@@ -184,14 +184,14 @@ class ProductTest extends TestCase
     public function test_view_url_for_product()
     {
         $product = $this->createOneProductWithUrlAndPrices();
-        $this->assertSame('/admin/products/'.$product->getKey(), $product->view_url);
+        $this->assertSame(route('filament.admin.resources.products.view', $product, false), $product->view_url);
     }
 
     public function test_key_urls_for_product()
     {
         $product = $this->createOneProductWithUrlAndPrices();
         $actionUrls = $product->action_urls;
-        $base = '/admin/products/'.$product->getKey();
+        $base = route('filament.admin.resources.products.view', $product, false);
 
         $this->assertSame($base, $actionUrls['view']);
         $this->assertSame($base.'/edit', $actionUrls['edit']);

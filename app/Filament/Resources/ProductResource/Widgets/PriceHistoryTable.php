@@ -39,6 +39,7 @@ use Illuminate\Support\Number;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
+use Livewire\WithoutUrlPagination;
 use Throwable;
 
 /**
@@ -50,6 +51,7 @@ use Throwable;
 class PriceHistoryTable extends Widget implements HasForms, HasTable
 {
     use HasLoadingMessage;
+    use WithoutUrlPagination;
 
     public function getLoadingMessage(): string
     {

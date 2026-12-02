@@ -317,7 +317,8 @@ class DashboardContentTest extends TestCase
 
         $html = Livewire::test(HomeDashboard::class)->html();
 
-        $this->assertMatchesRegularExpression('/href="[^"]*\/admin\/products\/create"[^>]*pb-phone-only|pb-phone-only[^>]*href="[^"]*\/admin\/products\/create"/s', $html);
+        $createUrl = preg_quote(\App\Filament\Resources\ProductResource::getUrl('create'), '~');
+        $this->assertMatchesRegularExpression('~href="'.$createUrl.'"[^>]*pb-phone-only|pb-phone-only[^>]*href="'.$createUrl.'"~s', $html);
         $this->assertSame(2, substr_count($html, 'pb-desktop-only'));
         $this->assertStringContainsString('pb-phone-only pb-phone-menu', $html);
     }

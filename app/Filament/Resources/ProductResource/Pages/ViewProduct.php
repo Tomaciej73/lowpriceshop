@@ -15,6 +15,8 @@ use Filament\Actions\ActionGroup;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Support\Enums\IconPosition;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Routing\Redirector;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\HtmlString;
 use Livewire\Attributes\On;
@@ -27,6 +29,31 @@ class ViewProduct extends ViewRecord
     protected static string $resource = ProductResource::class;
 
     protected static string $view = 'filament.resources.product-resource.pages.view';
+
+    public string $productTab = 'overview';
+
+    public function mount(int|string $record): void
+    {
+        parent::mount($record);
+        $this->productTab = session()->get($this->productTabSessionKey(), 'overview');
+    }
+
+    public function updatedProductTab(string $tab): void
+    {
+        if (in_array($tab, ['overview', 'insights', 'history', 'search'], true)) {
+            session()->put($this->productTabSessionKey(), $tab);
+        }
+    }
+
+    protected function productTabSessionKey(): string
+    {
+        return 'product-tab.'.auth()->id().'.'.$this->getRecord()->getKey();
+    }
+
+    public function showProductsWithTag(int $tag): RedirectResponse|Redirector
+    {
+        return ProductResource::redirectToTag($tag);
+    }
 
     public function getTitle(): string|Htmlable
     {

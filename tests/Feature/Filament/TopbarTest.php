@@ -27,7 +27,7 @@ class TopbarTest extends TestCase
 
     public function test_the_quick_create_plus_button_is_gone(): void
     {
-        $this->get('/admin')
+        $this->get(route('filament.admin.pages.home-dashboard'))
             ->assertOk()
             ->assertDontSee('quick-create-component', false)
             ->assertSee('pb-topbar-add', false);
@@ -35,7 +35,7 @@ class TopbarTest extends TestCase
 
     public function test_the_search_field_has_the_design_placeholder(): void
     {
-        $this->get('/admin')
+        $this->get(route('filament.admin.pages.home-dashboard'))
             ->assertOk()
             ->assertSee('placeholder="Search products, stores, URLs"', false);
     }
@@ -64,7 +64,7 @@ class TopbarTest extends TestCase
      */
     public function test_the_add_product_button_has_an_accessible_name(): void
     {
-        $this->get('/admin')
+        $this->get(route('filament.admin.pages.home-dashboard'))
             ->assertOk()
             ->assertSee('aria-label="Add product"', false);
     }
@@ -75,7 +75,7 @@ class TopbarTest extends TestCase
      */
     public function test_the_search_field_has_a_readable_label(): void
     {
-        $this->get('/admin')
+        $this->get(route('filament.admin.pages.home-dashboard'))
             ->assertOk()
             ->assertDontSee('filament-panels::global-search.field.label', false)
             ->assertSee('Search products', false);

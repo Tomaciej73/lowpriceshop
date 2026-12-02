@@ -2,9 +2,9 @@
 
 namespace App\Filament\Resources\ApiKeyResource\Pages;
 
+use App\Filament\Pages\ListRecords;
 use App\Filament\Resources\ApiKeyResource;
 use Filament\Actions\CreateAction;
-use Filament\Resources\Pages\ListRecords;
 
 class ListApiKeys extends ListRecords
 {

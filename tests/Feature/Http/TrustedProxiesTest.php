@@ -15,7 +15,7 @@ class TrustedProxiesTest extends TestCase
     {
         Route::get('/__scheme-probe', fn () => response()->json([
             'secure' => request()->isSecure(),
-            'url' => url('/admin/logout'),
+            'url' => route('filament.admin.auth.logout'),
         ]));
     }
 

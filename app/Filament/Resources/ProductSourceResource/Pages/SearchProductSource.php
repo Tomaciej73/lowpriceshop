@@ -51,8 +51,7 @@ class SearchProductSource extends EditRecord
 
         $this->record->refresh();
 
-        // Get search query from route parameter or session
-        $this->searchQuery = request()->route('search') ?? session()->get('product_source_search_query');
+        $this->searchQuery = session()->get($this->searchSessionKey());
 
         $this->form->fill([
             'search_query' => $this->searchQuery,
@@ -91,7 +90,7 @@ class SearchProductSource extends EditRecord
         $this->searchQuery = data_get($this->data, 'search_query', '');
 
         // Save search query to session
-        session()->put('product_source_search_query', $this->searchQuery);
+        session()->put($this->searchSessionKey(), $this->searchQuery);
 
         // Execute the search
         $this->executeSearch();
@@ -182,11 +181,14 @@ class SearchProductSource extends EditRecord
 
     protected function getRedirectUrl(): string
     {
-        // Redirect back to same page with search query in URL
         return $this->getResource()::getUrl('search', [
             'record' => $this->getRecord(),
-            'search' => $this->searchQuery,
         ]);
+    }
+
+    protected function searchSessionKey(): string
+    {
+        return 'product-source-search.'.auth()->id().'.'.$this->getRecord()->getKey();
     }
 
     protected function getFooterWidgets(): array

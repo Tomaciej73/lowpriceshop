@@ -109,7 +109,7 @@ class ProductCardDetail extends Component implements HasActions, HasForms
                     ->success()
                     ->send();
 
-                return redirect('/admin');
+                return redirect(route('filament.admin.pages.home-dashboard'));
             });
     }
 

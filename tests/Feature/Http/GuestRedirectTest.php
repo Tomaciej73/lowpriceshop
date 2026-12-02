@@ -21,7 +21,7 @@ class GuestRedirectTest extends TestCase
 
         $this->actingAs($user)
             ->withSession(['password_hash_web' => Hash::make('an-old-password')])
-            ->get('/admin')
+            ->get(route('filament.admin.pages.home-dashboard'))
             ->assertRedirect(route('filament.admin.auth.login'));
 
         $this->assertGuest();
@@ -29,6 +29,6 @@ class GuestRedirectTest extends TestCase
 
     public function test_guest_on_admin_redirects_to_filament_login(): void
     {
-        $this->get('/admin')->assertRedirect(route('filament.admin.auth.login'));
+        $this->get(route('filament.admin.pages.home-dashboard'))->assertRedirect(route('filament.admin.auth.login'));
     }
 }

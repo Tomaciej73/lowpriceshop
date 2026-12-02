@@ -52,7 +52,7 @@
             </main>
         </div>
 
-        <div class="auth-bg hidden md:block fixed inset-0 z-10 bg-right bg-no-repeat bg-w bg-cover" style="background-image: url('{{ asset('images/auth-bg.jpg') }}')" aria-hidden="true">
+        <div class="auth-bg hidden md:block fixed z-10 bg-no-repeat bg-cover" style="background-image: url('{{ \App\Support\BrandAssets::url((string) config('cenowiec.login_background')) }}')" aria-hidden="true">
         </div>
 
         {{ \Filament\Support\Facades\FilamentView::renderHook(\Filament\View\PanelsRenderHook::FOOTER, scopes: $livewire->getRenderHookScopes()) }}

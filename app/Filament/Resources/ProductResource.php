@@ -38,6 +38,8 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Routing\Redirector;
 
 class ProductResource extends Resource
 {
@@ -91,7 +93,7 @@ class ProductResource extends Resource
 
         $components[] = TextInput::make('url')
             ->label(__('Product URL'))
-            ->hintIcon(Icons::Help->value, __('The URL of the product page. Its domain must match a store. Under More settings, Cenowiec can also create a store'))
+            ->hintIcon(Icons::Help->value, __('Paste a product URL. If its store is unknown, the enabled Create a store if none matches option attempts to detect the configuration automatically.'))
             ->rules(fn (Get $get): array => [StoreUrl::forVariant((array) $get('variant'))])
             ->live(onBlur: true)
             ->afterStateUpdated(VariantFilterFields::resetOnUrlChange())
@@ -175,7 +177,8 @@ class ProductResource extends Resource
     {
         return [
             Forms\Components\Tabs::make('Product')
-                ->persistTabInQueryString()
+                ->id('product-edit-tabs')
+                ->persistTab()
                 ->contained(false)
                 ->columnSpanFull()
                 ->tabs([
@@ -456,6 +459,19 @@ class ProductResource extends Resource
         return [
             //
         ];
+    }
+
+    public static function redirectToTag(int $tagId): RedirectResponse|Redirector
+    {
+        $tag = Tag::query()->where('user_id', auth()->id())->findOrFail($tagId);
+        session()->put(self::tagFilterSessionKey(), $tag->getKey());
+
+        return redirect(self::getUrl('index'));
+    }
+
+    public static function tagFilterSessionKey(): string
+    {
+        return 'product-list.'.auth()->id().'.pending-tag';
     }
 
     public static function getPages(): array

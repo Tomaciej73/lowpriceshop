@@ -2,8 +2,8 @@
 
 namespace App\Filament\Resources\LogMessageResource\Pages;
 
+use App\Filament\Pages\ListRecords;
 use App\Filament\Resources\LogMessageResource;
-use Filament\Resources\Pages\ListRecords;
 
 class ListLogMessages extends ListRecords
 {

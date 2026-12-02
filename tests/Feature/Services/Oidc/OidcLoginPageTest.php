@@ -14,7 +14,7 @@ class OidcLoginPageTest extends TestCase
     {
         $this->assertFalse(config('oidc.enabled'));
 
-        $this->get('/admin/login')
+        $this->get(route('filament.admin.auth.login'))
             ->assertOk()
             ->assertDontSee('login/oidc');
     }

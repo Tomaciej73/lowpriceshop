@@ -49,8 +49,8 @@ class ProductFetchAuthorizationTest extends TestCase
         $product = Product::factory()->create(['user_id' => $owner->id]);
 
         $this->actingAs($owner)
-            ->from('/admin/products/'.$product->id)
+            ->from(route('filament.admin.resources.products.view', $product))
             ->post(route('filament.admin.resources.products.fetch', $product))
-            ->assertRedirect('/admin/products/'.$product->id);
+            ->assertRedirect(route('filament.admin.resources.products.view', $product));
     }
 }

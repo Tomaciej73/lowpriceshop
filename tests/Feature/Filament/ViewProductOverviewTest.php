@@ -156,19 +156,21 @@ class ViewProductOverviewTest extends TestCase
             ->assertSee('pb-tile__note--warn', false);
     }
 
-    public function test_tabs_have_tab_semantics_and_open_from_the_url(): void
+    public function test_tabs_have_tab_semantics_and_restore_the_selected_section(): void
     {
         $product = $this->product();
 
-        $this->get(ProductResource::getUrl('view', ['record' => $product]).'?tab=insights')
+        Livewire::test(\App\Filament\Resources\ProductResource\Pages\ViewProduct::class, ['record' => $product->id])
+            ->set('productTab', 'insights');
+
+        $this->get(ProductResource::getUrl('view', ['record' => $product]))
             ->assertOk()
-            ->assertSee("tab: 'insights'", false)
             ->assertSee('aria-controls="pb-tab-overview"', false)
             ->assertSee('role="tabpanel"', false)
             ->assertSee("x-bind:aria-selected=\"tab === 'overview' ? 'true' : 'false'\"", false);
 
-        $this->get(ProductResource::getUrl('view', ['record' => $product]).'?tab=bogus')
-            ->assertSee("tab: 'overview'", false);
+        Livewire::test(\App\Filament\Resources\ProductResource\Pages\ViewProduct::class, ['record' => $product->id])
+            ->assertSet('productTab', 'insights');
     }
 
     /**
@@ -449,15 +451,19 @@ class ViewProductOverviewTest extends TestCase
     }
 
     /**
-     * A search link opens the Search tab. When the user leaves Search, the
-     * page removes the query, so a reload opens the tab in ?tab=.
+     * Legacy query parameters cannot override private navigation state or
+     * bind a search phrase to the browser's URL.
      */
-    public function test_leaving_search_removes_the_search_query_from_the_url(): void
+    public function test_product_sections_ignore_legacy_search_parameters(): void
     {
         $product = Product::factory()->create(['user_id' => auth()->id()]);
 
-        $this->get(ProductResource::getUrl('view', ['record' => $product]))
+        $this->get(ProductResource::getUrl('view', ['record' => $product]).'?tab=insights&searchQuery=private')
             ->assertOk()
-            ->assertSee("url.searchParams.delete('searchQuery')", false);
+            ->assertSee('productTab', false)
+            ->assertDontSee('url.searchParams', false);
+
+        Livewire::test(\App\Filament\Resources\ProductResource\Pages\ViewProduct::class, ['record' => $product->id])
+            ->assertSet('productTab', 'overview');
     }
 }

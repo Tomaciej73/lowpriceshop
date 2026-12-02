@@ -81,7 +81,8 @@ class StoreResource extends Resource
         return $form
             ->schema([
                 Tabs::make('Store')
-                    ->persistTabInQueryString()
+                    ->id('store-edit-tabs')
+                    ->persistTab()
                     ->contained(false)
                     ->columnSpanFull()
                     ->tabs([

@@ -83,7 +83,7 @@ class TagResource extends Resource
                     Tables\Actions\Action::make('products')
                         ->label(__('View products'))
                         ->icon('heroicon-o-shopping-cart')
-                        ->url(fn (Tag $record): string => ProductResource::getUrl('index', ['tableFilters' => ['tags' => ['values' => [$record->id]]]])),
+                        ->action(fn (Tag $record) => ProductResource::redirectToTag($record->id)),
                     Tables\Actions\EditAction::make(),
                     Tables\Actions\DeleteAction::make(),
                 ]),

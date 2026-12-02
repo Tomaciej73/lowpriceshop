@@ -10,7 +10,7 @@ Route::get('/', function () {
     return redirect(route('filament.admin.pages.home-dashboard', [], false));
 });
 
-Route::prefix('admin/products')->name('filament.admin.resources.products.')
+Route::prefix(trim((string) config('cenowiec.panel_path'), '/').'/products')->name('filament.admin.resources.products.')
     ->middleware('auth')
     ->group(function () {
         Route::post('/{product}/fetch', [ProductController::class, 'fetch'])

@@ -328,7 +328,8 @@ class AppSettingsPage extends SettingsPage
     {
         return $form->schema([
             Tabs::make('Settings')
-                ->persistTabInQueryString()
+                ->id('settings-tabs')
+                ->persistTab()
                 ->contained(false)
                 ->columnSpanFull()
                 ->tabs([

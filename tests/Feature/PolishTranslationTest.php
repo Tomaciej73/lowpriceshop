@@ -30,7 +30,7 @@ class PolishTranslationTest extends TestCase
         $user = User::factory()->create(['role' => Role::Admin]);
 
         $this->actingAs($user)->withSession(['ui_locale' => 'pl', 'shopping_context' => 'preserved'])
-            ->get('/admin/products')
+            ->get(\App\Filament\Resources\ProductResource::getUrl('index'))
             ->assertOk()
             ->assertSeeText('Dodaj produkt')
             ->assertDontSeeText('Add product');
@@ -43,7 +43,7 @@ class PolishTranslationTest extends TestCase
             ->assertDontSeeText('Widownia')
             ->assertDontSeeText('Wycięcie lasu');
 
-        $this->withSession(['ui_locale' => 'en'])->get('/admin/products')
+        $this->withSession(['ui_locale' => 'en'])->get(\App\Filament\Resources\ProductResource::getUrl('index'))
             ->assertOk()
             ->assertSeeText('Add product');
 
@@ -60,6 +60,31 @@ class PolishTranslationTest extends TestCase
 
         app()->setLocale('en');
         $this->assertSame('Add product', $action->getLabel());
+    }
+
+    public function test_create_buttons_on_resource_lists_follow_the_selected_language(): void
+    {
+        $user = User::factory()->create(['role' => Role::Admin]);
+        $this->actingAs($user);
+
+        foreach ([
+            \App\Filament\Resources\UserResource::getUrl('index') => ['Dodaj użytkownika', 'Add user'],
+            \App\Filament\Resources\TagResource::getUrl('index') => ['Dodaj tag', 'Add tag'],
+            \App\Filament\Resources\StoreResource::getUrl('index') => ['Dodaj sklep', 'Add store'],
+            \App\Filament\Resources\ProductSourceResource::getUrl('index') => ['Dodaj źródło produktów', 'Add product source'],
+        ] as $url => [$polish, $english]) {
+            $this->withSession(['ui_locale' => 'pl'])->get($url)
+                ->assertOk()
+                ->assertSeeText($polish)
+                ->assertDontSeeText($english);
+
+            $this->withSession(['ui_locale' => 'en'])->get($url)
+                ->assertOk()
+                ->assertSeeText($english)
+                ->assertDontSeeText($polish);
+        }
+
+        $this->assertAuthenticatedAs($user);
     }
 
     public function test_settings_headings_and_log_retention_options_are_localized(): void

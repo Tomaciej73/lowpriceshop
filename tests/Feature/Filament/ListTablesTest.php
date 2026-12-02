@@ -151,7 +151,11 @@ class ListTablesTest extends TestCase
         $tag = Tag::query()->where('name', 'Kitchen')->firstOrFail();
 
         Livewire::test(ListTags::class)
-            ->assertTableActionHasUrl('products', ProductResource::getUrl('index', ['tableFilters' => ['tags' => ['values' => [$tag->id]]]]), $tag);
+            ->callTableAction('products', $tag)
+            ->assertRedirect(ProductResource::getUrl('index'));
+
+        Livewire::test(ListProducts::class)
+            ->assertSet('tableFilters.tags.values', [$tag->id]);
     }
 
     public function test_the_log_url_action_hides_without_a_url(): void

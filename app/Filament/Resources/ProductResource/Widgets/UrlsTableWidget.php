@@ -22,10 +22,12 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Livewire\WithoutUrlPagination;
 
 class UrlsTableWidget extends BaseWidget
 {
     use HasLoadingMessage;
+    use WithoutUrlPagination;
 
     public function getLoadingMessage(): string
     {

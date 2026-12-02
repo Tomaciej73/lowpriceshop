@@ -3,8 +3,8 @@
 namespace App\Filament\Resources\TagResource\Pages;
 
 use App\Filament\Actions\CreateAction;
+use App\Filament\Pages\ListRecords;
 use App\Filament\Resources\TagResource;
-use Filament\Resources\Pages\ListRecords;
 
 class ListTags extends ListRecords
 {
@@ -13,7 +13,9 @@ class ListTags extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
-            CreateAction::make('add_tag')->resourceName('tag')->resourceUrl('create'),
+            CreateAction::make('add_tag')
+                ->label(fn (): string => __('Add tag'))
+                ->resourceName('tag')->resourceUrl('create'),
         ];
     }
 }

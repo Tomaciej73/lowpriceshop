@@ -5,14 +5,9 @@
 
     $searchEnabled = SearchService::canSearch();
     $canManageHistory = auth()->user()?->can('update', $record) ?? false;
-    // The open tab comes from ?tab=, so a reload or a shared link keeps it.
+    // The selected section is kept in the user's session, outside the URL.
     $tabs = array_keys(array_filter(['overview' => true, 'insights' => true, 'history' => $canManageHistory, 'search' => $searchEnabled]));
-    $requestedTab = (string) request()->query('tab', '');
-    $activeTab = match (true) {
-        $searchEnabled && (bool) request()->get('searchQuery') => 'search',
-        in_array($requestedTab, $tabs, true) => $requestedTab,
-        default => 'overview',
-    };
+    $activeTab = in_array($this->productTab, $tabs, true) ? $this->productTab : 'overview';
     $page = ProductPageDto::fromProduct($record);
     $card = $page->card;
     $latest = $card->latestPrice;
@@ -23,8 +18,8 @@
 <x-filament-panels::page class="fi-dashboard-page product-view" xmlns:x-filament="http://www.w3.org/1999/html">
 
     <div
-        x-data="{ tab: '{{ $activeTab }}' }"
-        x-init="$watch('tab', (value) => { const url = new URL(window.location); url.searchParams.set('tab', value); if (value !== 'search') { url.searchParams.delete('searchQuery') } history.replaceState(history.state, '', url) })"
+        x-data="{ tab: $wire.entangle('productTab').live }"
+        x-init="tab = @js($activeTab)"
         class="pb-product"
     >
         {{-- Tabs --}}
@@ -187,7 +182,7 @@
                                     <dt>{{ __('Tags') }}</dt>
                                     <dd class="pb-details__tags">
                                         @foreach ($record->tags as $tag)
-                                            <a href="/admin/products?tableFilters[tags][values][0]={{ $tag->id }}" class="pb-pill pb-pill--tag">{{ $tag->name }}</a>
+                                            <button type="button" wire:click="showProductsWithTag({{ $tag->id }})" class="pb-pill pb-pill--tag">{{ $tag->name }}</button>
                                         @endforeach
                                     </dd>
                                 @endif

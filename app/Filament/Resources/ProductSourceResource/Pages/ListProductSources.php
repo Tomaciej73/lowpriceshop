@@ -3,9 +3,9 @@
 namespace App\Filament\Resources\ProductSourceResource\Pages;
 
 use App\Enums\Icons;
+use App\Filament\Pages\ListRecords;
 use App\Filament\Resources\ProductSourceResource;
 use Filament\Actions;
-use Filament\Resources\Pages\ListRecords;
 
 class ListProductSources extends ListRecords
 {
@@ -15,6 +15,7 @@ class ListProductSources extends ListRecords
     {
         return [
             Actions\CreateAction::make()
+                ->label(fn (): string => __('Add product source'))
                 ->color('gray')
                 ->icon(Icons::Add->value),
         ];

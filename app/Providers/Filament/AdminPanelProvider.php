@@ -5,12 +5,14 @@ namespace App\Providers\Filament;
 use App\Filament\Pages\HomeDashboard;
 use App\Filament\Pages\Login;
 use App\Filament\Pages\StatusPage;
-use App\Http\Middleware\ApplyUiLocale;
 use App\Filament\Plugins\ApiKeyPlugin;
 use App\Filament\Resources\ApiKeyResource;
 use App\Filament\Resources\NotificationHistoryResource;
+use App\Http\Middleware\ApplyUiLocale;
+use App\Http\Middleware\PrivatePanelResponse;
 use App\Services\Oidc\OidcRoleSync;
 use App\Services\Oidc\OidcUserResolver;
+use App\Support\BrandAssets;
 use ChrisReedIO\Socialment\Models\ConnectedAccount;
 use ChrisReedIO\Socialment\SocialmentPlugin;
 use Filament\Contracts\Plugin;
@@ -43,11 +45,11 @@ class AdminPanelProvider extends PanelProvider
         return $panel
             ->default()
             ->id('admin')
-            ->path('admin')
+            ->path(trim((string) config('cenowiec.panel_path'), '/'))
             ->font('Inter', url: 'https://fonts.bunny.net/css?family=inter:400,500,600,700,800&display=swap')
             ->brandLogo(fn () => view('filament.logo'))
             ->brandLogoHeight('2.5rem')
-            ->favicon(asset('favicon.ico').'?v='.filemtime(public_path('favicon.ico')))
+            ->favicon(BrandAssets::url('favicon.ico'))
             ->login(Login::class)
             // Warn before leaving a form with unsaved changes.
             ->unsavedChangesAlerts()
@@ -108,6 +110,7 @@ class AdminPanelProvider extends PanelProvider
                 DispatchServingFilamentEvent::class,
             ])
             ->middleware([ApplyUiLocale::class], isPersistent: true)
+            ->middleware([PrivatePanelResponse::class], isPersistent: true)
             ->authMiddleware([
                 Authenticate::class,
             ])

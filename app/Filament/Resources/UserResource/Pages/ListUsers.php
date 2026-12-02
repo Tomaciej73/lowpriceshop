@@ -3,8 +3,8 @@
 namespace App\Filament\Resources\UserResource\Pages;
 
 use App\Filament\Actions\CreateAction;
+use App\Filament\Pages\ListRecords;
 use App\Filament\Resources\UserResource;
-use Filament\Resources\Pages\ListRecords;
 
 class ListUsers extends ListRecords
 {
@@ -18,7 +18,9 @@ class ListUsers extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
-            CreateAction::make('add_user')->resourceName('user')->resourceUrl('create'),
+            CreateAction::make('add_user')
+                ->label(fn (): string => __('Add user'))
+                ->resourceName('user')->resourceUrl('create'),
         ];
     }
 }
