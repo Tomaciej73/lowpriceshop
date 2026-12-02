@@ -44,11 +44,13 @@
                     },
                 ])
             >
-                <div class="auth-nav">
-                    <a href="{{ route('home') }}">{{ __('Back to home') }}</a>
-                    <livewire:locale-switcher />
-                </div>
                 <div class="p-0 md:p-8">
+                    <div class="auth-nav">
+                        <x-filament::button tag="a" :href="route('home')" color="gray" outlined size="sm" icon="heroicon-m-arrow-left">
+                            {{ __('Back to home') }}
+                        </x-filament::button>
+                        <livewire:locale-switcher />
+                    </div>
                     {{ $slot }}
                 </div>
 

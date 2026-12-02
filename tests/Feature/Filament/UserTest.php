@@ -78,7 +78,8 @@ class UserTest extends TestCase
             ->fillForm([
                 'name' => 'Updated Name',
                 'email' => $this->user->email,
-                'password' => 'password',
+                'password' => 'New-test-password-2026!',
+                'current_password' => 'password',
             ])
             ->call('save')
             ->assertHasNoFormErrors();
@@ -137,7 +138,7 @@ class UserTest extends TestCase
             ->fillForm([
                 'name' => 'New user',
                 'email' => 'newuser@example.com',
-                'password' => 'password',
+                'password' => 'New-test-password-2026!',
             ])
             ->call('create')
             ->assertHasNoFormErrors();

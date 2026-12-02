@@ -48,12 +48,17 @@ class OidcUserResolver
 
         // The password is never used, sign in happens via the issuer. A random
         // value stops the account being usable with an empty/known password.
-        return User::create([
+        $user = User::create([
             'name' => $account->name ?: Str::before($email, '@'),
             'email' => $email,
             'password' => Str::random(64),
             'role' => Role::User,
         ]);
+        if (! $this->emailIsUnverified()) {
+            $user->markEmailAsVerified();
+        }
+
+        return $user;
     }
 
     /**

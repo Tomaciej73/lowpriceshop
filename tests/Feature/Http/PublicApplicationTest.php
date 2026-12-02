@@ -7,6 +7,7 @@ use App\Enums\Role;
 use App\Filament\Forms\VariantFilterFields;
 use App\Filament\Pages\AppSettingsPage;
 use App\Filament\Pages\Register;
+use App\Filament\Pages\Auth\VerifyEmail;
 use App\Filament\Pages\StatusPage;
 use App\Filament\Resources\ProductResource;
 use App\Filament\Resources\ProductResource\Pages\CreateProduct;
@@ -18,11 +19,13 @@ use App\Models\ProductSource;
 use App\Models\Store;
 use App\Models\Url;
 use App\Models\User;
+use App\Models\AccountMailDelivery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -38,6 +41,7 @@ class PublicApplicationTest extends TestCase
         parent::setUp();
         config()->set('app.name', class_basename(static::class));
         Queue::fake();
+        Mail::fake();
         Http::preventStrayRequests();
     }
 
@@ -91,7 +95,7 @@ class PublicApplicationTest extends TestCase
             ->set('data.email_verified_at', now()->toDateTimeString())
             ->call('register')
             ->assertHasNoFormErrors()
-            ->assertRedirect(route('filament.admin.pages.home-dashboard'));
+            ->assertRedirect(route('filament.admin.auth.verify-email'));
 
         $user = User::query()->where('email', 'new@example.test')->sole();
         $this->assertSame(Role::User, $user->role);
@@ -100,7 +104,11 @@ class PublicApplicationTest extends TestCase
         $this->assertEmpty($user->settings);
         $this->assertNull($user->email_verified_at);
         $this->assertSame(0, User::query()->where('role', Role::Admin)->count());
-        $this->assertAuthenticatedAs($user);
+        $this->assertGuest();
+        $code = AccountMailDelivery::query()->sole()->payload['code'];
+        Livewire::test(VerifyEmail::class)->fillForm(['code' => $code])->call('verify')
+            ->assertHasNoFormErrors()->assertRedirect(route('filament.admin.pages.home-dashboard'));
+        $this->assertAuthenticatedAs($user->fresh());
         $this->assertSame('preserved', session('shopping_context'));
         $this->assertStringNotContainsString($user->email, $component->effects['redirect']);
         $this->get(route('filament.admin.pages.home-dashboard'))->assertOk();
@@ -154,6 +162,7 @@ class PublicApplicationTest extends TestCase
 
     public function test_registration_is_throttled_after_repeated_attempts(): void
     {
+        config()->set('account_security.limits.auth', 2);
         $form = Livewire::test(Register::class);
         for ($attempt = 0; $attempt < 2; $attempt++) {
             $form->fillForm($this->registrationData(['email' => 'invalid']))
@@ -164,9 +173,7 @@ class PublicApplicationTest extends TestCase
         $form->fillForm($this->registrationData())->call('register');
         $this->assertDatabaseCount('users', 0);
         $this->assertGuest();
-        $this->assertTrue(collect(session('filament.notifications', []))->contains(
-            fn (array $notification): bool => $notification['title'] === __('filament-panels::pages/auth/register.notifications.throttled.title')
-        ));
+        $form->assertHasFormErrors(['email']);
     }
 
     public function test_regular_users_see_only_their_products_and_cannot_open_admin_pages(): void

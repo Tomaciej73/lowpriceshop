@@ -6,11 +6,15 @@ use App\Filament\Pages\HomeDashboard;
 use App\Filament\Pages\Login;
 use App\Filament\Pages\Register;
 use App\Filament\Pages\StatusPage;
+use App\Filament\Pages\Auth\VerifyEmail;
+use App\Filament\Pages\Auth\ForgotPassword;
+use App\Filament\Pages\Auth\ResetPassword;
 use App\Filament\Plugins\ApiKeyPlugin;
 use App\Filament\Resources\ApiKeyResource;
 use App\Filament\Resources\NotificationHistoryResource;
 use App\Http\Middleware\ApplyUiLocale;
 use App\Http\Middleware\PrivatePanelResponse;
+use App\Http\Middleware\RequireActiveAccount;
 use App\Services\Oidc\OidcRoleSync;
 use App\Services\Oidc\OidcUserResolver;
 use App\Support\BrandAssets;
@@ -33,6 +37,7 @@ use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
+use Illuminate\Support\Facades\Route;
 use pxlrbt\FilamentSpotlight\SpotlightPlugin;
 
 class AdminPanelProvider extends PanelProvider
@@ -53,6 +58,11 @@ class AdminPanelProvider extends PanelProvider
             ->favicon(BrandAssets::url('favicon.ico'))
             ->login(Login::class)
             ->registration(config('cenowiec.registration_enabled') ? Register::class : null)
+            ->routes(function (): void {
+                Route::get('/verify-email', VerifyEmail::class)->name('auth.verify-email');
+                Route::get('/forgot-password', ForgotPassword::class)->name('auth.forgot-password');
+                Route::get('/reset-password', ResetPassword::class)->name('auth.reset-password');
+            })
             // Warn before leaving a form with unsaved changes.
             ->unsavedChangesAlerts()
             ->maxContentWidth(MaxWidth::Full)
@@ -115,6 +125,7 @@ class AdminPanelProvider extends PanelProvider
             ->middleware([PrivatePanelResponse::class], isPersistent: true)
             ->authMiddleware([
                 Authenticate::class,
+                RequireActiveAccount::class,
             ])
             // Cmd/Ctrl + K focuses the topbar search, and the field shows the key.
             ->globalSearchKeyBindings(['mod+k'])

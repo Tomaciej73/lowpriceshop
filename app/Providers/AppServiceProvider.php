@@ -6,6 +6,7 @@ use App\Enums\NotificationMethods;
 use App\Filament\Resources\ProductResource;
 use App\Filament\Resources\UserResource;
 use App\Http\Middleware\RequireAdministrator;
+use App\Http\Middleware\RequireActiveAccount;
 use App\Models\Product;
 use App\Models\ProductSource;
 use App\Models\Store;
@@ -19,6 +20,7 @@ use App\Services\CurrencyConverter;
 use App\Services\Helpers\NotificationsHelper;
 use App\Services\Helpers\QueueHelper;
 use App\Services\Helpers\SettingsHelper;
+use App\Services\Mail\SmtpTransportFactory;
 use App\Services\Oidc\OidcClaims;
 use App\Services\Scrapers\Utf8WebScraperHttp;
 use ChrisReedIO\Socialment\Models\ConnectedAccount;
@@ -35,6 +37,9 @@ use Filament\View\PanelsRenderHook;
 use Illuminate\Foundation\Console\AboutCommand;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Auth\Events\Login as UserLoggedIn;
 use Illuminate\Support\ServiceProvider;
 use Jez500\WebScraperForLaravel\WebScraperHttp;
 use Livewire\Livewire;
@@ -55,7 +60,13 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        Livewire::addPersistentMiddleware([RequireAdministrator::class]);
+        Mail::extend('smtp', fn (array $config) => app(SmtpTransportFactory::class)->create($config));
+        Livewire::addPersistentMiddleware([RequireAdministrator::class, RequireActiveAccount::class]);
+        Event::listen(UserLoggedIn::class, function (UserLoggedIn $event): void {
+            if ($event->guard === 'web' && app()->bound('session')) {
+                session()->put('account.auth_version', (int) $event->user->auth_version);
+            }
+        });
         $this->registerPolicies();
         $this->doNotStoreOidcTokens();
         $this->registerFilamentSettings();
@@ -134,13 +145,16 @@ class AppServiceProvider extends ServiceProvider
         // Email.
         $mail = NotificationMethods::Mail->value;
         if (NotificationsHelper::isEnabled($mail)) {
+            $encryption = NotificationsHelper::getSetting($mail, 'encryption');
             config([
                 'mail.default' => 'smtp',
+                'mail.mailers.smtp.url' => null,
+                'mail.mailers.smtp.scheme' => $encryption === 'ssl' ? 'smtps' : 'smtp',
                 'mail.mailers.smtp.host' => NotificationsHelper::getSetting($mail, 'smtp_host'),
                 'mail.mailers.smtp.port' => NotificationsHelper::getSetting($mail, 'smtp_port'),
                 'mail.mailers.smtp.username' => NotificationsHelper::getSetting($mail, 'smtp_user'),
                 'mail.mailers.smtp.password' => NotificationsHelper::getSetting($mail, 'smtp_password'),
-                'mail.mailers.smtp.encryption' => NotificationsHelper::getSetting($mail, 'encryption') ?: null,
+                'mail.mailers.smtp.require_tls' => $encryption === 'tls' || config('mail.mailers.smtp.require_tls'),
                 'mail.from.address' => NotificationsHelper::getSetting($mail, 'from_address', 'hello@example.com'),
             ]);
         }

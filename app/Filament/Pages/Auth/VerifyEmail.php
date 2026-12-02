@@ -1,0 +1,133 @@
+<?php
+
+namespace App\Filament\Pages\Auth;
+
+use App\Models\AccountChallenge;
+use App\Services\Accounts\AccountRules;
+use App\Services\Accounts\AccountRateLimiter;
+use App\Services\Accounts\AccountSecurity;
+use Filament\Facades\Filament;
+use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
+use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
+use SensitiveParameter;
+use Throwable;
+
+class VerifyEmail extends AccountAuthPage
+{
+    protected static string $view = 'filament.pages.auth.verify-email';
+
+    #[Locked]
+    public bool $linkReady = false;
+
+    #[Locked]
+    public string $maskedEmail = '';
+
+    public int $resendAfter = 0;
+
+    public function mount(): void
+    {
+        $this->form->fill();
+        $security = app(AccountSecurity::class);
+        $user = $security->pendingUser();
+        if ($user) {
+            $this->maskedEmail = $security->maskedEmail($user->pending_email ?: $user->email);
+            $challenge = AccountChallenge::where('user_id', $user->id)->where('purpose', AccountChallenge::VERIFY)->first();
+            $this->resendAfter = $challenge ? max(0, (int) ceil(now()->diffInSeconds($challenge->sent_at->copy()->addSeconds(config('account_security.resend_seconds'))))) : 0;
+        }
+        $token = $security->readToken(AccountSecurity::VERIFY_TOKEN);
+        $this->linkReady = $token !== null && $security->activeToken(AccountChallenge::VERIFY, $token) !== null;
+    }
+
+    public function getHeading(): string|Htmlable
+    {
+        return __('Confirm your email address');
+    }
+
+    protected function fields(): array
+    {
+        return [TextInput::make('code')->label(__('Activation code'))->required(fn (): bool => ! $this->linkReady)
+            ->rules(fn (): array => $this->linkReady ? [] : AccountRules::codeRules())
+            ->visible(fn (): bool => ! $this->linkReady)
+            ->extraInputAttributes(['inputmode' => 'numeric', 'autocomplete' => 'one-time-code', 'class' => 'account-code-input'])];
+    }
+
+    public function canVerify(): bool
+    {
+        return app(AccountSecurity::class)->pendingUser() !== null;
+    }
+
+    public function prepareLink(#[SensitiveParameter] string $token): void
+    {
+        app(AccountRateLimiter::class)->consume('verify-link', config('account_security.limits.otp'), field: 'data.code');
+        $security = app(AccountSecurity::class);
+        $challenge = $security->activeToken(AccountChallenge::VERIFY, $token);
+        if (! $challenge) {
+            throw ValidationException::withMessages(['data.code' => __('This link is invalid or has expired. Request a new code.')]);
+        }
+        $security->storeToken(AccountSecurity::VERIFY_TOKEN, $token);
+        $this->linkReady = true;
+        $this->maskedEmail = $security->maskedEmail($challenge->email);
+    }
+
+    public function verify(): void
+    {
+        $this->data['code'] = trim((string) data_get($this->data, 'code', ''));
+        $security = app(AccountSecurity::class);
+        $user = $security->pendingUser();
+        if (! $user) {
+            $this->redirect(route('filament.admin.auth.login'));
+
+            return;
+        }
+        app(AccountRateLimiter::class)->consume('verify-otp', config('account_security.limits.otp'), userId: $user->id, field: 'data.code');
+        $data = $this->form->getState();
+        $token = $this->linkReady ? $security->readToken(AccountSecurity::VERIFY_TOKEN) : null;
+        if ($token !== null && $security->activeToken(AccountChallenge::VERIFY, $token)?->user_id !== $user->id) {
+            throw ValidationException::withMessages(['data.code' => __('This link is invalid or has expired. Request a new code.')]);
+        }
+        $result = $security->consume(AccountChallenge::VERIFY, $user, $data['code'] ?? null, $token);
+        if ($result['result'] !== 'success') {
+            Log::warning('Odrzucono próbę potwierdzenia adresu e-mail.', ['user_id' => $user->id, 'reason' => $result['result']]);
+            $message = match ($result['result']) {
+                'locked' => __('Too many incorrect codes. Request a new code.'),
+                'invalid' => __('The code is incorrect.'),
+                'conflict' => __('This email address is no longer available. Choose another address.'),
+                default => __('This code has expired. Request a new code.'),
+            };
+            throw ValidationException::withMessages(['data.code' => $message]);
+        }
+        Filament::auth()->login($result['user']);
+        session()->regenerate();
+        session()->forget([AccountSecurity::PENDING_USER, AccountSecurity::PENDING_VERSION, AccountSecurity::VERIFY_TOKEN, 'url.intended']);
+        $this->redirect(route('filament.admin.pages.home-dashboard'));
+    }
+
+    public function resend(): void
+    {
+        $user = app(AccountSecurity::class)->pendingUser();
+        if (! $user) {
+            $this->redirect(route('filament.admin.auth.login'));
+
+            return;
+        }
+        app(AccountRateLimiter::class)->consume('verify-resend', config('account_security.limits.otp'), userId: $user->id, field: 'data.code');
+        try {
+            $remaining = app(AccountSecurity::class)->issue($user, AccountChallenge::VERIFY);
+        } catch (Throwable $e) {
+            Log::error('Nie udało się ponownie zlecić wysyłki kodu konta.', ['user_id' => $user->id, 'error_type' => $e::class]);
+            throw ValidationException::withMessages(['data.code' => __('We could not prepare the activation email. Please try again later.')]);
+        }
+        if ($remaining > 0) {
+            throw ValidationException::withMessages(['data.code' => __('Wait :seconds seconds before requesting another code.', ['seconds' => $remaining])]);
+        }
+        session()->forget(AccountSecurity::VERIFY_TOKEN);
+        $this->linkReady = false;
+        $this->resendAfter = config('account_security.resend_seconds');
+        $this->dispatch('activation-code-sent', seconds: $this->resendAfter);
+        Notification::make()->title(__('A new activation code has been requested.'))->success()->send();
+    }
+}

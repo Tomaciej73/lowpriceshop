@@ -46,6 +46,7 @@ use Filament\Notifications\Notification;
 use Filament\Pages\SettingsPage;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\HtmlString;
@@ -101,12 +102,18 @@ class AppSettingsPage extends SettingsPage
     public function save(): void
     {
         $conversionBefore = $this->currencyConversionState();
+        $mailBefore = SettingsHelper::getSetting(self::NOTIFICATION_SERVICES_KEY.'.'.NotificationMethods::Mail->value, []);
 
         parent::save();
 
         Cache::flush();
         Once::flush();
         SettingsHelper::$settings = null;
+
+        if ($mailBefore !== SettingsHelper::getSetting(self::NOTIFICATION_SERVICES_KEY.'.'.NotificationMethods::Mail->value, [])) {
+            // A long-running worker loads SMTP settings when it boots.
+            Artisan::call('queue:restart');
+        }
 
         // Changed conversion settings (or the default currency they convert into)
         // change every displayed price, so fetch rates and rebuild the price caches.
@@ -521,7 +528,10 @@ class AppSettingsPage extends SettingsPage
                     ->label(__('SMTP Port'))
                     ->hintIcon(Icons::Help->value, __('The port of the SMTP server'))
                     ->required()
-                    ->default('25'),
+                    ->numeric()
+                    ->minValue(1)
+                    ->maxValue(65535)
+                    ->default(config('mail.mailers.smtp.port')),
                 TextInput::make('smtp_user')
                     ->label(__('SMTP Username'))
                     ->hintIcon(Icons::Help->value, __('The optional username for the SMTP server')),
@@ -535,11 +545,14 @@ class AppSettingsPage extends SettingsPage
                     ->hintIcon(Icons::Help->value, __('The email address to send emails from')),
                 Select::make('encryption')
                     ->label(__('Encryption'))
-                    ->placeholder(__('None'))
                     ->options([
-                        'tls' => 'TLS',
-                        'ssl' => 'SSL',
+                        'tls' => __('STARTTLS (port 587)'),
+                        'ssl' => __('Implicit TLS (port 465)'),
                     ])
+                    ->default(config('mail.mailers.smtp.scheme') === 'smtps' ? 'ssl' : 'tls')
+                    ->required()
+                    ->selectablePlaceholder(false)
+                    ->helperText(__('The SMTP certificate is verified using the configured trusted CA certificates.'))
                     ->hintIcon(Icons::Help->value, __('The encryption method to use when sending emails')),
             ],
             __('SMTP settings for sending emails'),

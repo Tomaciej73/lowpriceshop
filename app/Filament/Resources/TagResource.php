@@ -6,6 +6,7 @@ use App\Filament\Actions\RowActionMenu;
 use App\Filament\Resources\TagResource\Pages;
 use App\Filament\Traits\HasTranslatedLabels;
 use App\Models\Tag;
+use App\Http\Middleware\RequireActiveAccount;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
@@ -17,6 +18,8 @@ use Illuminate\Database\Eloquent\Builder;
 class TagResource extends Resource
 {
     use HasTranslatedLabels;
+
+    protected static string|array $routeMiddleware = [RequireActiveAccount::class];
 
     public const string API_GROUP = 'Tag';
 

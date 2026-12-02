@@ -1,6 +1,20 @@
 import pbChart from "./pbChart.js";
 window.pbChart = pbChart;
 
+window.accountEmailChallenge = (seconds) => ({
+    remaining: Number(seconds) || 0,
+    timer: null,
+    async init() {
+        this.timer = setInterval(() => { this.remaining = Math.max(0, this.remaining - 1); }, 1000);
+        const token = new URLSearchParams(window.location.hash.slice(1)).get('token');
+        if (token) {
+            window.history.replaceState(null, '', window.location.pathname);
+            await this.$wire.prepareLink(token);
+        }
+    },
+    destroy() { clearInterval(this.timer); },
+});
+
 const clipboard = window.ClipboardJS ? new window.ClipboardJS('.copy-to-clipboard') : null;
 
 clipboard?.on('success', (event) => {

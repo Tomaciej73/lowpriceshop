@@ -2,6 +2,8 @@
 
 namespace App\Services\Helpers;
 
+use App\Console\Commands\CheckSmtpCertificate;
+use App\Console\Commands\DeliverAccountMessages;
 use App\Console\Commands\FetchAll;
 use App\Console\Commands\FetchDue;
 use App\Console\Commands\FetchExchangeRates;
@@ -79,6 +81,15 @@ class ScheduleHelper
      */
     public static function registerSchedule(Schedule $schedule): void
     {
+        $schedule->command(DeliverAccountMessages::COMMAND)->everyMinute()->withoutOverlapping()->runInBackground();
+        if (config('mail.tls_check.enabled')) {
+            $schedule->command(CheckSmtpCertificate::COMMAND)
+                ->cron(config('mail.tls_check.schedule'))
+                ->timezone(config('app.timezone'))
+                ->when(fn (): bool => config('mail.default') === 'smtp')
+                ->withoutOverlapping()
+                ->runInBackground();
+        }
         // Check for new prices on the global schedule (products without a custom interval)
         $schedule->command(FetchAll::COMMAND, ['--log'])
             ->cron(SettingsHelper::getSetting('scrape_schedule', '0 6 * * *'));

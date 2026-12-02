@@ -92,11 +92,14 @@ class InitDatabase extends Command
      */
     protected function createDefaultUser(string $name, string $email, string $password): User
     {
-        return User::create([
+        $user = User::make([
             'name' => $name,
             'email' => $email,
             'password' => $password,
             'role' => Role::Admin,
-        ]);
+        ])->forceFill(['email_verified_at' => now()]);
+        $user->save();
+
+        return $user;
     }
 }

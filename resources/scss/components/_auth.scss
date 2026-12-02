@@ -11,14 +11,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
-    padding-block-end: 0.75rem;
-
-    > a {
-        color: var(--cw-sub);
-        font-size: 0.8125rem;
-        text-decoration: underline;
-        text-underline-offset: 3px;
-    }
+    margin-block-end: 2rem;
 }
 
 .auth-bg {
@@ -37,3 +30,8 @@
     align-items: safe center;
     overflow-y: auto;
 }
+
+.account-auth-description { margin-block: 0 1.25rem; color: var(--cw-sub); font-size: .875rem; line-height: 1.65; }
+.account-auth-status { padding: 1rem; margin-block-end: 1.25rem; border: 1px solid var(--cw-border); border-radius: .75rem; font-size: .875rem; line-height: 1.65; }
+.account-auth-resend { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-block: 1.5rem; color: var(--cw-sub); font-size: .8125rem; }
+.account-code-input { text-align: center; letter-spacing: .45em; font-variant-numeric: tabular-nums; }

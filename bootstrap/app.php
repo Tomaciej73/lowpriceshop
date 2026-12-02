@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\KeepSsoRedirectOnSite;
 use App\Http\Middleware\ApplyUiLocale;
+use App\Http\Middleware\RequireActiveAccount;
 use App\Services\Helpers\ScheduleHelper;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Application;
@@ -38,6 +39,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // The SSO plugin redirects to the Referer after a login. Keep that on this site.
         $middleware->appendToGroup('web', KeepSsoRedirectOnSite::class);
         $middleware->appendToGroup('web', ApplyUiLocale::class);
+        $middleware->appendToGroup('api', RequireActiveAccount::class);
     })
     ->withExceptions(function (Exceptions $exceptions) {
         //

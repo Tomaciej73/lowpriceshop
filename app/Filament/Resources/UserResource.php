@@ -10,11 +10,13 @@ use App\Filament\Resources\UserResource\Pages;
 use App\Filament\Traits\FormHelperTrait;
 use App\Filament\Traits\HasTranslatedLabels;
 use App\Models\User;
+use App\Services\Accounts\AccountRules;
 use App\Providers\Filament\AdminPanelProvider;
 use Filament\Forms;
 use Filament\Forms\Components\Section;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Form;
+use Filament\Forms\Get;
 use Filament\Resources\Resource;
 use Filament\Support\Enums\FontWeight;
 use Filament\Tables;
@@ -72,18 +74,30 @@ class UserResource extends Resource
                     ->schema([
                         Forms\Components\TextInput::make('name')
                             ->label(__('Name'))
+                            ->rules(AccountRules::nameRules())
+                            ->maxLength(config('account_security.name_max'))
                             ->required(),
                         Forms\Components\TextInput::make('email')
                             ->label(__('Email'))
                             ->email()
+                            ->maxLength(config('account_security.email_max'))
+                            ->dehydrateStateUsing(fn ($state): string => AccountRules::email($state))
+                            ->helperText(__('A new email address must be confirmed before it replaces your current address.'))
                             ->unique(ignoreRecord: true)
                             ->required(),
                         Forms\Components\TextInput::make('password')
                             ->label(__('Password'))
                             ->password()
+                            ->rules(fn ($state): array => filled($state) ? AccountRules::passwordRules() : [])
                             ->dehydrateStateUsing(fn ($state) => Hash::make($state))
                             ->dehydrated(fn ($state) => filled($state))
                             ->required(fn (string $context): bool => $context === 'create'),
+                        Forms\Components\TextInput::make('current_password')
+                            ->label(__('Current password'))->password()->dehydrated(false)->nullable()
+                            ->visible(fn (?User $record): bool => $record?->id === auth()->id())
+                            ->required(fn (Get $get, ?User $record): bool => $record?->id === auth()->id()
+                                && (filled($get('password')) || AccountRules::email($get('email')) !== $record?->email))
+                            ->rules(['current_password:web']),
                         Select::make('role')
                             ->label(__('Role'))
                             ->options(Role::class)

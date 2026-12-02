@@ -10,6 +10,7 @@ use App\Filament\Concerns\HasScraperTrait;
 use App\Filament\Resources\ProductSourceResource\Pages;
 use App\Filament\Traits\HasTranslatedLabels;
 use App\Http\Middleware\RequireAdministrator;
+use App\Http\Middleware\RequireActiveAccount;
 use App\Models\ProductSource;
 use App\Rules\ContainsSearchTermPlaceholder;
 use Filament\Forms;
@@ -23,7 +24,7 @@ use Illuminate\Database\Eloquent\Builder;
 
 class ProductSourceResource extends Resource
 {
-    protected static string|array $routeMiddleware = [RequireAdministrator::class];
+    protected static string|array $routeMiddleware = [RequireActiveAccount::class, RequireAdministrator::class];
 
     use HasScraperTrait, HasTranslatedLabels;
 

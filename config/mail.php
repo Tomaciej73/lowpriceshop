@@ -41,13 +41,16 @@ return [
             'transport' => 'smtp',
             'scheme' => env('MAIL_SCHEME'),
             'url' => env('MAIL_URL'),
-            'host' => env('MAIL_HOST', '127.0.0.1'),
-            'port' => env('MAIL_PORT', 2525),
+            'host' => env('MAIL_HOST'),
+            'port' => env('MAIL_PORT'),
             'username' => env('MAIL_USERNAME'),
             'password' => env('MAIL_PASSWORD'),
-            'timeout' => null,
+            'timeout' => env('MAIL_TIMEOUT'),
             'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url(env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
-            'verify_peer' => false,
+            'verify_peer' => env('MAIL_VERIFY_PEER', true),
+            'require_tls' => env('MAIL_REQUIRE_TLS', true),
+            'ca_file' => env('MAIL_CA_FILE'),
+            'peer_name' => env('MAIL_PEER_NAME'),
         ],
 
         'ses' => [
@@ -96,6 +99,13 @@ return [
             ],
         ],
 
+    ],
+
+    'tls_check' => [
+        'enabled' => env('MAIL_TLS_CHECK_ENABLED', false),
+        'schedule' => env('MAIL_TLS_CHECK_SCHEDULE'),
+        'warning_days' => env('MAIL_TLS_CHECK_WARNING_DAYS'),
+        'certificate_path' => env('MAIL_TLS_CERTIFICATE_PATH'),
     ],
 
     /*

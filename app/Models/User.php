@@ -10,6 +10,10 @@ use Filament\Panel;
 use Filament\Panel\Concerns\HasNotifications;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Services\Accounts\AccountRules;
+use App\Services\Accounts\AccountSecurity;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
@@ -20,7 +24,7 @@ use Laravel\Sanctum\HasApiTokens;
  * @property array $settings
  * @property Role $role
  */
-class User extends Authenticatable implements FilamentUser
+class User extends Authenticatable implements FilamentUser, MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, HasNotifications, Notifiable;
@@ -46,6 +50,8 @@ class User extends Authenticatable implements FilamentUser
     protected $hidden = [
         'password',
         'remember_token',
+        'auth_version',
+        'pending_email',
     ];
 
     /**
@@ -60,7 +66,18 @@ class User extends Authenticatable implements FilamentUser
             'password' => 'hashed',
             'settings' => 'array',
             'role' => Role::class,
+            'auth_version' => 'integer',
         ];
+    }
+
+    protected function email(): Attribute
+    {
+        return Attribute::make(set: fn ($value): string => AccountRules::email($value));
+    }
+
+    public function sendEmailVerificationNotification(): void
+    {
+        app(AccountSecurity::class)->issue($this, AccountChallenge::VERIFY);
     }
 
     public function stores(): HasMany

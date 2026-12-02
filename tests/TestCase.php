@@ -9,6 +9,14 @@ use Illuminate\Support\Facades\Artisan;
 
 abstract class TestCase extends BaseTestCase
 {
+    public function actingAs(\Illuminate\Contracts\Auth\Authenticatable $user, $guard = null)
+    {
+        parent::actingAs($user, $guard);
+        $this->withSession(['account.auth_version' => (int) $user->auth_version]);
+
+        return $this;
+    }
+
     protected function setUp(): void
     {
         parent::setUp();

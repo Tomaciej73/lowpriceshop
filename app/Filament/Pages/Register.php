@@ -3,13 +3,23 @@
 namespace App\Filament\Pages;
 
 use App\Enums\Role;
+use App\Models\User;
+use App\Models\AccountChallenge;
+use App\Services\Accounts\AccountSecurity;
+use App\Services\Accounts\AccountRateLimiter;
+use App\Services\Accounts\AccountRules;
+use App\Services\Accounts\AccountMailOutbox;
 use Filament\Forms\Components\Component;
+use Filament\Forms\Components\TextInput;
 use Filament\Http\Responses\Auth\Contracts\RegistrationResponse;
 use Filament\Pages\Auth\Register as BaseRegister;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use SensitiveParameter;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 
 class Register extends BaseRegister
 {
@@ -29,17 +39,53 @@ class Register extends BaseRegister
             $this->data['email'] = Str::lower(trim($this->data['email']));
         }
 
-        $response = parent::register();
-        if ($response !== null) {
-            session()->forget('url.intended');
-        }
+        $limits = app(AccountRateLimiter::class);
+        $limits->consume('signup-ip', config('account_security.limits.auth'), field: 'data.email');
+        $data = $this->form->getState();
+        $limits->consume('signup', config('account_security.limits.otp'), $data['email'], field: 'data.email');
+        try {
+            app(AccountMailOutbox::class)->ensureMailAvailable();
+            $user = DB::transaction(function () use ($data): User {
+                $user = $this->handleRegistration($data);
+                app(AccountSecurity::class)->issue($user, AccountChallenge::VERIFY);
 
-        return $response;
+                return $user;
+            });
+        } catch (\Throwable $e) {
+            Log::error('Nie udało się przygotować aktywacji nowego konta.', ['error_type' => $e::class]);
+            throw ValidationException::withMessages(['data.email' => __('We could not prepare the activation email. Please try again later.')]);
+        }
+        app(AccountSecurity::class)->rememberPending($user);
+        session()->forget('url.intended');
+        $this->redirect(route('filament.admin.auth.verify-email'));
+
+        return null;
     }
 
     protected function getNameFormComponent(): Component
     {
-        return parent::getNameFormComponent()->label(__('Display name'))->rules(['string']);
+        return TextInput::make('name')->label(__('Display name'))->rules(AccountRules::nameRules())->required()
+            ->maxLength(config('account_security.name_max'))->dehydrateStateUsing(fn ($state) => trim($state))->autofocus();
+    }
+
+    protected function getEmailFormComponent(): Component
+    {
+        return TextInput::make('email')->label(__('filament-panels::pages/auth/register.form.email.label'))->required()->email()
+            ->maxLength(config('account_security.email_max'))->rules(AccountRules::unusedEmailRules());
+    }
+
+    protected function getPasswordFormComponent(): Component
+    {
+        return TextInput::make('password')->label(__('Password'))->password()->revealable()->required()
+            ->rules(AccountRules::passwordRules())->same('passwordConfirmation')
+            ->helperText(__('Use :min to :max characters. A longer, unique password is recommended.', ['min' => config('account_security.password_min'), 'max' => config('account_security.password_max')]))
+            ->dehydrateStateUsing(fn ($state): string => \Illuminate\Support\Facades\Hash::make($state));
+    }
+
+    protected function getPasswordConfirmationFormComponent(): Component
+    {
+        return TextInput::make('passwordConfirmation')->label(__('filament-panels::pages/auth/register.form.password_confirmation.label'))->password()->revealable()
+            ->required()->same('password')->dehydrated(false);
     }
 
     protected function handleRegistration(#[SensitiveParameter] array $data): Model

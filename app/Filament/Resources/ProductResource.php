@@ -18,6 +18,7 @@ use App\Filament\Resources\ProductResource\Widgets\UrlsTableWidget;
 use App\Filament\Traits\FormHelperTrait;
 use App\Filament\Traits\HasTranslatedLabels;
 use App\Jobs\UpdateAllPricesJob;
+use App\Http\Middleware\RequireActiveAccount;
 use App\Models\Product;
 use App\Models\Tag;
 use App\Providers\Filament\AdminPanelProvider;
@@ -44,6 +45,8 @@ use Illuminate\Routing\Redirector;
 class ProductResource extends Resource
 {
     use FormHelperTrait, HasTranslatedLabels;
+
+    protected static string|array $routeMiddleware = [RequireActiveAccount::class];
 
     protected static ?string $model = Product::class;
 

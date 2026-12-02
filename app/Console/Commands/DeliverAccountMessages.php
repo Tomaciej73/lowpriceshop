@@ -1,0 +1,22 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Services\Accounts\AccountMailOutbox;
+use Illuminate\Console\Command;
+
+class DeliverAccountMessages extends Command
+{
+    public const COMMAND = 'cenowiec:deliver-account-mail';
+
+    protected $signature = self::COMMAND;
+
+    protected $description = 'Dostarcz oczekujące wiadomości kont i usuń wygasłe kody';
+
+    public function handle(AccountMailOutbox $outbox): int
+    {
+        $this->components->info('Dostarczone wiadomości kont: '.$outbox->processPending().'.');
+
+        return self::SUCCESS;
+    }
+}

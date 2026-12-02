@@ -95,8 +95,10 @@ services:
       SEARXNG_SECRET: ${SEARXNG_SECRET}
       SEARXNG_BIND_ADDRESS: ${SEARXNG_BIND_ADDRESS}
       GRANIAN_HOST: ${SEARXNG_BIND_ADDRESS}
+      SEARXNG_CONTACT_URL: ${SEARXNG_CONTACT_URL}
     volumes:
       - ./services/searxng/settings.yml:/etc/searxng/settings.yml:ro
+      - ./services/searxng/limiter.toml:/etc/searxng/limiter.toml:ro
     ports:
       - "${APP_BIND_HOST}:${SEARXNG_PORT}:8080"
 

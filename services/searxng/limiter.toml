@@ -1,0 +1,3 @@
+# Search access is configured in settings.yml. Use the packaged bot detector
+# defaults for any optional settings not overridden here.
+[botdetection]
