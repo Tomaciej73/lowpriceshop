@@ -16,7 +16,12 @@ if [ "$#" -eq 0 ] || [ "$1" = "/bin/bash" ]; then
     echo "  - GET /health"
     echo "  - GET /"
     # Run API server in foreground to keep container alive
-    exec python3 /SeleniumBase/api/server.py
+    : "${API_TOKEN:?Ustaw SCRAPER_API_TOKEN w pliku .env}"
+    exec gunicorn --chdir "$(dirname "$0")" \
+        --bind "${API_HOST}:${API_PORT}" \
+        --workers "${SCRAPER_WORKERS:?Ustaw SCRAPER_WORKERS w pliku .env}" \
+        --timeout "${SCRAPER_REQUEST_TIMEOUT:?Ustaw SCRAPER_REQUEST_TIMEOUT w pliku .env}" \
+        --access-logfile /dev/null --error-logfile - server:app
 else
     # If another command is specified, execute it
     exec "$@"

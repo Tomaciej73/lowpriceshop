@@ -98,9 +98,8 @@ async def _get_browser():
             _playwright = await async_playwright().start()
             _browser = await _playwright.chromium.launch(
                 headless=True,
+                chromium_sandbox=settings.BROWSER_SANDBOX,
                 args=[
-                    "--no-sandbox",
-                    "--disable-setuid-sandbox",
                     "--disable-dev-shm-usage",
                     "--disable-gpu",
                     "--disable-extensions",

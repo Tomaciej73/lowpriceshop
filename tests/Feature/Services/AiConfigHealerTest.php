@@ -127,7 +127,7 @@ class AiConfigHealerTest extends TestCase
         AiConfigHealer::new()->heal($url, ['price' => null, 'body' => $this->html(), 'availability' => null]);
 
         $this->assertDatabaseHas('log_messages', [
-            'message' => 'AI self-healing started; attempting to repair store scraper config.',
+            'message' => 'Rozpoczęto automatyczną naprawę konfiguracji pobierania danych ze sklepu.',
         ]);
     }
 
@@ -223,7 +223,7 @@ class AiConfigHealerTest extends TestCase
         $this->assertSame($strategy, $store->fresh()->scrape_strategy->toArray());
         $this->assertNull($store->fresh()->getAiHealFailedAt());
         $this->assertDatabaseHas('log_messages', [
-            'message' => 'AI self-healing skipped; the store config still works on another product.',
+            'message' => 'Pominięto naprawę przez AI; konfiguracja sklepu działa dla innego produktu.',
         ]);
     }
 
@@ -273,7 +273,7 @@ class AiConfigHealerTest extends TestCase
         AiConfigHealer::new()->heal($url, ['price' => null, 'body' => $this->html(), 'availability' => null]);
 
         $this->assertDatabaseHas('log_messages', [
-            'message' => 'AI self-healing started; attempting to repair store scraper config.',
+            'message' => 'Rozpoczęto automatyczną naprawę konfiguracji pobierania danych ze sklepu.',
         ]);
     }
 

@@ -39,6 +39,11 @@ return [
         'token' => env('PUSHOVER_APP_TOKEN'),
     ],
 
+    'scraper' => [
+        'api_token' => env('SCRAPER_API_TOKEN'),
+        'max_redirects' => (int) env('SCRAPER_MAX_REDIRECTS'),
+    ],
+
     'discovery' => [
         'enabled' => env('DISCOVERY_ENABLED', false),
         'base_url' => env('DISCOVERY_BASE_URL'),

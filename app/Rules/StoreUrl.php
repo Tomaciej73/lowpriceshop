@@ -43,7 +43,7 @@ class StoreUrl implements DataAwareRule, ValidationRule
         }
 
         $invalidTarget = false;
-        (new PublicHttpUrl)->validate($attribute, $value, function (string $message) use ($fail, &$invalidTarget): void {
+        app(PublicHttpUrl::class)->validate($attribute, $value, function (string $message) use ($fail, &$invalidTarget): void {
             $invalidTarget = true;
             $fail($message);
         });

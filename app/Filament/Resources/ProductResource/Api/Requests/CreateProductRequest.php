@@ -29,7 +29,7 @@ class CreateProductRequest extends FormRequest
     {
         return [
             'title' => 'required',
-            'url' => ['bail', 'required', 'url', new PublicHttpUrl],
+            'url' => ['bail', 'required', 'url', app(PublicHttpUrl::class)],
             // Only the caller's own products. Another user's product fails like a missing one.
             'product_id' => ['nullable', 'integer', Rule::exists('products', 'id')->where('user_id', $this->user()?->getKey())],
             'image' => 'nullable|url',

@@ -21,6 +21,15 @@ abstract class TestCase extends BaseTestCase
     {
         parent::setUp();
 
+        // Reserved test domains are served by Http::fake, never by public DNS.
+        $this->app->bind(\App\Rules\PublicHttpUrl::class, fn () => new class extends \App\Rules\PublicHttpUrl
+        {
+            protected function resolveHostIps(string $host): array
+            {
+                return str_ends_with($host, '.test') ? ['1.1.1.1'] : parent::resolveHostIps($host);
+            }
+        });
+
         // Prevent issues with test variables no being used.
         Artisan::call('config:clear');
 

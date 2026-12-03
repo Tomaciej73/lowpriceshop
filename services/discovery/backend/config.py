@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     STORES_FILE: str | None = None
     LOG_LEVEL: str = "INFO"
     BROWSER_STATE_DIR: str | None = None
+    BROWSER_SANDBOX: bool = True
 
     @property
     def default_countries_list(self) -> list[str]:

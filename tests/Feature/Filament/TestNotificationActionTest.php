@@ -112,7 +112,6 @@ class TestNotificationActionTest extends TestCase
                     ->title('Test notification failed')
                     ->body('Gotify: Ask an administrator to check the settings and logs')
                     ->danger()
-                    ->persistent()
             );
 
         $this->user->update(['role' => Role::Admin]);
@@ -123,7 +122,6 @@ class TestNotificationActionTest extends TestCase
                     ->title('Test notification failed')
                     ->body("Gotify: HTTP request returned status code 500:\nsecret-detail\n")
                     ->danger()
-                    ->persistent()
             );
     }
 

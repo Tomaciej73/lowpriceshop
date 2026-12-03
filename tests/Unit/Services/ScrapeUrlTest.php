@@ -163,9 +163,7 @@ class ScrapeUrlTest extends TestCase
         ];
     }
 
-    /**
-     * @dataProvider regexDelimiterCases
-     */
+    #[DataProvider('regexDelimiterCases')]
     public function test_ensure_regex_delimiters(string $input, string $expected)
     {
         $this->assertSame($expected, ScrapeUrl::ensureRegexDelimiters($input));
@@ -578,9 +576,7 @@ HTML),
         ];
     }
 
-    /**
-     * @dataProvider stockResultCases
-     */
+    #[DataProvider('stockResultCases')]
     public function test_has_stock_result(?array $scrapeResult, bool $expected)
     {
         $this->assertSame($expected, ScrapeUrl::hasStockResult($scrapeResult, null));

@@ -10,7 +10,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 
-$trustedProxies = env('TRUSTED_PROXIES', '*');
+$trustedProxies = env('TRUSTED_PROXIES', '');
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -30,7 +30,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // SSL-terminating proxy are seen as plain HTTP and absolute URLs such
         // as the Filament logout form action are generated over http://.
         $middleware->trustProxies(
-            at: $trustedProxies === '*' ? '*' : explode(',', (string) $trustedProxies),
+            at: $trustedProxies === '*' ? '*' : array_values(array_filter(array_map('trim', explode(',', (string) $trustedProxies)))),
         );
 
         // Laravel sends guests to a route named "login", which this app does not have.

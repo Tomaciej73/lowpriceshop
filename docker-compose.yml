@@ -16,6 +16,7 @@ services:
       args:
         PHP_IMAGE: ${PHP_IMAGE}
         NODE_IMAGE: ${NODE_IMAGE}
+        COMPOSER_IMAGE: ${COMPOSER_IMAGE}
     ports:
       - "${APP_BIND_HOST}:${APP_PORT}:80"
     volumes:
@@ -35,6 +36,7 @@ services:
       APP_USER_EMAIL: ${APP_USER_EMAIL}
       APP_USER_PASSWORD: ${APP_USER_PASSWORD}
       SCRAPER_BASE_URL: ${SCRAPER_BASE_URL}
+      SCRAPER_API_TOKEN: ${SCRAPER_API_TOKEN:?Ustaw SCRAPER_API_TOKEN w pliku .env}
       DISCOVERY_ENABLED: ${DISCOVERY_ENABLED}
       DISCOVERY_BASE_URL: ${DISCOVERY_BASE_URL}
       DISCOVERY_API_KEY: ${DISCOVERY_API_KEY}
@@ -49,7 +51,13 @@ services:
 
   database:
     logging: *container-logging
-    image: ${MYSQL_IMAGE}
+    image: ${DATABASE_IMAGE}
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: docker/mysql/Dockerfile
+      args:
+        MYSQL_IMAGE: ${MYSQL_IMAGE}
     restart: ${RESTART_POLICY}
     command: --skip-log-bin
     environment:
@@ -74,10 +82,21 @@ services:
     build:
       context: ./services/scraper
       args:
-        UBUNTU_IMAGE: ${UBUNTU_IMAGE}
+        PYTHON_IMAGE: ${PYTHON_IMAGE}
         API_VERSION: ${APP_VERSION}
-        SELENIUMBASE_VERSION: ${SELENIUMBASE_VERSION}
         TZ: ${APP_TIMEZONE}
+    environment:
+      API_TOKEN: ${SCRAPER_API_TOKEN:?Ustaw SCRAPER_API_TOKEN w pliku .env}
+      API_HOST: ${SCRAPER_BIND_ADDRESS}
+      API_PORT: ${SCRAPER_PORT}
+      SCRAPER_WORKERS: ${SCRAPER_WORKERS}
+      SCRAPER_REQUEST_TIMEOUT: ${SCRAPER_REQUEST_TIMEOUT}
+      BROWSER_SANDBOX: ${BROWSER_SANDBOX}
+    init: true
+    shm_size: ${BROWSER_SHM_SIZE}
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./docker/browser-seccomp.json
 
   discovery:
     logging: *container-logging
@@ -87,7 +106,7 @@ services:
     build:
       context: ./services/discovery
       args:
-        PLAYWRIGHT_IMAGE: ${PLAYWRIGHT_IMAGE}
+        PYTHON_IMAGE: ${PYTHON_IMAGE}
     environment:
       API_KEY: ${DISCOVERY_API_KEY}
       DEFAULT_COUNTRIES: ${DISCOVERY_COUNTRIES}
@@ -98,10 +117,18 @@ services:
       MAX_CONCURRENT_SCRAPES: ${DISCOVERY_CONCURRENCY}
       LOG_LEVEL: ${LOG_LEVEL}
       BROWSER_STATE_DIR: ${DISCOVERY_BROWSER_STATE_DIR:?Ustaw DISCOVERY_BROWSER_STATE_DIR w pliku .env}
+      BROWSER_SANDBOX: ${BROWSER_SANDBOX}
+    init: true
+    shm_size: ${BROWSER_SHM_SIZE}
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./docker/browser-seccomp.json
     volumes:
       - type: bind
         source: ${DISCOVERY_BROWSER_STATE_PATH:?Ustaw DISCOVERY_BROWSER_STATE_PATH w pliku .env}
         target: ${DISCOVERY_BROWSER_STATE_DIR:?Ustaw DISCOVERY_BROWSER_STATE_DIR w pliku .env}
+        bind:
+          create_host_path: true
     ports:
       - "${APP_BIND_HOST}:${DISCOVERY_PORT}:8000"
 

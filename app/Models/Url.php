@@ -230,6 +230,12 @@ class Url extends Model
             $input = 'https://'.$input;
         }
 
+        // Recent URI parsers encode invalid host characters instead of rejecting them.
+        $rawHost = parse_url($input, PHP_URL_HOST);
+        if (! is_string($rawHost) || preg_match('/[\x00-\x20\x7f%]/', $rawHost)) {
+            return '';
+        }
+
         try {
             $uri = Uri::of($input);
         } catch (\Throwable) {
@@ -549,7 +555,7 @@ class Url extends Model
     protected static function scrapeAndResolveStore(string $url, bool $createStore = true, ?int $userId = null, ?VariantFilterDto $variant = null): array
     {
         // Check again when a queued job or a saved search result is consumed.
-        if (Validator::make(['url' => $url], ['url' => [new PublicHttpUrl]])->fails()) {
+        if (Validator::make(['url' => $url], ['url' => [app(PublicHttpUrl::class)]])->fails()) {
             return ['store' => null, 'scrape' => [], 'isUnavailable' => false];
         }
 

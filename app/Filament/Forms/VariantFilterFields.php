@@ -171,7 +171,7 @@ class VariantFilterFields
      */
     public static function detect(string $url): ?array
     {
-        if (Validator::make(['url' => $url], ['url' => [new PublicHttpUrl]])->fails()) {
+        if (Validator::make(['url' => $url], ['url' => [app(PublicHttpUrl::class)]])->fails()) {
             return null;
         }
 

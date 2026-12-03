@@ -1,5 +1,7 @@
 {
     "(page :breakdown)": "(cena na stronie: :breakdown)",
+    "Too many redirects.": "Przekroczono dopuszczalną liczbę przekierowań.",
+    "An HTTPS address cannot redirect to HTTP.": "Przekierowanie z HTTPS do niezabezpieczonego HTTP zostało zablokowane.",
     "12-month average": "Średnia 12-miesięczna",
     "12-month high": "Najwyższa cena z 12 miesięcy",
     "12-month low": "Najniższa cena z 12 miesięcy",

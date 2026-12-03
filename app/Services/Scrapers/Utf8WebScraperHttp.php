@@ -28,7 +28,7 @@ class Utf8WebScraperHttp extends WebScraperHttp
     {
         $request = function (): ?string {
             try {
-                $response = $this->getRequest()->get($this->url);
+                $response = app(PublicHttpClient::class)->get($this->getRequest(), $this->url);
 
                 if ($this->isFailedResponse($response)) {
                     $this->errors[] = [

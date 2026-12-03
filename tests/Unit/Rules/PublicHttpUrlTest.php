@@ -3,6 +3,7 @@
 namespace Tests\Unit\Rules;
 
 use App\Rules\PublicHttpUrl;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class PublicHttpUrlTest extends TestCase
@@ -21,9 +22,7 @@ class PublicHttpUrlTest extends TestCase
         return $failures;
     }
 
-    /**
-     * @dataProvider publicUrls
-     */
+    #[DataProvider('publicUrls')]
     public function test_it_allows_public_http_urls(string $url): void
     {
         $this->assertSame([], $this->runRule($url), "Expected {$url} to be allowed");
@@ -41,9 +40,7 @@ class PublicHttpUrlTest extends TestCase
         ];
     }
 
-    /**
-     * @dataProvider blockedUrls
-     */
+    #[DataProvider('blockedUrls')]
     public function test_it_blocks_internal_reserved_and_non_http_urls(string $url): void
     {
         $this->assertNotEmpty($this->runRule($url), "Expected {$url} to be blocked");
@@ -56,6 +53,7 @@ class PublicHttpUrlTest extends TestCase
     {
         return [
             'ftp scheme' => ['ftp://example.com/'],
+            'embedded credentials' => ['https://user:password@example.com/'],
             'file scheme' => ['file:///etc/passwd'],
             'gopher scheme' => ['gopher://127.0.0.1/'],
             'no scheme' => ['example.com/path'],

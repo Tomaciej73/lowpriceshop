@@ -805,6 +805,9 @@ class ProductApiTest extends TestCase
     public function test_url_filter_finds_an_affiliate_tagged_product_from_the_untagged_browser_url(): void
     {
         config()->set('affiliates.enabled', true);
+        config()->set('affiliates.sites.ebay.query_params', array_fill_keys(
+            ['mkrid', 'mkcid', 'campid', 'siteid', 'toolid', 'mkevt'], 'test'
+        ));
 
         $product = Product::factory()->create(['user_id' => $this->user->id]);
         $url = Url::factory()->create([
@@ -943,6 +946,9 @@ class ProductApiTest extends TestCase
     public function test_current_url_flags_an_affiliate_tagged_ebay_listing(): void
     {
         config()->set('affiliates.enabled', true);
+        config()->set('affiliates.sites.ebay.query_params', array_fill_keys(
+            ['mkrid', 'mkcid', 'campid', 'siteid', 'toolid', 'mkevt'], 'test'
+        ));
 
         [$product] = $this->productWithTrackedUrl('https://www.ebay.com.au/itm/123456');
 

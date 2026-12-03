@@ -48,7 +48,7 @@ class ApiDriver implements WebScraperDriverInterface
 
     protected function getRequest(WebScraperApi $scraper)
     {
-        return Http::withHeaders([])
+        return Http::withToken((string) config('services.scraper.api_token'))
             ->connectTimeout($scraper->getConnectTimeout())
             ->timeout($scraper->getRequestTimeout());
     }

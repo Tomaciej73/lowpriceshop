@@ -1,18 +1,31 @@
+# check=skip=InvalidDefaultArgInFrom
+
 ARG PHP_IMAGE
 ARG NODE_IMAGE
+ARG COMPOSER_IMAGE
 
-FROM ${PHP_IMAGE} AS phpdeps
+FROM ${COMPOSER_IMAGE} AS composer-bin
+
+FROM ${PHP_IMAGE} AS phpcompile
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libzip-dev libicu-dev libpq-dev \
+    && docker-php-ext-install -j"$(nproc)" bcmath exif pcntl posix mysqli pdo_mysql pdo_pgsql zip intl
+
+FROM ${PHP_IMAGE} AS phpbase
 ENV COMPOSER_ALLOW_SUPERUSER=1
 WORKDIR /app
 
 RUN apt-get update && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
-        cron supervisor zip unzip libzip-dev zlib1g-dev libicu-dev \
-        libpq-dev netcat-traditional default-mysql-client \
+        cron supervisor unzip libzip5 libicu76 libpq5 netcat-openbsd default-mysql-client \
+    && apt-get purge -y --auto-remove $PHPIZE_DEPS libc6-dev linux-libc-dev \
     && rm -rf /var/lib/apt/lists/*
 
-RUN docker-php-ext-install exif pcntl posix mysqli pdo pdo_mysql pdo_pgsql zip intl
-COPY --from=composer/composer:2-bin /composer /usr/bin/composer
+COPY --from=phpcompile /usr/local/lib/php/extensions/ /usr/local/lib/php/extensions/
+COPY --from=phpcompile /usr/local/etc/php/conf.d/ /usr/local/etc/php/conf.d/
+COPY --from=composer-bin /composer /usr/bin/composer
+
+FROM phpbase AS phpdeps
 
 COPY . /app
 RUN mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views \

@@ -91,6 +91,6 @@ class AddUrlsToProductAction
     public static function isValidUrl(string $url): bool
     {
         return filter_var($url, FILTER_VALIDATE_URL) !== false
-            && Validator::make(['url' => $url], ['url' => [new PublicHttpUrl]])->passes();
+            && Validator::make(['url' => $url], ['url' => [app(PublicHttpUrl::class)]])->passes();
     }
 }

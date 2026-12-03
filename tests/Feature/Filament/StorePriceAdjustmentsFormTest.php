@@ -289,18 +289,10 @@ class StorePriceAdjustmentsFormTest extends TestCase
         ])]);
         $this->actingAs(User::factory()->create());
 
-        $livewire = Livewire::test(EditStore::class, ['record' => $this->store->getKey()]);
-        $this->assertNull($livewire->instance()->form->getComponent('data.recalculatePricesAction'), 'the recalculate button is hidden');
-
-        $livewire
-            ->assertFormFieldIsDisabled('settings.price_adjustments.tax_percent')
-            ->assertFormFieldIsDisabled('scrape_strategy.shipping.value')
-            ->fillForm(['name' => 'Renamed', 'domains' => [['domain' => 'example.com']]])
-            ->call('save')
-            ->assertHasNoFormErrors();
+        Livewire::test(EditStore::class, ['record' => $this->store->getKey()])->assertForbidden();
 
         $store = $this->store->fresh();
-        $this->assertSame('Renamed', $store->name, 'other fields are saved');
+        $this->assertSame($this->store->name, $store->name, 'a regular user cannot edit shared store settings');
         $this->assertSame(23.0, $store->price_adjustments->taxPercent, 'the saved adjustments are kept');
     }
 

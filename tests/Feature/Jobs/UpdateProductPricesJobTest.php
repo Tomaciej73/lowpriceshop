@@ -59,8 +59,9 @@ class UpdateProductPricesJobTest extends TestCase
         (new UpdateProductPricesJob($product, true))->handle();
 
         Log::shouldHaveReceived('info')
-            ->withArgs(fn (string $message) => str_contains($message, "Starting price fetch for: 'Test Product'"))
-            ->once();
+            ->withArgs(fn (string $message, array $context) => ($context['product_id'] ?? null) === $product->id
+                && str_contains($message, $product->title))
+            ->twice();
     }
 
     public function test_job_schedules_retries_for_failed_urls_and_suppresses_notification(): void

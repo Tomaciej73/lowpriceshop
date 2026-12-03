@@ -24,7 +24,7 @@ class StoreBulkLocaleTest extends TestCase
         parent::setUp();
 
         SettingsHelper::$settings = null;
-        $this->actingAs(User::factory()->create());
+        $this->actingAs(User::factory()->admin()->create());
     }
 
     private function storeWithLocale(string $locale, string $currency): Store

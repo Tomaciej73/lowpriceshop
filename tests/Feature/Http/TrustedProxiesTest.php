@@ -3,6 +3,7 @@
 namespace Tests\Feature\Http;
 
 use Illuminate\Support\Facades\Route;
+use Illuminate\Http\Middleware\TrustProxies;
 use Tests\TestCase;
 
 class TrustedProxiesTest extends TestCase
@@ -11,8 +12,9 @@ class TrustedProxiesTest extends TestCase
      * Register a lightweight probe route that reports how the framework
      * resolved the request scheme and what an absolute URL looks like.
      */
-    private function defineSchemeProbeRoute(): void
+    private function defineSchemeProbeRoute(array $trustedProxies = []): void
     {
+        TrustProxies::at($trustedProxies);
         Route::get('/__scheme-probe', fn () => response()->json([
             'secure' => request()->isSecure(),
             'url' => route('filament.admin.auth.logout'),
@@ -21,7 +23,7 @@ class TrustedProxiesTest extends TestCase
 
     public function test_forwarded_proto_https_from_trusted_proxy_generates_secure_urls(): void
     {
-        $this->defineSchemeProbeRoute();
+        $this->defineSchemeProbeRoute(['127.0.0.1']);
 
         $response = $this->get('/__scheme-probe', ['X-Forwarded-Proto' => 'https']);
 
@@ -51,5 +53,12 @@ class TrustedProxiesTest extends TestCase
             'A plain HTTP request must not be forced to HTTPS (no blanket forceScheme).'
         );
         $this->assertStringStartsWith('http://', $response->json('url'));
+    }
+
+    public function test_untrusted_sender_cannot_spoof_forwarded_https(): void
+    {
+        $this->defineSchemeProbeRoute(['10.20.0.2']);
+        $this->get('/__scheme-probe', ['X-Forwarded-Proto' => 'https'])
+            ->assertSuccessful()->assertJsonPath('secure', false);
     }
 }

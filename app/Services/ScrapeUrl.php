@@ -139,7 +139,7 @@ class ScrapeUrl
      * enough: plenty of real products carry it as a model number (eg "Roland SP-404",
      * "Peugeot 404"), so it only counts alongside error wording or as the whole title.
      */
-    protected const string NOT_FOUND_TITLE_PATTERN = '/\bnot\s+found\b|\bdoes\s+not\s+exist\b|\b(?:error|page)\s*[-–-:|]?\s*404\b|\b404\s*[-–-:|]?\s*(?:error|page|not)\b|^\s*404\s*$/i';
+    protected const string NOT_FOUND_TITLE_PATTERN = '/\bnot\s+found\b|\bdoes\s+not\s+exist\b|\b(?:error|page)\s*[\p{Pd}:|]?\s*404\b|\b404\s*[\p{Pd}:|]?\s*(?:error|page|not)\b|^\s*404\s*$/iu';
 
     /**
      * Whole-title matches for block and captcha pages. The match is anchored, so a

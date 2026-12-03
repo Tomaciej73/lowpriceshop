@@ -178,7 +178,7 @@ HTML;
         $this->assertSame(105.0, (float) $price->price);
         $this->assertNull($price->adjusted_price->pageShipping);
         $this->assertDatabaseHas('log_messages', [
-            'message' => 'Shipping not found on the page, used the flat shipping fee',
+            'message' => 'Nie znaleziono kosztu dostawy na stronie; użyto stałej opłaty',
         ]);
     }
 
@@ -800,7 +800,7 @@ HTML;
 
         $this->assertSame(100.0, (float) $url->updatePrice()->price);
         $this->assertDatabaseMissing('log_messages', [
-            'message' => 'Shipping not found on the page, used the flat shipping fee',
+            'message' => 'Nie znaleziono kosztu dostawy na stronie; użyto stałej opłaty',
         ]);
     }
 

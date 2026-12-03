@@ -150,7 +150,7 @@ def register_routes(app, cache_dir, user_scripts_dir, screenshots_dir,
             # Detect browser type: Chromium vs Chrome (Chromium is used for arm64 arch)
             # If /usr/bin/chromium-browser exists, we're using Chromium (uc=False)
             # Otherwise, we're using Chrome (uc=True)
-            is_chromium = os.path.exists('/usr/bin/chromium-browser')
+            is_chromium = os.path.exists('/usr/bin/chromium-browser') or os.path.exists('/usr/bin/chromium')
             use_uc_mode = not is_chromium
 
             logger.info(f"Wykryta przeglądarka: {'Chromium' if is_chromium else 'Chrome'}, tryb UC: {use_uc_mode}")
@@ -160,6 +160,7 @@ def register_routes(app, cache_dir, user_scripts_dir, screenshots_dir,
                 'browser': 'chrome',
                 'headless': True,
                 'uc': use_uc_mode,
+                'enable_ws': True,
                 'incognito': incognito,
             }
 

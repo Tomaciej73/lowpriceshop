@@ -18,7 +18,7 @@ class MetaExtractionRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'url' => ['required', 'string', new PublicHttpUrl],
+            'url' => ['required', 'string', app(PublicHttpUrl::class)],
             // Opt in to AI healing. Off by default: healing is slow and may propose a
             // different strategy than the one being tested, so a caller has to ask for it
             // and be prepared to wait (up to the published extraction budget).

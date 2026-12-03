@@ -1,0 +1,11 @@
+seleniumbase==4.59.2
+Flask==3.1.3
+gunicorn==27.0.1
+beautifulsoup4==4.15.0
+pyautogui==0.9.54
+# Explicit floors prevent the vulnerable dependency versions from the old image.
+Pillow==13.0.0
+soupsieve==4.1.4
+filelock==4.3.2
+requests==2.34.2
+urllib3==2.8.0

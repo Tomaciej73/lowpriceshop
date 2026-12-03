@@ -4,6 +4,7 @@ namespace App\Rules;
 
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
+use InvalidArgumentException;
 
 /**
  * Validates that a URL is a publicly reachable http/https target and not an
@@ -55,49 +56,49 @@ class PublicHttpUrl implements ValidationRule
 
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
-        if (! is_string($value) || trim($value) === '') {
-            $fail(__('The :attribute must be a valid URL.'));
+        try {
+            $this->resolvePublicAddresses($value);
+        } catch (InvalidArgumentException $exception) {
+            $fail($exception->getMessage());
+        }
+    }
 
-            return;
+    /** @return array<int, string> Validated addresses to pin to the HTTP connection. */
+    public function resolvePublicAddresses(mixed $value): array
+    {
+        if (! is_string($value) || trim($value) === '') {
+            throw new InvalidArgumentException(__('The :attribute must be a valid URL.'));
         }
 
         $parts = parse_url($value);
 
-        if ($parts === false || ! isset($parts['scheme'], $parts['host'])) {
-            $fail(__('The :attribute must be a valid URL.'));
-
-            return;
+        if ($parts === false || ! isset($parts['scheme'], $parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
+            throw new InvalidArgumentException(__('The :attribute must be a valid URL.'));
         }
 
         if (! in_array(strtolower($parts['scheme']), ['http', 'https'], true)) {
-            $fail(__('The :attribute must use the http or https scheme.'));
-
-            return;
+            throw new InvalidArgumentException(__('The :attribute must use the http or https scheme.'));
         }
 
         $host = $this->normaliseHost($parts['host']);
 
         if ($host === '' || $this->isBlockedHostname($host)) {
-            $fail(__('The :attribute must not point to an internal or reserved host.'));
-
-            return;
+            throw new InvalidArgumentException(__('The :attribute must not point to an internal or reserved host.'));
         }
 
         $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : $this->resolveHostIps($host);
 
         if ($ips === []) {
-            $fail(__('The :attribute host could not be resolved.'));
-
-            return;
+            throw new InvalidArgumentException(__('The :attribute host could not be resolved.'));
         }
 
         foreach ($ips as $ip) {
             if (! $this->isPublicIp($ip)) {
-                $fail(__('The :attribute must not point to an internal or reserved host.'));
-
-                return;
+                throw new InvalidArgumentException(__('The :attribute must not point to an internal or reserved host.'));
             }
         }
+
+        return $ips;
     }
 
     /**
