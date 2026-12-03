@@ -6,7 +6,7 @@ import pytest
 from playwright.async_api import async_playwright
 
 from backend.config import settings
-from backend.google_session import GoogleSessionStore, google_search_ready
+from backend.google_session import GoogleSessionStore, google_search_ready, google_page_status, has_google_captcha
 from backend.scraper import google_shopping as scraper
 
 
@@ -48,9 +48,34 @@ def test_country_cannot_escape_the_session_directory(tmp_path):
     ('https://www.google.com/sorry/index', '<html>Challenge</html>', False),
     ('https://example.test/search', '<html>Not Google</html>', False),
     ('https://www.google.com/search?q=fixture', '<html>Our systems have detected unusual traffic</html>', False),
+    ('https://www.google.pl/search?q=fixture&udm=28', '<html>Sponsored Products<script>var endpoint="/recaptcha/";</script></html>', True),
+    ('https://www.google.pl/shopping?q=fixture', '<html>Products</html>', True),
+    ('https://www.google.pl.attacker.test/search', '<html>Products</html>', False),
 ])
 def test_manual_confirmation_requires_search_results_without_a_challenge(url, html, ready):
     assert google_search_ready(url, html) is ready
+
+
+def test_recaptcha_resources_and_javascript_strings_are_not_an_active_challenge():
+    html = '<html><body>Sponsored Products<script src="/recaptcha/api.js"></script><script>var message="Our systems have detected unusual traffic";</script></body></html>'
+    assert not has_google_captcha(html)
+    assert has_google_captcha('<html><form id="captcha-form" action="/sorry/index">Confirm</form></html>')
+
+
+def test_regional_google_cookies_are_preserved_and_lookalike_domains_are_excluded(tmp_path):
+    data = state()
+    data['cookies'] += [{'name': 'NID', 'value': 'polish-session', 'domain': '.google.pl', 'path': '/'},
+                        {'name': 'fake', 'value': 'private', 'domain': '.google.pl.attacker.test', 'path': '/'}]
+    store = GoogleSessionStore(tmp_path)
+    store.save('PL', 'agent', data)
+    cookies = store.load('PL')['storage_state']['cookies']
+    assert any(cookie['domain'] == '.google.pl' for cookie in cookies)
+    assert all(cookie['name'] != 'fake' for cookie in cookies)
+
+
+def test_polish_search_uses_the_same_domain_as_the_saved_session():
+    worker = scraper.GoogleShoppingScraper()
+    assert worker._build_search_url('fixture', worker._get_country_config('PL')).startswith('https://google.pl/search?')
 
 
 def test_british_session_uses_iso_country_code_instead_of_google_gl_alias():

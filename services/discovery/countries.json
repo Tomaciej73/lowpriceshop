@@ -4,119 +4,136 @@
     "currency": "USD",
     "symbol": "$",
     "gl": "us",
-    "hl": "en"
+    "hl": "en",
+    "google_domain": "google.com"
   },
   "AU": {
     "name": "Australia",
     "currency": "AUD",
     "symbol": "A$",
     "gl": "au",
-    "hl": "en"
+    "hl": "en",
+    "google_domain": "google.com.au"
   },
   "GB": {
     "name": "United Kingdom",
     "currency": "GBP",
     "symbol": "£",
     "gl": "uk",
-    "hl": "en"
+    "hl": "en",
+    "google_domain": "google.co.uk"
   },
   "DE": {
     "name": "Germany",
     "currency": "EUR",
     "symbol": "€",
     "gl": "de",
-    "hl": "de"
+    "hl": "de",
+    "google_domain": "google.de"
   },
   "JP": {
     "name": "Japan",
     "currency": "JPY",
     "symbol": "¥",
     "gl": "jp",
-    "hl": "ja"
+    "hl": "ja",
+    "google_domain": "google.co.jp"
   },
   "CA": {
     "name": "Canada",
     "currency": "CAD",
     "symbol": "C$",
     "gl": "ca",
-    "hl": "en"
+    "hl": "en",
+    "google_domain": "google.ca"
   },
   "FR": {
     "name": "France",
     "currency": "EUR",
     "symbol": "€",
     "gl": "fr",
-    "hl": "fr"
+    "hl": "fr",
+    "google_domain": "google.fr"
   },
   "IN": {
     "name": "India",
     "currency": "INR",
     "symbol": "₹",
     "gl": "in",
-    "hl": "en"
+    "hl": "en",
+    "google_domain": "google.co.in"
   },
   "NZ": {
     "name": "New Zealand",
     "currency": "NZD",
     "symbol": "NZ$",
     "gl": "nz",
-    "hl": "en"
+    "hl": "en",
+    "google_domain": "google.co.nz"
   },
   "SG": {
     "name": "Singapore",
     "currency": "SGD",
     "symbol": "S$",
     "gl": "sg",
-    "hl": "en"
+    "hl": "en",
+    "google_domain": "google.com.sg"
   },
   "KR": {
     "name": "South Korea",
     "currency": "KRW",
     "symbol": "₩",
     "gl": "kr",
-    "hl": "ko"
+    "hl": "ko",
+    "google_domain": "google.co.kr"
   },
   "BR": {
     "name": "Brazil",
     "currency": "BRL",
     "symbol": "R$",
     "gl": "br",
-    "hl": "pt-BR"
+    "hl": "pt-BR",
+    "google_domain": "google.com.br"
   },
   "IT": {
     "name": "Italy",
     "currency": "EUR",
     "symbol": "€",
     "gl": "it",
-    "hl": "it"
+    "hl": "it",
+    "google_domain": "google.it"
   },
   "ES": {
     "name": "Spain",
     "currency": "EUR",
     "symbol": "€",
     "gl": "es",
-    "hl": "es"
+    "hl": "es",
+    "google_domain": "google.es"
   },
   "NL": {
     "name": "Netherlands",
     "currency": "EUR",
     "symbol": "€",
     "gl": "nl",
-    "hl": "nl"
+    "hl": "nl",
+    "google_domain": "google.nl"
   },
   "SE": {
     "name": "Sweden",
     "currency": "SEK",
     "symbol": "kr",
     "gl": "se",
-    "hl": "sv"
+    "hl": "sv",
+    "google_domain": "google.se"
   },
   "MX": {
     "name": "Mexico",
     "currency": "MXN",
     "symbol": "MX$",
     "gl": "mx",
-    "hl": "es"
+    "hl": "es",
+    "google_domain": "google.com.mx"
   },
   "PL": {
     "name": "Polska",
@@ -124,6 +141,7 @@
     "symbol": "zł",
     "gl": "pl",
     "hl": "pl",
-    "timezone": "Europe/Warsaw"
+    "timezone": "Europe/Warsaw",
+    "google_domain": "google.pl"
   }
 }

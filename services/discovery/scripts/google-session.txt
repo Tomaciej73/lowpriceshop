@@ -13,8 +13,15 @@ DISCOVERY_BROWSER_STATE_PATH=./.local/google-sessions
 DISCOVERY_BROWSER_STATE_DIR=/app/browser-state
 
 W katalogu projektu na VPS:
+bash docker/php/sync-env.sh
+docker compose --env-file .env config --quiet
 docker compose build app discovery
 docker compose up -d --no-deps --no-build app discovery
+
+Synchronizacja dopisuje brakujace klucze z .env.example bez nadpisywania
+Twoich ustawien. Jesli powyzsze klucze istnieja, ale maja puste wartosci,
+uzupelnij je recznie przed uruchomieniem Compose. .env jest poza Git,
+wiec aktualizacja samego kodu nie aktualizuje Twojego pliku na VPS.
 
 Docker utworzy katalog .local/google-sessions. Ten katalog jest poza Git
 i kontekstem budowania obrazu. Sciezki mozna zmienic przez .env.

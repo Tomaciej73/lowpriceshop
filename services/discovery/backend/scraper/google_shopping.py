@@ -39,9 +39,10 @@ class CountryConfig:
     currency: str
     timezone: str
     country_code: str = ""
+    google_domain: str = ""
 
 
-COUNTRY_MAP: dict[str, CountryConfig] = {cc: CountryConfig(gl=info["gl"], hl=info["hl"], currency=info["currency"], timezone=info.get("timezone", "UTC"), country_code=cc) for cc, info in load_countries().items()}
+COUNTRY_MAP: dict[str, CountryConfig] = {cc: CountryConfig(gl=info["gl"], hl=info["hl"], currency=info["currency"], timezone=info.get("timezone", "UTC"), country_code=cc, google_domain=info.get("google_domain", "")) for cc, info in load_countries().items()}
 
 # ---------------------------------------------------------------------------
 # Exceptions
@@ -165,7 +166,8 @@ class GoogleShoppingScraper:
         }
         if start > 0:
             params["start"] = start
-        return f"{_BASE_URL}?{urlencode(params)}"
+        base_url = f"https://{country_cfg.google_domain}/search" if country_cfg.google_domain else _BASE_URL
+        return f"{base_url}?{urlencode(params)}"
 
     @staticmethod
     def _get_country_config(country_code: str) -> CountryConfig:
@@ -235,7 +237,8 @@ class GoogleShoppingScraper:
             logger.info("Pobieranie strony przez Playwright: %s", url)
 
             # First visit google.com to establish session
-            await page.goto("https://www.google.com", wait_until="domcontentloaded", timeout=15000)
+            target = urlparse(url)
+            await page.goto(f"{target.scheme}://{target.netloc}", wait_until="domcontentloaded", timeout=15000)
             await page.wait_for_timeout(random.randint(500, 1500))
 
             # Now navigate to shopping

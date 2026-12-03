@@ -7,6 +7,8 @@ import logging
 import os
 import re
 import tempfile
+from html.parser import HTMLParser
+from functools import lru_cache
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
@@ -14,17 +16,78 @@ from urllib.parse import urlparse
 logger = logging.getLogger(__name__)
 
 
+@lru_cache(maxsize=1)
+def google_domains() -> frozenset[str]:
+    countries = json.loads((Path(__file__).resolve().parents[1] / 'countries.json').read_text(encoding='utf-8'))
+    return frozenset(info['google_domain'] for info in countries.values() if info.get('google_domain'))
+
+
+def is_google_host(host: str) -> bool:
+    host = host.lstrip('.').lower()
+    return any(host == root or host.endswith('.' + root) for root in google_domains())
+
+
+class _PageText(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.ignored = []
+        self.parts = []
+        self.challenge_form = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ('script', 'style', 'template', 'noscript'):
+            self.ignored.append(tag)
+        if not self.ignored and tag == 'form':
+            attributes = dict(attrs)
+            action = urlparse(attributes.get('action') or '').path
+            self.challenge_form |= attributes.get('id') == 'captcha-form' or action.startswith('/sorry')
+
+    def handle_endtag(self, tag):
+        if self.ignored and tag == self.ignored[-1]:
+            self.ignored.pop()
+
+    def handle_data(self, text):
+        if not self.ignored:
+            self.parts.append(text)
+
+
 def has_google_captcha(html: str) -> bool:
-    lower = html.lower()
-    return any(marker in lower for marker in ('detected unusual traffic', '/recaptcha/', 'sorry/index', 'our systems have detected'))
+    # Google also includes reCAPTCHA resources in ordinary search pages.
+    # Resource URLs and embedded JavaScript are not evidence of a challenge.
+    page = _PageText()
+    page.feed(html)
+    text = ' '.join(' '.join(page.parts).lower().split())
+    return page.challenge_form or any(marker in text for marker in (
+        'detected unusual traffic', 'unusual traffic from your computer network',
+        'nasze systemy wykryły nietypowy ruch',
+    ))
 
 
 def google_search_ready(url: str, html: str) -> bool:
     location = urlparse(url)
     host = location.hostname or ''
-    return (location.scheme == 'https' and (host == 'google.com' or host.endswith('.google.com'))
-            and host != 'consent.google.com' and location.path.startswith('/search')
+    return (location.scheme == 'https' and is_google_host(host)
+            and host != 'consent.google.com' and location.path.startswith(('/search', '/shopping'))
             and not has_google_captcha(html))
+
+
+async def google_page_status(page) -> str:
+    location = urlparse(page.url)
+    if location.hostname == 'consent.google.com':
+        return 'privacy_required'
+    if location.path.startswith('/sorry'):
+        return 'captcha_required'
+    # Inspect rendered elements, rather than resource references in Google's JS.
+    for selector in ('#captcha-form', 'form[action*="/sorry/"]',
+                     'iframe[src*="/recaptcha/"][src*="/bframe"]',
+                     'iframe[src*="/recaptcha/"][src*="/anchor"]:not([src*="size=invisible"])'):
+        for element in await page.locator(selector).all():
+            if await element.is_visible():
+                return 'captcha_required'
+    text = await page.locator('body').inner_text()
+    if has_google_captcha(text):
+        return 'captcha_required'
+    return 'ready' if text.strip() and google_search_ready(page.url, text) else 'search_results_required'
 
 
 class GoogleSessionStore:
@@ -39,7 +102,7 @@ class GoogleSessionStore:
     @staticmethod
     def _google_host(host: str) -> bool:
         host = host.lstrip('.').lower()
-        return any(host == root or host.endswith('.' + root) for root in ('google.com', 'recaptcha.net'))
+        return is_google_host(host) or host == 'recaptcha.net' or host.endswith('.recaptcha.net')
 
     @classmethod
     def _state(cls, state: dict) -> dict:
