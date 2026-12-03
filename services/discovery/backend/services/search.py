@@ -82,10 +82,12 @@ class SearchService:
 
     @staticmethod
     def failure_reason(error: BaseException) -> str:
-        from backend.scraper.google_shopping import CaptchaError, RateLimitError
+        from backend.scraper.google_shopping import CaptchaError, RateLimitError, VerificationRequiredError
         import httpx
         if isinstance(error, CaptchaError):
             return "captcha"
+        if isinstance(error, VerificationRequiredError):
+            return "verification_required"
         if isinstance(error, (TimeoutError, httpx.TimeoutException)):
             return "timeout"
         if isinstance(error, RateLimitError) or (isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 429):

@@ -1267,6 +1267,7 @@
     "cenowiec-yourname": "cenowiec-twojanazwa",
     "Job dispatched": "Przekazano zadanie do kolejki",
     "Remove item": "Usuń pozycję",
+    "Google requires confirmation in the operator browser": "Google wymaga potwierdzenia w przeglądarce operatora",
     "Remove item: :item": "Usuń pozycję: :item",
     "Using :count product source|Using :count product sources": "[0,*] Liczba używanych źródeł produktów: :count",
     "Found :count result via :source|Found :count results via :source": "Znaleziono :count wynik ze źródła :source|Znaleziono :count wyniki ze źródła :source|Znaleziono :count wyników ze źródła :source",

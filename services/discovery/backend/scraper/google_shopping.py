@@ -17,12 +17,13 @@ import logging
 import random
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 from backend.config import settings
 from backend.countries import load_countries
 from backend.scraper.parser import parse_price_comparison, parse_shopping_results
 from backend.scraper.user_agents import get_random_ua
+from backend.google_session import GoogleSessionStore, has_google_captcha
 
 logger = logging.getLogger(__name__)
 
@@ -37,9 +38,10 @@ class CountryConfig:
     hl: str
     currency: str
     timezone: str
+    country_code: str = ""
 
 
-COUNTRY_MAP: dict[str, CountryConfig] = {cc: CountryConfig(gl=info["gl"], hl=info["hl"], currency=info["currency"], timezone=info.get("timezone", "UTC")) for cc, info in load_countries().items()}
+COUNTRY_MAP: dict[str, CountryConfig] = {cc: CountryConfig(gl=info["gl"], hl=info["hl"], currency=info["currency"], timezone=info.get("timezone", "UTC"), country_code=cc) for cc, info in load_countries().items()}
 
 # ---------------------------------------------------------------------------
 # Exceptions
@@ -54,16 +56,13 @@ class CaptchaError(ScraperError):
     """Raised when Google serves a CAPTCHA instead of results."""
 
 
+class VerificationRequiredError(ScraperError):
+    """Google requires the operator's privacy choices before searching."""
+
+
 class RateLimitError(ScraperError):
     """Raised when retries are exhausted after repeated 429 responses."""
 
-
-_CAPTCHA_MARKERS: list[str] = [
-    "detected unusual traffic",
-    "/recaptcha/",
-    "sorry/index",
-    "our systems have detected",
-]
 
 _BASE_URL = "https://www.google.com/search"
 _MAX_RETRIES = 3
@@ -86,6 +85,7 @@ class _RequestStats:
 _browser_lock = asyncio.Lock()
 _browser = None
 _playwright = None
+_session_locks: dict[str, asyncio.Lock] = {}
 
 
 async def _get_browser():
@@ -136,8 +136,7 @@ class GoogleShoppingScraper:
 
     @staticmethod
     def _detect_captcha(html: str) -> bool:
-        lower = html.lower()
-        return any(marker in lower for marker in _CAPTCHA_MARKERS)
+        return has_google_captcha(html)
 
     @staticmethod
     def _is_js_stub(html: str) -> bool:
@@ -176,13 +175,25 @@ class GoogleShoppingScraper:
         raise ValueError(f"Unsupported country: {code}")
 
     async def _fetch_with_playwright(self, url: str, country_cfg: CountryConfig) -> str:
+        # A country shares one Google session. Serialise its updates so concurrent
+        # searches cannot overwrite newer cookies with an older snapshot.
+        lock = _session_locks.setdefault(country_cfg.country_code or country_cfg.gl.upper(), asyncio.Lock())
+        async with lock:
+            return await self._fetch_in_session(url, country_cfg)
+
+    async def _fetch_in_session(self, url: str, country_cfg: CountryConfig) -> str:
         """Fetch a URL using headless Chromium with stealth, returning fully rendered HTML."""
         browser = await _get_browser()
-        ua = get_random_ua()
+        country = country_cfg.country_code or country_cfg.gl.upper()
+        store = GoogleSessionStore(settings.BROWSER_STATE_DIR)
+        profile = store.load(country)
+        ua = profile['user_agent'] if profile else get_random_ua()
+        if profile:
+            logger.debug('Przywrócono zapisaną sesję Google dla kraju %s.', country)
 
         context = await browser.new_context(
             user_agent=ua,
-            locale=f"{country_cfg.hl}-{country_cfg.gl.upper()}",
+            locale=f"{country_cfg.hl}-{country}",
             timezone_id=country_cfg.timezone,
             viewport={"width": 1920, "height": 1080},
             screen={"width": 1920, "height": 1080},
@@ -192,14 +203,8 @@ class GoogleShoppingScraper:
             },
             java_script_enabled=True,
             bypass_csp=True,
+            **({'storage_state': profile['storage_state']} if profile else {}),
         )
-
-        # Set consent cookies to bypass GDPR banners
-        await context.add_cookies([
-            {"name": "CONSENT", "value": "YES+cb.20231231-04-p0.en+FX+130", "domain": ".google.com", "path": "/"},
-            {"name": "SOCS", "value": "CAESEwgDEgk2NjMxNTcxMjAaAmVuIAEaBgiA_LyaBg", "domain": ".google.com", "path": "/"},
-            {"name": "AEC", "value": "AVYB7crSampleCookieValue1234567890abcdef", "domain": ".google.com", "path": "/"},
-        ])
 
         page = await context.new_page()
 
@@ -236,6 +241,9 @@ class GoogleShoppingScraper:
             # Now navigate to shopping
             response = await page.goto(url, wait_until="domcontentloaded", timeout=self._timeout * 1000)
 
+            if urlparse(page.url).hostname == 'consent.google.com':
+                raise VerificationRequiredError('Google wymaga wyboru ustawień prywatności w przeglądarce operatora.')
+
             if response and response.status == 429:
                 self._stats.rate_limited += 1
                 raise RateLimitError("Google returned 429 (rate limited)")
@@ -269,6 +277,10 @@ class GoogleShoppingScraper:
                 )
 
             self._stats.successful += 1
+            try:
+                store.save(country, ua, await context.storage_state(indexed_db=True))
+            except Exception as error:
+                logger.warning("Nie udało się zapisać sesji Google dla kraju %s (%s).", country, type(error).__name__)
             logger.info("Pobrano %d bajtów kodu HTML przez Playwright", len(html))
             return html
 

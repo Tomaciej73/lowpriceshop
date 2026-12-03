@@ -14,6 +14,10 @@ return [
     |--------------------------------------------------------------------------
     */
     'sites' => [
+        'amazon_pl' => [
+            'query_params' => ['tag' => env('AFFILIATE_CODE_AMAZON_PL')],
+            'domains' => ['amazon.pl'],
+        ],
         'amazon' => [
             'query_params' => [
                 'tag' => env('AFFILIATE_CODE_AMAZON_US'),
@@ -32,7 +36,6 @@ return [
                 'amazon.co.jp',
                 'amazon.com.mx',
                 'amazon.nl',
-                'amazon.pl',
                 'amazon.sg',
                 'amazon.se',
                 'amazon.ae',

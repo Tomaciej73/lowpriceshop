@@ -1,0 +1,66 @@
+ZAPAMIETANIE RECZNIE POTWIERDZONEJ SESJI GOOGLE
+
+Google moze ponownie zazadac CAPTCHA. Ta funkcja zachowuje cookies i stan
+przegladarki po restarcie discovery; nie wylacza ani nie rozwiazuje CAPTCHA.
+Potwierdzenie wykonuje operator w widocznej przegladarce. Konto Google nie
+jest wymagane. Weryfikacja powinna korzystac z tego samego wyjscia do sieci
+co discovery na VPS.
+
+1. WDROZENIE NA VPS
+
+W .env projektu ustaw:
+DISCOVERY_BROWSER_STATE_PATH=./.local/google-sessions
+DISCOVERY_BROWSER_STATE_DIR=/app/browser-state
+
+W katalogu projektu na VPS:
+docker compose build app discovery
+docker compose up -d --no-deps --no-build app discovery
+
+Docker utworzy katalog .local/google-sessions. Ten katalog jest poza Git
+i kontekstem budowania obrazu. Sciezki mozna zmienic przez .env.
+
+2. NARZEDZIE OPERATORA NA WINDOWS
+
+W PowerShell, w katalogu lokalnego projektu (wymagany Python 3.10+):
+py -m venv .local\google-verify
+.\.local\google-verify\Scripts\python.exe -m pip install playwright==1.64.1
+.\.local\google-verify\Scripts\python.exe -m playwright install chromium
+
+W osobnym oknie PowerShell otworz tunel do swojego VPS; podstaw login i host:
+ssh -N -D 127.0.0.1:1080 LOGIN@HOST_VPS
+
+Pozostaw tunel otwarty. W pierwszym oknie uruchom:
+.\.local\google-verify\Scripts\python.exe services\discovery\scripts\verify_google.py --country PL --state-dir .local\google-sessions --proxy socks5://127.0.0.1:1080
+
+W otwartej przegladarce wybierz ustawienia prywatnosci, otworz wyniki
+wyszukiwania Google Shopping i rozwiaz CAPTCHA, jezeli sie pojawi.
+Wroc do terminala i nacisnij Enter. Narzedzie zapisze PL.json z prawdziwa
+sesja tej przegladarki. Kazdy kraj ma oddzielny plik (np. GB.json).
+
+3. PRZENIESIENIE SESJI NA VPS
+
+Najpierw w katalogu projektu na VPS zatrzymaj discovery, aby trwajace
+wyszukiwanie nie nadpisalo nowej sesji:
+docker compose stop discovery
+
+Na Windows, w katalogu lokalnego projektu, skopiuj plik; podstaw login,
+host i pelna sciezke katalogu projektu na VPS:
+scp .local\google-sessions\PL.json LOGIN@HOST_VPS:KATALOG_PROJEKTU/.local/google-sessions/PL.json
+
+Na VPS, w katalogu projektu (dla domyslnych sciezek z punktu 1):
+chmod 700 .local/google-sessions
+chmod 600 .local/google-sessions/PL.json
+docker compose up -d --no-deps --no-build discovery
+
+Powtorz wyszukiwanie w aplikacji. Discovery odtwarza zapisany stan i ten sam
+User-Agent. Kolejne udane odpowiedzi aktualizuja sesje. Odpowiedz CAPTCHA
+nie nadpisuje poprzednio zapisanej sesji. W logach DEBUG widac przywrocenie
+sesji kraju; cookies nie sa wypisywane.
+
+Jesli Google znow wymaga potwierdzenia, powtorz punkt 2 i 3. Skopiowany stan
+moze wygasnac albo zostac odrzucony przez Google. Nie ma gwarancji trwalego
+odblokowania automatycznych wyszukiwan.
+
+PLIK SESJI JEST PRYWATNY. Nie wysylaj go do czatu, repozytorium ani obrazu
+Docker. Nie zapisuj go w katalogu publicznym aplikacji. Usuniecie pliku
+resetuje zapisana sesje danego kraju.

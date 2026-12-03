@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     COUNTRIES_FILE: str | None = None
     STORES_FILE: str | None = None
     LOG_LEVEL: str = "INFO"
+    BROWSER_STATE_DIR: str | None = None
 
     @property
     def default_countries_list(self) -> list[str]:
@@ -33,7 +34,7 @@ class Settings(BaseSettings):
             raise PydanticUseDefault()
         return value
 
-    @field_validator("SERPER_API_KEY", "SERPAPI_KEY", "API_KEY", "COUNTRIES_FILE", "STORES_FILE", mode="before")
+    @field_validator("SERPER_API_KEY", "SERPAPI_KEY", "API_KEY", "COUNTRIES_FILE", "STORES_FILE", "BROWSER_STATE_DIR", mode="before")
     @classmethod
     def empty_str_to_none(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value

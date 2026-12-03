@@ -19,6 +19,7 @@ class ProductDiscoveryService
     {
         return \App\Services\Localization\UiMessage::token(match ($reason) {
             'captcha' => 'Google requires CAPTCHA verification',
+            'verification_required' => 'Google requires confirmation in the operator browser',
             'timeout' => 'the search provider exceeded its time limit',
             'rate_limited' => 'the search provider is rate limiting requests',
             'provider_access_denied' => 'the search provider rejected its API key or permissions',
