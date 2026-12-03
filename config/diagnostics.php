@@ -6,6 +6,8 @@ return [
     'show_context' => (bool) env('LOG_SHOW_CONTEXT'),
     'single_line' => (bool) env('LOG_SINGLE_LINE'),
     'time_format' => env('LOG_TIME_FORMAT'),
+    'timestamp_color' => env('LOG_TIMESTAMP_COLOR'),
+    'app_color' => env('LOG_APP_COLOR'),
     'level_colors' => env('LOG_LEVEL_COLORS'),
     'audit_requests' => (bool) env('LOG_HTTP_REQUESTS'),
     'queue_heartbeat_logs' => (bool) env('LOG_QUEUE_HEARTBEATS'),
