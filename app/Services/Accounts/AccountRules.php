@@ -42,6 +42,16 @@ class AccountRules
         return ['required', 'string', 'max:'.config('account_security.name_max'), 'regex:/\A[^\p{Cc}\p{Cf}]*\z/u'];
     }
 
+    public static function fullNameRules(): array
+    {
+        return ['nullable', 'string', 'max:'.config('account_security.name_max'), 'regex:/\A[^\p{Cc}\p{Cf}]*\z/u'];
+    }
+
+    public static function phoneRules(): array
+    {
+        return ['nullable', 'string', 'max:'.config('account_security.phone_max'), 'regex:/\A\+?[0-9][0-9 ()\-.]*[0-9]\z/D'];
+    }
+
     public static function codeRules(): array
     {
         return ['required', 'string', 'regex:/^[0-9]{'.config('account_security.code_length').'}$/D'];

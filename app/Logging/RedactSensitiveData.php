@@ -21,6 +21,9 @@ class RedactSensitiveData
         if ($key !== null && $this->isSensitiveKey($key)) {
             return '[ukryto]';
         }
+        if ($key !== null && preg_match('/(?:^|[_.-])(?:phone|telephone|mobile)(?:$|[_.-])/i', $key)) {
+            return $value === null ? null : '[telefon ukryty]';
+        }
         if ($value instanceof AuditDetails) {
             return $value;
         }
@@ -50,6 +53,9 @@ class RedactSensitiveData
     public function text(string $text, bool $redactPersonalData = true): string
     {
         foreach (['app.key', 'database.connections.mysql.password', 'database.connections.mariadb.password', 'mail.mailers.smtp.password', 'mail.mailers.smtp.username', 'services.discovery.api_key', 'discovery.api_key'] as $name) {
+            if (! $redactPersonalData && $name === 'mail.mailers.smtp.username') {
+                continue;
+            }
             $secret = config($name);
             if (is_string($secret) && $secret !== '') {
                 $text = str_replace($secret, '[ukryto]', $text);
@@ -61,6 +67,7 @@ class RedactSensitiveData
         $text = preg_replace('/((?:password|passwd|secret|token|api_key|authorization|cookie)["\x27]?\s*[:=]\s*)(?:"[^"]*"|\x27[^\x27]*\x27|[^\s,;}]+)/i', '$1[ukryto]', $text);
         $text = preg_replace('/([?&#](?:token|code|email|password|key|api_key)=)[^\s&#"<>]+/i', '$1[ukryto]', $text);
         if ($redactPersonalData) {
+            $text = preg_replace('/((?:phone|telephone|mobile)["\x27]?\s*[:=]\s*)(?:"[^"]*"|\x27[^\x27]*\x27|[+0-9 ()-]+)/i', '$1"[telefon ukryty]"', $text);
             $text = preg_replace('/[A-Z0-9.!#$%&\x27*+\/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i', '[e-mail ukryty]', $text);
             $text = preg_replace('/\b[0-9]{6,8}\b/', '[ukryto]', $text);
         }

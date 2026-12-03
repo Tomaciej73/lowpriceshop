@@ -13,6 +13,10 @@ final readonly class AuditDetails implements JsonSerializable
     {
         $cleaner = app(AuditValues::class);
         $safe = $cleaner->clean($values);
+        if (! array_key_exists('changes', $values)) {
+            $this->values = $safe;
+            return;
+        }
         $changes = [];
         $limit = max(1, (int) config('diagnostics.audit_max_items'));
         foreach (array_slice($values['changes'] ?? [], 0, $limit, true) as $field => $change) {

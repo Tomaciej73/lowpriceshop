@@ -3,13 +3,20 @@
 namespace App\Filament\Traits;
 
 use Filament\Notifications\Notification;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
 trait AccountFeedback
 {
     protected string $accountFeedbackLevel = 'warning';
+
+    protected function accountFailure(Throwable $error): array
+    {
+        $this->accountFeedbackLevel = 'danger';
+        $failure = \App\Services\Mail\MailDeliveryFailure::describe($error);
+        request()->attributes->set('audit.operation_failure.'.$this->getId(), $failure);
+        return $failure;
+    }
 
     public function exception(Throwable $e, $stopPropagation): void
     {
@@ -20,6 +27,5 @@ trait AccountFeedback
         Notification::make()->title($this->accountFeedbackLevel === 'danger' ? __('The operation could not be completed') : __('Check the form'))
             ->body($message)
             ->status($this->accountFeedbackLevel)->send();
-        Log::warning('Odrzucono operację konta: sprawdzenie danych lub limit prób.', ['event' => 'account.validation_failed', 'actor_id' => auth()->id(), 'component' => static::class, 'fields' => array_keys($e->errors())]);
     }
 }

@@ -137,7 +137,7 @@ class VerifyEmail extends AccountAuthPage
         $wasEmailChange = filled($user->pending_email);
         $result = $security->consume(AccountChallenge::VERIFY, $user, $data['code'] ?? null, $token);
         if ($result['result'] !== 'success') {
-            Log::warning('Odrzucono próbę potwierdzenia adresu e-mail.', ['user_id' => $user->id, 'reason' => $result['result']]);
+            Log::warning('Odrzucono próbę potwierdzenia adresu e-mail.', ['event' => 'account.verification_rejected', 'user_id' => $user->id, 'reason' => $result['result']]);
             $message = match ($result['result']) {
                 'locked' => __('Too many incorrect codes. Request a new code.'),
                 'invalid' => __('The code is incorrect.'),
@@ -169,8 +169,8 @@ class VerifyEmail extends AccountAuthPage
         try {
             $remaining = app(AccountSecurity::class)->issue($user, AccountChallenge::VERIFY);
         } catch (Throwable $e) {
-            $this->accountFeedbackLevel = 'danger';
-            Log::error('Nie udało się ponownie zlecić wysyłki kodu konta.', ['event' => 'account.resend_failed', 'user_id' => $user->id, ...\App\Services\Mail\MailDeliveryFailure::describe($e)]);
+            $failure = $this->accountFailure($e);
+            Log::error('Nie udało się ponownie zlecić wysyłki kodu konta.', ['event' => 'account.resend_failed', 'user_id' => $user->id, ...$failure]);
             throw ValidationException::withMessages(['data.code' => __('We could not prepare the activation email. Please try again later.')]);
         }
         if ($remaining > 0) {

@@ -64,10 +64,16 @@ class LogMessageResource extends Resource
                     ->color('gray')
                     ->visibleFrom('md'),
                 TextColumn::make('context.actor_id')
-                    ->label(__('User'))
-                    ->getStateUsing(fn (LogMessage $record) => data_get($record->context, 'actor_id') ?? data_get($record->context, 'user_id'))
-                    ->formatStateUsing(fn ($state, LogMessage $record): string => filled(data_get($record->context, 'audit.actor.name'))
-                        ? data_get($record->context, 'audit.actor.name').' (#'.$state.')' : '#'.$state)
+                    ->label(__('Initiator'))
+                    ->getStateUsing(fn (LogMessage $record): string => is_array($person = data_get($record->context, 'audit.actor'))
+                        ? app(\App\Services\Diagnostics\AuditPresentation::class)->identityLabel($person).(isset($person['id']) ? ' (#'.$person['id'].')' : '')
+                        : (data_get($record->context, 'event') === 'auth.failed' ? __('Unidentified visitor') : (data_get($record->context, 'actor_id') ? '#'.data_get($record->context, 'actor_id') : __('Identity not recorded'))))
+                    ->description(fn (LogMessage $record): ?string => data_get($record->context, 'audit.actor.email'))
+                    ->wrap()
+                    ->toggleable(),
+                TextColumn::make('context.audit.result.status')->label(__('Outcome'))->badge()
+                    ->formatStateUsing(fn ($state): string => app(\App\Services\Diagnostics\AuditPresentation::class)->statusLabel($state))
+                    ->color(fn ($state): string => match ($state) { 'succeeded' => 'success', 'failed' => 'danger', 'rejected', 'blocked' => 'warning', default => 'gray' })
                     ->toggleable(),
                 TextColumn::make('context.delivery_id')->label(__('Delivery reference'))->toggleable(),
                 TextColumn::make('context.request_id')->label(__('Request reference'))->limit(14)->copyable()->toggleable(isToggledHiddenByDefault: true),

@@ -6,7 +6,6 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\Log;
-use Laravel\Sanctum\PersonalAccessToken;
 use App\Models\ProductTag;
 
 class AuditTrail
@@ -31,10 +30,10 @@ class AuditTrail
         $label = $model instanceof ProductTag ? 'produkt #'.$model->taggable_id.' / etykieta #'.$model->tag_id
             : (string) ($model->getAttribute('name') ?? $model->getAttribute('title') ?? $model->getKey());
         $this->record('model.'.$action, class_basename($model), $id, $label,
-            $before, $after, $model->getConnection());
+            $before, $after, $model->getConnection(), $model instanceof \App\Models\User ? app(AuditIdentity::class)->snapshot($model, false) : null);
     }
 
-    public function record(string $event, string $entity, int|string|null $id, string $label, ?array $before, ?array $after, Connection $connection): void
+    public function record(string $event, string $entity, int|string|null $id, string $label, ?array $before, ?array $after, Connection $connection, ?array $subject = null): void
     {
         if (! config('diagnostics.audit_models')) {
             return;
@@ -45,17 +44,18 @@ class AuditTrail
         }
         // Capture the actor and values now, before another save, logout or commit
         // can change the model instance or the authenticated user.
-        $user = auth()->user();
-        $actor = $user ? ['type' => 'user', 'id' => $user->getAuthIdentifier(), 'name' => $user->name, 'role' => $user->role?->value]
-            : ['type' => app()->runningInConsole() && ! request()->route() ? 'system' : 'guest', 'id' => null, 'name' => null];
+        $actor = app(AuditIdentity::class)->current();
         $operation = match ($event) {
             'model.created' => 'create', 'model.deleted' => 'delete', default => 'update',
         };
         $details = new AuditDetails([
             'operation' => $operation, 'occurred_at' => now()->toIso8601String(),
-            'actor' => $actor, 'entity' => ['type' => $entity, 'id' => $id, 'name' => $label],
-            'source' => ['route' => request()->route()?->getName(), 'ip' => request()->route() ? request()->ip() : null,
-                'access_id' => $user?->currentAccessToken() instanceof PersonalAccessToken ? $user->currentAccessToken()->getKey() : null],
+            'actor' => $actor, 'subject' => $subject, 'entity' => ['type' => $entity, 'id' => $id, 'name' => $label],
+            'intent' => ['action' => $operation, 'description' => match ($operation) {
+                'create' => 'Utworzenie rekordu', 'delete' => 'Usunięcie rekordu', default => 'Zmiana danych rekordu',
+            }, 'requested_calls' => app(AuditEvent::class)->requestedAction()],
+            'result' => ['status' => 'succeeded', 'description' => 'Operacja została zapisana i zatwierdzona.'],
+            'source' => app(AuditEvent::class)->source(),
             'before' => $before, 'after' => $after, 'changes' => $changes,
         ]);
         $entityName = match ($entity) {
@@ -64,7 +64,7 @@ class AuditTrail
             'PersonalAccessToken' => 'klucz API', 'AppSettings' => 'ustawienia aplikacji', default => 'rekord',
         };
         $verb = match ($operation) { 'create' => 'Utworzono', 'delete' => 'Usunięto', default => 'Zmieniono' };
-        $who = $user ? $user->name.' (#'.$user->getAuthIdentifier().')' : ($actor['type'] === 'system' ? 'system' : 'gość');
+        $who = app(AuditIdentity::class)->label($actor).($actor['id'] !== null ? ' (#'.$actor['id'].')' : '');
         $message = $verb.' '.$entityName.' „'.$label.'”'.($id !== null ? ' (#'.$id.')' : '').'. Wykonawca: '.$who.'.';
         $context = ['event' => $event, 'actor_id' => $actor['id'], 'entity' => $entity, 'entity_id' => $id,
             'changed_fields' => array_keys($changes), 'request_id' => Context::get('request_id'), 'audit' => $details];

@@ -47,8 +47,8 @@ class ForgotPassword extends AccountAuthPage
         try {
             app(AccountMailOutbox::class)->ensureMailAvailable();
         } catch (Throwable $e) {
-            $this->accountFeedbackLevel = 'danger';
-            Log::error('Reset hasła jest niedostępny z powodu konfiguracji poczty.', ['event' => 'account.mail_unavailable', ...MailDeliveryFailure::describe($e)]);
+            $failure = $this->accountFailure($e);
+            Log::error('Reset hasła jest niedostępny z powodu konfiguracji poczty.', ['event' => 'account.mail_unavailable', ...$failure]);
             throw ValidationException::withMessages(['data.email' => __('Email is temporarily unavailable. Please try again later or contact support.')]);
         }
         try {

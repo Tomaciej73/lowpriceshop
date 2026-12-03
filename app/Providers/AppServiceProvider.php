@@ -49,6 +49,8 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        $this->app->scoped(\App\Services\Diagnostics\AuditIdentity::class);
+        $this->app->singleton(\App\Services\Diagnostics\QueueAudit::class);
         // Convert scraped pages to UTF-8 before they are cached (#203).
         $this->app->bind(WebScraperHttp::class, Utf8WebScraperHttp::class);
 
@@ -60,6 +62,7 @@ class AppServiceProvider extends ServiceProvider
         // preference before Filament caches form actions, tables and filters.
         Livewire::componentHook(\Livewire\Features\SupportLocales\SupportLocales::class);
         Livewire::componentHook(\App\Livewire\Hooks\LocalizeComponent::class);
+        Livewire::componentHook(\App\Livewire\Hooks\AuditComponentFailure::class);
     }
 
     public function boot(): void

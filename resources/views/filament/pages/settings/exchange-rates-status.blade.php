@@ -19,21 +19,29 @@
             {{ __('All of your stores use :currency, so nothing needs converting.', ['currency' => $target]) }}
         </p>
     @else
-        <table class="w-full max-w-xl text-left">
+        <p class="mb-3 text-gray-500 dark:text-gray-400">
+            {{ __('Currencies come from your saved store settings, including stores without products. Prices are converted to :currency.', ['currency' => $target]) }}
+        </p>
+        <div class="overflow-x-auto">
+        <table class="w-full text-left">
             <thead class="text-gray-500 dark:text-gray-400">
                 <tr>
                     <th class="py-1 pr-4 font-medium">{{ __('Currency') }}</th>
                     <th class="py-1 pr-4 font-medium">{{ __('Rate') }}</th>
                     @if ($isRemote)
-                        <th class="py-1 pr-4 font-medium">{{ __('As of') }}</th>
-                        <th class="py-1 font-medium">{{ __('Days stored') }}</th>
+                        <th class="py-1 pr-4 font-medium">{{ __('Rate date') }}</th>
+                        <th class="py-1 pr-4 font-medium">{{ __('Last checked') }}</th>
+                        <th class="py-1 font-medium">{{ __('Stored daily rates') }}</th>
                     @endif
                 </tr>
             </thead>
             <tbody>
                 @foreach ($rows as $row)
                     <tr class="border-t border-gray-200 dark:border-white/10">
-                        <td class="py-1 pr-4 font-medium">{{ $row['currency'] }}</td>
+                        <td class="py-2 pr-4 font-medium">
+                            {{ $row['currency'] }}
+                            <span class="block text-xs font-normal text-gray-500 dark:text-gray-400">{{ implode(', ', $row['store_names']) }}</span>
+                        </td>
                         <td class="py-1 pr-4">
                             @if ($row['rate'] === null)
                                 <span class="text-danger-600 dark:text-danger-400">
@@ -44,16 +52,27 @@
                             @endif
                         </td>
                         @if ($isRemote)
-                            <td class="py-1 pr-4">{{ $row['date'] ?? '-' }}</td>
+                            <td class="py-1 pr-4 whitespace-nowrap">{{ $row['date'] ?? '-' }}</td>
+                            <td class="py-1 pr-4">
+                                <span class="whitespace-nowrap">{{ $row['checked_at'] ? \Carbon\Carbon::parse($row['checked_at'])->timezone(config('app.timezone'))->format('Y-m-d H:i:s') : __('No check recorded') }}</span>
+                                @if ($row['fetch_error'])
+                                    <span class="block text-xs text-danger-600 dark:text-danger-400">{{ __('The last check failed. Any previously saved rates remain in use.') }}</span>
+                                @endif
+                            </td>
                             <td class="py-1">{{ $row['days'] }}</td>
                         @endif
                     </tr>
                 @endforeach
             </tbody>
         </table>
+        </div>
         @if ($isRemote)
             <p class="mt-2 text-gray-500 dark:text-gray-400">
-                {{ __('Rates are fetched every day. Prices from before the first stored rate use the oldest rate available.') }}
+                {{ __('Automatic checks: :schedule.', ['schedule' => \App\Services\Helpers\ScheduleHelper::parseCronExpression(config('exchange_rates.refresh_schedule'))]) }}
+                {{ __('The rate date is the publication date. Reference rates may stay unchanged between checks, especially on weekends and holidays.') }}
+            </p>
+            <p class="mt-2 text-gray-500 dark:text-gray-400">
+                {{ __('Stored daily rates is the number of dates in the rate history, not the refresh interval. Prices older than the history use the oldest available rate.') }}
             </p>
         @endif
     @endif

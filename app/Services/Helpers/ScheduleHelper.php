@@ -105,9 +105,14 @@ class ScheduleHelper
             // 24h default.
             ->withoutOverlapping(5);
         // Fetch exchange rates for currency conversion. The command does nothing while
-        // conversion is off. The ECB publishes its daily rates at around 16:00 CET. It runs
-        // in the background: a cache rebuild after new rates would delay the minute scrape.
-        $schedule->command(FetchExchangeRates::COMMAND)->dailyAt('17:00')->withoutOverlapping(30)->runInBackground();
+        // conversion is off. Checking hourly also catches publications later than usual.
+        // The providers still publish daily reference rates. Run in the background so
+        // a cache rebuild after new rates does not delay the minute scrape.
+        $schedule->command(FetchExchangeRates::COMMAND)
+            ->cron(config('exchange_rates.refresh_schedule'))
+            ->timezone(config('app.timezone'))
+            ->withoutOverlapping(30)
+            ->runInBackground();
         // Prune old log messages
         $schedule->command('model:prune', ['--model' => [LogMessage::class]])->daily();
         // Also remove old file logs when the daily channel has been disabled.

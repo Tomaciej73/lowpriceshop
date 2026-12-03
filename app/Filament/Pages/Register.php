@@ -11,6 +11,7 @@ use App\Services\Accounts\AccountRules;
 use App\Services\Accounts\AccountMailOutbox;
 use Filament\Forms\Components\Component;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Form;
 use Filament\Http\Responses\Auth\Contracts\RegistrationResponse;
 use Filament\Pages\Auth\Register as BaseRegister;
 use Illuminate\Database\Eloquent\Model;
@@ -53,8 +54,8 @@ class Register extends BaseRegister
                 return $user;
             });
         } catch (\Throwable $e) {
-            $this->accountFeedbackLevel = 'danger';
-            Log::error('Nie udało się przygotować aktywacji nowego konta.', ['event' => 'account.registration_mail_failed', ...\App\Services\Mail\MailDeliveryFailure::describe($e)]);
+            $failure = $this->accountFailure($e);
+            Log::error('Nie udało się przygotować aktywacji nowego konta.', ['event' => 'account.registration_mail_failed', ...$failure]);
             throw ValidationException::withMessages(['data.email' => __('We could not prepare the activation email. Please try again later.')]);
         }
         app(AccountSecurity::class)->rememberPending($user);
@@ -69,6 +70,20 @@ class Register extends BaseRegister
     {
         return TextInput::make('name')->label(__('Display name'))->rules(AccountRules::nameRules())->required()
             ->maxLength(config('account_security.name_max'))->dehydrateStateUsing(fn ($state) => trim($state))->autofocus();
+    }
+
+    public function form(Form $form): Form
+    {
+        return $form->schema([
+            $this->getNameFormComponent(),
+            TextInput::make('full_name')->label(__('Full name'))->autocomplete('name')
+                ->maxLength(config('account_security.name_max'))->rules(AccountRules::fullNameRules())
+                ->dehydrateStateUsing(fn ($state): ?string => filled($state) ? trim($state) : null),
+            TextInput::make('phone')->label(__('Phone number'))->type('tel')->autocomplete('tel')
+                ->maxLength(config('account_security.phone_max'))->rules(AccountRules::phoneRules())
+                ->dehydrateStateUsing(fn ($state): ?string => filled($state) ? trim($state) : null),
+            $this->getEmailFormComponent(), $this->getPasswordFormComponent(), $this->getPasswordConfirmationFormComponent(),
+        ]);
     }
 
     protected function getEmailFormComponent(): Component
@@ -94,7 +109,7 @@ class Register extends BaseRegister
     protected function handleRegistration(#[SensitiveParameter] array $data): Model
     {
         $user = $this->getUserModel()::create([
-            ...Arr::only($data, ['name', 'email', 'password']),
+            ...Arr::only($data, ['name', 'full_name', 'phone', 'email', 'password']),
             'role' => Role::User,
         ]);
         $user->forceFill(['ui_theme' => \App\Services\Mail\MailAppearance::normalize(session('ui_theme')), 'ui_locale' => app()->getLocale()])->save();

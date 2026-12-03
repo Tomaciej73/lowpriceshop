@@ -328,8 +328,60 @@ class CurrencyConverterTest extends TestCase
         $this->addExchangeRate('2026-11-13', 1.43);
 
         $this->assertSame([
-            ['currency' => 'EUR', 'rate' => null, 'date' => null, 'days' => 0],
-            ['currency' => 'USD', 'rate' => 1.43, 'date' => '2026-11-13', 'days' => 2],
+            ['currency' => 'EUR', 'rate' => null, 'date' => null, 'days' => 0, 'store_names' => ['Store'], 'checked_at' => null, 'fetch_error' => null],
+            ['currency' => 'USD', 'rate' => 1.43, 'date' => '2026-11-13', 'days' => 2, 'store_names' => ['Store'], 'checked_at' => null, 'fetch_error' => null],
         ], $this->converter->status());
+    }
+
+    public function test_foreign_currencies_come_from_saved_stores_and_are_converted_into_pln(): void
+    {
+        $this->enableCurrencyConversion(currency: 'PLN');
+        $this->storeInCurrency('INR', 'Sklep indyjski');
+        $this->storeInCurrency('ZAR', 'Sklep RPA');
+        $this->storeInCurrency('PLN', 'Sklep polski');
+        $this->addExchangeRate('2026-12-02', 0.043812, base: 'INR', quote: 'PLN');
+        $this->addExchangeRate('2026-12-02', 0.23397, base: 'ZAR', quote: 'PLN');
+        $this->assertSame(['INR', 'ZAR'], $this->converter->neededCurrencies());
+        $this->assertSame(['Sklep indyjski'], $this->converter->status()[0]['store_names']);
+        $this->assertSame(['Sklep RPA'], $this->converter->status()[1]['store_names']);
+        $this->assertSame(4.38, $this->converter->convert(100, 'INR'));
+        $this->assertSame(23.4, $this->converter->convert(100, 'ZAR'));
+        $this->assertSame(1.0, $this->converter->rate('PLN'));
+    }
+
+    public function test_hourly_checks_preserve_daily_history_and_show_failures_without_losing_saved_rates(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-03 12:00:00'));
+        $this->enableCurrencyConversion(currency: 'PLN');
+        $this->storeInCurrency('INR', 'Sklep indyjski');
+        Http::fake([FrankfurterRateSource::BASE_URL.'/*' => Http::sequence()
+            ->push(['rates' => ['2026-12-02' => ['PLN' => 0.043812]]])
+            ->push(['rates' => ['2026-12-02' => ['PLN' => 0.043812]]])
+            ->pushStatus(503)
+            ->push(['rates' => ['2026-12-03' => ['PLN' => 0.044]]]),
+        ]);
+        $this->converter->syncRates();
+        $this->travel(1)->hours();
+        $results = $this->converter->syncRates();
+        $row = $this->converter->status()[0];
+        $this->assertFalse(CurrencyConverter::ratesChanged($results));
+        $this->assertSame(1, $row['days']);
+        $this->assertSame('2026-12-02', $row['date']);
+        $this->assertSame(now()->toIso8601String(), $row['checked_at']);
+        $this->assertNull($row['fetch_error']);
+        $this->travel(1)->hours();
+        $this->converter->syncRates();
+        $row = $this->converter->status()[0];
+        $this->assertStringContainsString('HTTP 503', $row['fetch_error']);
+        $this->assertSame(now()->toIso8601String(), $row['checked_at']);
+        $this->assertSame(0.043812, $row['rate']);
+        $this->assertSame(1, ExchangeRate::count());
+        $this->travel(1)->hours();
+        $this->converter->syncRates();
+        $row = $this->converter->status()[0];
+        $this->assertSame('2026-12-03', $row['date']);
+        $this->assertNull($row['fetch_error']);
+        $this->assertSame(0.044, $row['rate']);
+        $this->assertSame(2, $row['days']);
     }
 }

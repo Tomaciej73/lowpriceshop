@@ -7,6 +7,7 @@ return [
     'resend_seconds' => (int) env('EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS'),
     'email_max' => (int) env('EMAIL_MAX_LENGTH'),
     'name_max' => (int) env('FULL_NAME_MAX_LENGTH'),
+    'phone_max' => (int) env('PHONE_MAX_LENGTH', env('FULL_NAME_MAX_LENGTH')),
     'password_min' => (int) env('PASSWORD_MIN_LENGTH'),
     'password_max' => (int) env('PASSWORD_MAX_LENGTH'),
     'reset_minutes' => (int) env('PASSWORD_RESET_TOKEN_TTL_MINUTES'),

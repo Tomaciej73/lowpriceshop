@@ -73,10 +73,18 @@ class UserResource extends Resource
                     ->columns(2)
                     ->schema([
                         Forms\Components\TextInput::make('name')
-                            ->label(__('Name'))
+                            ->label(__('Display name'))
                             ->rules(AccountRules::nameRules())
                             ->maxLength(config('account_security.name_max'))
                             ->required(),
+                        Forms\Components\TextInput::make('full_name')
+                            ->label(__('Full name'))->autocomplete('name')
+                            ->maxLength(config('account_security.name_max'))->rules(AccountRules::fullNameRules())
+                            ->dehydrateStateUsing(fn ($state): ?string => filled($state) ? trim($state) : null),
+                        Forms\Components\TextInput::make('phone')
+                            ->label(__('Phone number'))->type('tel')->autocomplete('tel')
+                            ->maxLength(config('account_security.phone_max'))->rules(AccountRules::phoneRules())
+                            ->dehydrateStateUsing(fn ($state): ?string => filled($state) ? trim($state) : null),
                         Forms\Components\TextInput::make('email')
                             ->label(__('Email'))
                             ->email()

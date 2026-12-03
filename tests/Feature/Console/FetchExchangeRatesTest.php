@@ -26,7 +26,7 @@ class FetchExchangeRatesTest extends TestCase
         Http::fake();
 
         $this->artisan(FetchExchangeRates::COMMAND)
-            ->expectsOutputToContain('Currency conversion is disabled')
+            ->expectsOutputToContain('Przeliczanie walut jest wyłączone.')
             ->assertExitCode(0);
 
         Http::assertNothingSent();
@@ -38,7 +38,7 @@ class FetchExchangeRatesTest extends TestCase
         $this->enableCurrencyConversion(ExchangeRateProvider::Manual);
 
         $this->artisan(FetchExchangeRates::COMMAND)
-            ->expectsOutputToContain('manual rates')
+            ->expectsOutputToContain('kursów ręcznych')
             ->assertExitCode(0);
 
         Http::assertNothingSent();
@@ -88,7 +88,7 @@ class FetchExchangeRatesTest extends TestCase
         $this->artisan(FetchExchangeRates::COMMAND)->assertExitCode(1);
     }
 
-    public function test_it_is_scheduled_daily(): void
+    public function test_it_is_scheduled_hourly_in_the_application_timezone_without_blocking_other_tasks(): void
     {
         $schedule = new Schedule;
         ScheduleHelper::registerSchedule($schedule);
@@ -98,7 +98,23 @@ class FetchExchangeRatesTest extends TestCase
             ->first(fn (Event $event): bool => str_contains((string) $event->command, FetchExchangeRates::COMMAND));
 
         $this->assertNotNull($event);
-        $this->assertSame('0 17 * * *', $event->expression);
+        $this->assertSame('0 * * * *', $event->expression);
+        $this->assertSame(config('app.timezone'), $event->timezone);
+        $this->assertTrue($event->withoutOverlapping);
         $this->assertTrue($event->runInBackground, 'a cache rebuild must not delay the minute scrape');
+        $cron = new \Cron\CronExpression($event->expression);
+        $this->assertTrue($cron->isDue('2026-12-03 14:00:00', $event->timezone));
+        $this->assertTrue($cron->isDue('2026-12-03 15:00:00', $event->timezone));
+        $this->assertFalse($cron->isDue('2026-12-03 14:05:00', $event->timezone));
+    }
+
+    public function test_the_refresh_schedule_can_be_changed_through_configuration(): void
+    {
+        config(['exchange_rates.refresh_schedule' => '15 */2 * * *']);
+        $schedule = new Schedule;
+        ScheduleHelper::registerSchedule($schedule);
+        $event = collect($schedule->events())
+            ->first(fn (Event $event): bool => str_contains((string) $event->command, FetchExchangeRates::COMMAND));
+        $this->assertSame('15 */2 * * *', $event->expression);
     }
 }

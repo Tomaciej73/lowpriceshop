@@ -180,7 +180,7 @@ class AccountSecurity
                     $current->email_verified_at = now();
                     $current->save();
                     event(new Verified($current));
-                    Log::info('Potwierdzono adres e-mail konta.', ['user_id' => $current->id]);
+                    Log::info('Potwierdzono adres e-mail konta.', ['event' => 'account.email_verified', 'user_id' => $current->id]);
                 } else {
                     $current->password = $password;
                     $current->auth_version++;
@@ -188,7 +188,7 @@ class AccountSecurity
                     $current->save();
                     $this->revokeAccess($current);
                     $this->notice($current, 'password_changed', $current->email);
-                    Log::info('Zresetowano hasło i unieważniono poprzednie sesje konta.', ['user_id' => $current->id]);
+                    Log::info('Zresetowano hasło i unieważniono poprzednie sesje konta.', ['event' => 'account.password_reset', 'user_id' => $current->id]);
                 }
 
                 return ['result' => 'success', 'user' => $current];
@@ -241,7 +241,7 @@ class AccountSecurity
             'context' => ['time' => now()->format('Y-m-d H:i:s T'), 'ip' => request()->ip() ?? __('Unknown'), 'browser' => mb_substr(preg_replace('/[\p{Cc}\p{Cf}]/u', '', (string) request()->userAgent()), 0, 160)],
             ]);
         } catch (\Throwable $e) {
-            Log::error('Nie udało się przygotować powiadomienia o zmianie zabezpieczeń konta.', ['user_id' => $user->id, 'error_type' => $e::class]);
+            Log::error('Nie udało się przygotować powiadomienia o zmianie zabezpieczeń konta.', ['event' => 'account.notice_failed', 'user_id' => $user->id, 'error_type' => $e::class]);
         }
     }
 

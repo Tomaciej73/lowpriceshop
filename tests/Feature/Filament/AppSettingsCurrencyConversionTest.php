@@ -224,4 +224,23 @@ class AppSettingsCurrencyConversionTest extends TestCase
         $this->assertStringNotContainsString('<img', $body);
         $this->assertStringContainsString('&lt;img src=x', $body);
     }
+
+    public function test_the_rate_table_explains_foreign_store_currencies_and_distinguishes_checks_from_history(): void
+    {
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-03 12:00:00'));
+        app()->setLocale('pl');
+        $this->enableCurrencyConversion(currency: 'PLN');
+        $this->storeInCurrency('INR', 'Sklep indyjski');
+        foreach (['2026-11-26', '2026-11-27', '2026-11-30', '2026-12-01', '2026-12-02'] as $date) {
+            $this->addExchangeRate($date, 0.043812, base: 'INR', quote: 'PLN');
+        }
+        Http::fake([FrankfurterRateSource::BASE_URL.'/*' => Http::response(['rates' => ['2026-12-02' => ['PLN' => 0.043812]]])]);
+        Livewire::test(AppSettingsPage::class)->call('fetchExchangeRates')
+            ->assertSee('1 INR = 0.043812 PLN')->assertSee('Sklep indyjski')
+            ->assertSee(__('Rate date'))->assertSee(__('Last checked'))->assertSee(__('Stored daily rates'))
+            ->assertSee('2026-12-03 12:00:00')
+            ->assertSee(__('Automatic checks: :schedule.', ['schedule' => \App\Services\Helpers\ScheduleHelper::parseCronExpression(config('exchange_rates.refresh_schedule'))]))
+            ->assertSee(__('Stored daily rates is the number of dates in the rate history, not the refresh interval. Prices older than the history use the oldest available rate.'));
+        $this->assertSame(5, CurrencyConverter::new()->status()[0]['days']);
+    }
 }

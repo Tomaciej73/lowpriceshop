@@ -32,6 +32,17 @@ class AuditRequest
                 method_exists($error, 'getStatusCode') => $error->getStatusCode(),
                 default => 500,
             };
+            if ($request->route() && ($status >= 500 || in_array($status, [401, 403], true))
+                && ! $request->attributes->get('audit.failure_logged')) {
+                $message = $status >= 500 ? 'Operacja aplikacji zakończyła się błędem.' : 'Odrzucono operację: wymagane logowanie lub uprawnienia.';
+                $context = ['event' => 'operation.failed', 'actor_id' => $request->user()?->getAuthIdentifier(),
+                    'status' => $status, 'error_type' => $error::class];
+                $context['audit'] = app(\App\Services\Diagnostics\AuditEvent::class)->details('operation.failed', $message, $context, [
+                    'result' => ['status' => $status >= 500 ? 'failed' : 'rejected', 'description' => $message,
+                        'reason' => $status === 401 ? 'authentication_required' : ($status === 403 ? 'access_denied' : 'execution_failed')],
+                ]);
+                Log::log($status >= 500 ? 'error' : 'warning', $message, $context);
+            }
             throw $error;
         } finally {
             if (config('diagnostics.audit_requests') && $request->path() !== 'up') {

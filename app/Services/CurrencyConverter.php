@@ -15,6 +15,7 @@ use App\Services\Helpers\SettingsHelper;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -313,16 +314,19 @@ class CurrencyConverter
      */
     public function neededCurrencies(): array
     {
+        return $this->storesByCurrency()->keys()->all();
+    }
+
+    /** Stores configured to use each foreign currency, including stores without listings. */
+    protected function storesByCurrency(): Collection
+    {
         $target = $this->targetCurrency();
 
         return Store::query()
             ->get()
-            ->map(fn (Store $store): string => strtoupper((string) $store->currency))
-            ->filter(fn (string $currency): bool => $currency !== '' && $currency !== $target)
-            ->unique()
-            ->sort()
-            ->values()
-            ->all();
+            ->filter(fn (Store $store): bool => filled($store->currency) && strtoupper($store->currency) !== $target)
+            ->groupBy(fn (Store $store): string => strtoupper($store->currency))
+            ->sortKeys();
     }
 
     /**
@@ -372,6 +376,10 @@ class CurrencyConverter
                 Log::warning('Nie udało się pobrać kursów walut', ['currency' => $currency, 'error' => $e->getMessage()]);
                 $results[$currency] = ['added' => 0, 'changed' => 0, 'error' => $e->getMessage()];
             }
+            Cache::forever($this->syncStatusKey($provider, $currency, $target), [
+                'checked_at' => now()->toIso8601String(),
+                'error' => $results[$currency]['error'],
+            ]);
         }
 
         $this->flush();
@@ -382,30 +390,41 @@ class CurrencyConverter
     /**
      * Per needed currency: the rate in use today and where it comes from, for the settings page.
      *
-     * @return array<int, array{currency: string, rate: ?float, date: ?string, days: int}>
+     * @return array<int, array{currency: string, rate: ?float, date: ?string, days: int, store_names: array, checked_at: ?string, fetch_error: ?string}>
      */
     public function status(): array
     {
         $provider = $this->provider();
         $target = $this->targetCurrency();
 
-        return collect($this->neededCurrencies())
-            ->map(function (string $currency) use ($provider, $target): array {
+        return $this->storesByCurrency()
+            ->map(function (Collection $stores, string $currency) use ($provider, $target): array {
+                $storeNames = $stores->pluck('name')->filter()->unique()->sort()->values()->all();
                 if (! $provider->isRemote()) {
-                    return ['currency' => $currency, 'rate' => $this->manualRates()[$currency] ?? null, 'date' => null, 'days' => 0];
+                    return ['currency' => $currency, 'rate' => $this->manualRates()[$currency] ?? null, 'date' => null, 'days' => 0,
+                        'store_names' => $storeNames, 'checked_at' => null, 'fetch_error' => null];
                 }
 
                 $series = $this->loadSeries($provider, $currency, $target);
                 $count = count($series['dates']);
+                $lastSync = Cache::get($this->syncStatusKey($provider, $currency, $target), []);
 
                 return [
                     'currency' => $currency,
                     'rate' => $count > 0 ? $series['rates'][$count - 1] : null,
                     'date' => $count > 0 ? $series['dates'][$count - 1] : null,
                     'days' => $count,
+                    'store_names' => $storeNames,
+                    'checked_at' => $lastSync['checked_at'] ?? null,
+                    'fetch_error' => $lastSync['error'] ?? null,
                 ];
             })
-            ->all();
+            ->values()->all();
+    }
+
+    protected function syncStatusKey(ExchangeRateProvider $provider, string $base, string $quote): string
+    {
+        return 'exchange-rates:checked:'.$provider->value.':'.$base.':'.$quote;
     }
 
     protected function rateSource(ExchangeRateProvider $provider): RateSource

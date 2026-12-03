@@ -22,6 +22,8 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 /**
  * @property string $name
+ * @property string|null $full_name
+ * @property string|null $phone
  * @property string $email
  * @property array $settings
  * @property Role $role
@@ -38,6 +40,8 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail, Has
      */
     protected $fillable = [
         'name',
+        'full_name',
+        'phone',
         'email',
         'password',
         'settings',

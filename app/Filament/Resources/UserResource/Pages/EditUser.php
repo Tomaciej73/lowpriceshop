@@ -76,8 +76,8 @@ class EditUser extends EditRecord
             } catch (ValidationException $e) {
                 throw ValidationException::withMessages(['data.email' => collect($e->errors())->flatten()->first()]);
             } catch (\Throwable $e) {
-                $this->accountFeedbackLevel = 'danger';
-                Log::error('Nie udało się przygotować potwierdzenia zmiany adresu e-mail.', ['event' => 'account.email_change_failed', 'user_id' => $user->id, ...\App\Services\Mail\MailDeliveryFailure::describe($e)]);
+                $failure = $this->accountFailure($e);
+                Log::error('Nie udało się przygotować potwierdzenia zmiany adresu e-mail.', ['event' => 'account.email_change_failed', 'user_id' => $user->id, ...$failure]);
                 throw ValidationException::withMessages(['data.email' => __('We could not prepare the confirmation email. Your email address has not changed. Please try again later.')]);
             }
             $this->confirmingOwnEmail = $editingOwnAccount;

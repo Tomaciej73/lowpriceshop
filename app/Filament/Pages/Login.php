@@ -42,11 +42,16 @@ class Login extends BaseLogin
             function (User $user) use (&$pending): bool {
                 if (! $user->hasVerifiedEmail()) {
                     $pending = $user;
+                    request()->attributes->set('audit.auth_pending_verification', true);
 
                     return false;
                 }
 
-                return $user->canAccessPanel(Filament::getCurrentPanel());
+                $allowed = $user->canAccessPanel(Filament::getCurrentPanel());
+                if (! $allowed) {
+                    request()->attributes->set('audit.auth_access_denied', true);
+                }
+                return $allowed;
             },
             (bool) ($data['remember'] ?? false),
         );
