@@ -79,6 +79,7 @@ class UserTest extends TestCase
                 'name' => 'Updated Name',
                 'email' => $this->user->email,
                 'password' => 'New-test-password-2026!',
+                'passwordConfirmation' => 'New-test-password-2026!',
                 'current_password' => 'password',
             ])
             ->call('save')

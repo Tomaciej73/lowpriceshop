@@ -6,15 +6,24 @@ window.localizeSelect = localizeSelect;
 window.accountEmailChallenge = (seconds) => ({
     remaining: Number(seconds) || 0,
     timer: null,
+    hashHandler: null,
     async init() {
         this.timer = setInterval(() => { this.remaining = Math.max(0, this.remaining - 1); }, 1000);
+        this.hashHandler = () => this.prepareLinkFromHash();
+        window.addEventListener('hashchange', this.hashHandler);
+        await this.prepareLinkFromHash();
+    },
+    async prepareLinkFromHash() {
         const token = new URLSearchParams(window.location.hash.slice(1)).get('token');
         if (token) {
             window.history.replaceState(null, '', window.location.pathname);
             await this.$wire.prepareLink(token);
         }
     },
-    destroy() { clearInterval(this.timer); },
+    destroy() {
+        clearInterval(this.timer);
+        window.removeEventListener('hashchange', this.hashHandler);
+    },
 });
 
 const clipboard = window.ClipboardJS ? new window.ClipboardJS('.copy-to-clipboard') : null;
@@ -73,6 +82,7 @@ delaySortableTouchDrags();
 document.addEventListener('alpine:init', delaySortableTouchDrags);
 
 document.addEventListener('livewire:init', () => {
+    let refreshingExpiredSession = false;
     Livewire.on('ui-locale-changed', async ({ locale }) => {
         if (! ['pl', 'en'].includes(locale)) return;
         document.documentElement.lang = locale;
@@ -93,6 +103,14 @@ document.addEventListener('livewire:init', () => {
     });
     Livewire.hook('request', ({ fail }) => {
         fail(({ status, preventDefault }) => {
+            if (status === 401 || status === 419) {
+                preventDefault();
+                if (! refreshingExpiredSession) {
+                    refreshingExpiredSession = true;
+                    window.location.reload();
+                }
+                return;
+            }
             if (status < 500 && status !== 429) return;
             preventDefault();
             if (! window.FilamentNotification) return;

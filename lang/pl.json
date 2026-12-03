@@ -1273,5 +1273,12 @@
     "Found :count result via :source|Found :count results via :source": "Znaleziono :count wynik ze źródła :source|Znaleziono :count wyniki ze źródła :source|Znaleziono :count wyników ze źródła :source",
     "Found :count result via Discovery|Found :count results via Discovery": "Znaleziono :count ofertę w wyszukiwarce ofert|Znaleziono :count oferty w wyszukiwarce ofert|Znaleziono :count ofert w wyszukiwarce ofert",
     "Found :count result via SearchXNG|Found :count results via SearchXNG": "Znaleziono :count wynik przez SearXNG|Znaleziono :count wyniki przez SearXNG|Znaleziono :count wyników przez SearXNG",
-    "Stopping search after finding :count priced result|Stopping search after finding :count priced results": "Zatrzymuję wyszukiwanie po znalezieniu :count oferty z ceną|Zatrzymuję wyszukiwanie po znalezieniu :count ofert z ceną|Zatrzymuję wyszukiwanie po znalezieniu :count ofert z ceną"
+    "Stopping search after finding :count priced result|Stopping search after finding :count priced results": "Zatrzymuję wyszukiwanie po znalezieniu :count oferty z ceną|Zatrzymuję wyszukiwanie po znalezieniu :count ofert z ceną|Zatrzymuję wyszukiwanie po znalezieniu :count ofert z ceną",
+    "Leave blank to keep your current password.": "Pozostaw puste, aby zachować obecne hasło.",
+    "Confirm new password": "Powtórz nowe hasło",
+    "The current password is incorrect.": "Obecne hasło jest nieprawidłowe.",
+    "This link belongs to another account. Sign out and open it again.": "Ten link dotyczy innego konta. Wyloguj się i otwórz go ponownie.",
+    "To confirm the address change, enter your current account password. If you also changed your password, enter the new password.": "Aby potwierdzić zmianę adresu, wpisz aktualne hasło do konta. Jeśli zmieniono również hasło, wpisz nowe hasło.",
+    "Sign in to enter your confirmation code. If you are changing your email address, use your current address and current password. The new address will work after confirmation.": "Zaloguj się, aby wpisać kod potwierdzający. Jeśli zmieniasz adres e-mail, użyj dotychczasowego adresu i aktualnego hasła. Nowy adres zacznie działać po potwierdzeniu.",
+    "Enter the code on the email confirmation screen in account settings, or open the link below. Until confirmation, sign in with your current email address. Changing only your email address does not change your password.": "Wpisz kod na ekranie potwierdzenia adresu e-mail w ustawieniach konta lub otwórz poniższy link. Do czasu potwierdzenia loguj się dotychczasowym adresem e-mail. Sama zmiana adresu nie zmienia hasła."
 }

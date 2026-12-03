@@ -32,6 +32,8 @@ class EditUser extends EditRecord
 
     protected bool $signedOut = false;
 
+    protected bool $confirmingOwnEmail = false;
+
     public function save(bool $shouldRedirect = true, bool $shouldSendSavedNotification = true): void
     {
         $this->data['email'] = AccountRules::email($this->data['email'] ?? '');
@@ -41,6 +43,8 @@ class EditUser extends EditRecord
     protected function mutateFormDataBeforeSave(array $data): array
     {
         $this->requestedEmail = null;
+        $this->confirmingOwnEmail = false;
+        $this->signedOut = false;
         $email = AccountRules::email($data['email'] ?? '');
         if ($email !== AccountRules::email($this->getRecord()->email)) {
             if ($email !== $this->getRecord()->pending_email) {
@@ -58,6 +62,7 @@ class EditUser extends EditRecord
     {
         /** @var User $user */
         $user = $this->getRecord();
+        $editingOwnAccount = $user->id === auth()->id();
         $security = app(AccountSecurity::class);
         if ($this->changedPassword) {
             $user->forceFill(['auth_version' => (int) $user->auth_version + 1, 'remember_token' => Str::random(60)])->save();
@@ -75,15 +80,18 @@ class EditUser extends EditRecord
                 Log::error('Nie udało się przygotować potwierdzenia zmiany adresu e-mail.', ['event' => 'account.email_change_failed', 'user_id' => $user->id, ...\App\Services\Mail\MailDeliveryFailure::describe($e)]);
                 throw ValidationException::withMessages(['data.email' => __('We could not prepare the confirmation email. Your email address has not changed. Please try again later.')]);
             }
-            if ($user->id === auth()->id()) {
-                $security->rememberPending($user);
-            }
+            $this->confirmingOwnEmail = $editingOwnAccount;
         }
-        if ($this->changedPassword && $user->id === auth()->id()) {
+        if ($this->changedPassword && $editingOwnAccount) {
             Auth::logout();
             session()->invalidate();
             session()->regenerateToken();
             $this->signedOut = true;
+        }
+        if ($this->confirmingOwnEmail) {
+            // A password change invalidates the signed-in session. Keep only the
+            // confirmation context in the new session, after invalidation.
+            $security->rememberPending($user);
         }
     }
 
@@ -107,11 +115,11 @@ class EditUser extends EditRecord
 
     protected function getRedirectUrl(): ?string
     {
+        if ($this->confirmingOwnEmail) {
+            return route('filament.admin.auth.verify-email');
+        }
         if ($this->signedOut) {
             return route('filament.admin.auth.login');
-        }
-        if ($this->requestedEmail && $this->getRecord()->id === auth()->id()) {
-            return route('filament.admin.auth.verify-email');
         }
 
         return parent::getRedirectUrl();

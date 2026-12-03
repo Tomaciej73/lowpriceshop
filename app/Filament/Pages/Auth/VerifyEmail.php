@@ -11,6 +11,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use SensitiveParameter;
@@ -43,7 +44,12 @@ class VerifyEmail extends AccountAuthPage
             $this->resendAfter = $challenge ? max(0, (int) ceil(now()->diffInSeconds($challenge->sent_at->copy()->addSeconds(config('account_security.resend_seconds'))))) : 0;
         }
         $token = $security->readToken(AccountSecurity::VERIFY_TOKEN);
-        $this->linkReady = $token !== null && $security->activeToken(AccountChallenge::VERIFY, $token) !== null;
+        $challenge = $token !== null ? $security->activeToken(AccountChallenge::VERIFY, $token) : null;
+        if ($challenge && (! Filament::auth()->check() || Filament::auth()->id() === $challenge->user_id)) {
+            $this->linkReady = true;
+            $this->maskedEmail = $security->maskedEmail($challenge->email);
+            $this->isEmailChange = filled($challenge->user?->pending_email);
+        }
     }
 
     public function getHeading(): string|Htmlable
@@ -53,24 +59,45 @@ class VerifyEmail extends AccountAuthPage
 
     protected function fields(): array
     {
-        return [TextInput::make('code')->label($this->isEmailChange ? __('Confirmation code') : __('Activation code'))->required(fn (): bool => ! $this->linkReady)
+        return [TextInput::make('code')->label(fn (): string => $this->isEmailChange ? __('Confirmation code') : __('Activation code'))->required(fn (): bool => ! $this->linkReady)
             ->rules(fn (): array => $this->linkReady ? [] : AccountRules::codeRules())
             ->visible(fn (): bool => ! $this->linkReady)
-            ->extraInputAttributes(['inputmode' => 'numeric', 'autocomplete' => 'one-time-code', 'class' => 'account-code-input'])];
+            ->extraInputAttributes(['inputmode' => 'numeric', 'autocomplete' => 'one-time-code', 'class' => 'account-code-input']),
+            TextInput::make('password')->label(__('Current password'))->password()->autocomplete('current-password')
+                ->rules(['string'])
+                ->maxLength(config('account_security.password_max'))
+                ->required(fn (): bool => $this->requiresPasswordConfirmation())
+                ->visible(fn (): bool => $this->requiresPasswordConfirmation())
+                ->dehydrated(fn (): bool => $this->requiresPasswordConfirmation()),
+        ];
     }
 
     public function canVerify(): bool
     {
-        return app(AccountSecurity::class)->pendingUser() !== null;
+        return app(AccountSecurity::class)->pendingUser() !== null || $this->requiresPasswordConfirmation();
+    }
+
+    public function requiresPasswordConfirmation(): bool
+    {
+        $security = app(AccountSecurity::class);
+        $token = $this->linkReady ? $security->readToken(AccountSecurity::VERIFY_TOKEN) : null;
+        $challenge = $token !== null ? $security->activeToken(AccountChallenge::VERIFY, $token) : null;
+
+        return $challenge !== null && filled($challenge->user?->pending_email)
+            && ! Filament::auth()->check() && $security->pendingUser()?->id !== $challenge->user_id;
     }
 
     public function prepareLink(#[SensitiveParameter] string $token): void
     {
         app(AccountRateLimiter::class)->consume('verify-link', config('account_security.limits.otp'), field: 'data.code');
         $security = app(AccountSecurity::class);
+        $this->linkReady = false;
         $challenge = $security->activeToken(AccountChallenge::VERIFY, $token);
         if (! $challenge) {
             throw ValidationException::withMessages(['data.code' => __('This link is invalid or has expired. Request a new code.')]);
+        }
+        if (Filament::auth()->check() && Filament::auth()->id() !== $challenge->user_id) {
+            throw ValidationException::withMessages(['data.code' => __('This link belongs to another account. Sign out and open it again.')]);
         }
         $security->storeToken(AccountSecurity::VERIFY_TOKEN, $token);
         $this->linkReady = true;
@@ -83,6 +110,20 @@ class VerifyEmail extends AccountAuthPage
         $this->data['code'] = trim((string) data_get($this->data, 'code', ''));
         $security = app(AccountSecurity::class);
         $user = $security->pendingUser();
+        $token = $this->linkReady ? $security->readToken(AccountSecurity::VERIFY_TOKEN) : null;
+        $challenge = $token !== null ? $security->activeToken(AccountChallenge::VERIFY, $token) : null;
+        if ($this->linkReady && ! $challenge) {
+            throw ValidationException::withMessages(['data.code' => __('This link is invalid or has expired. Request a new code.')]);
+        }
+        if ($this->requiresPasswordConfirmation()) {
+            app(AccountRateLimiter::class)->consume('verify-password', config('account_security.limits.login'), userId: $challenge->user_id, field: 'data.password');
+            $data = $this->form->getState();
+            if (! Hash::check($data['password'], $challenge->user->password)) {
+                Log::warning('Odrzucono potwierdzenie zmiany adresu e-mail: nieprawidłowe hasło.', ['event' => 'account.email_change_password_rejected', 'user_id' => $challenge->user_id]);
+                throw ValidationException::withMessages(['data.password' => __('The current password is incorrect.')]);
+            }
+            $user = $challenge->user;
+        }
         if (! $user) {
             $this->redirect(route('filament.admin.auth.login'));
 
@@ -90,8 +131,7 @@ class VerifyEmail extends AccountAuthPage
         }
         app(AccountRateLimiter::class)->consume('verify-otp', config('account_security.limits.otp'), userId: $user->id, field: 'data.code');
         $data = $this->form->getState();
-        $token = $this->linkReady ? $security->readToken(AccountSecurity::VERIFY_TOKEN) : null;
-        if ($token !== null && $security->activeToken(AccountChallenge::VERIFY, $token)?->user_id !== $user->id) {
+        if ($token !== null && $challenge?->user_id !== $user->id) {
             throw ValidationException::withMessages(['data.code' => __('This link is invalid or has expired. Request a new code.')]);
         }
         $wasEmailChange = filled($user->pending_email);
@@ -107,6 +147,7 @@ class VerifyEmail extends AccountAuthPage
             throw ValidationException::withMessages(['data.code' => $message]);
         }
         Filament::auth()->login($result['user']);
+        $this->data['password'] = null;
         session()->regenerate();
         session()->forget([AccountSecurity::PENDING_USER, AccountSecurity::PENDING_VERSION, AccountSecurity::VERIFY_TOKEN, 'url.intended']);
         if ($wasEmailChange) {

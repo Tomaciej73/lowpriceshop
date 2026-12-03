@@ -24,7 +24,11 @@
             <p class="mail-link" style="margin:0 0 16px;color:{{ $palette['accent'] }};font-size:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase">{{ __('Account security') }}</p>
             <h1 class="mail-title mail-heading" style="font-size:28px;line-height:1.25;color:{{ $palette['heading'] }};margin:0 0 22px;font-weight:bold">{{ $messageTitle }}</h1>
             @if (isset($details['code']))
+                @if (($details['verification_reason'] ?? null) === 'email_change')
+                    <p class="mail-text" style="font-size:15px;line-height:1.75;color:{{ $palette['text'] }};margin:0 0 24px">{{ __('Enter the code on the email confirmation screen in account settings, or open the link below. Until confirmation, sign in with your current email address. Changing only your email address does not change your password.') }}</p>
+                @else
                 <p class="mail-text" style="font-size:15px;line-height:1.75;color:{{ $palette['text'] }};margin:0 0 24px">{{ __('Enter this one-time code in the application or open the link below.') }}</p>
+                @endif
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" class="mail-code-panel" style="padding:24px 12px;background-color:{{ $palette['code_background'] }};border:1px solid {{ $palette['code_border'] }};border-radius:12px">
                     <p class="mail-code-label" style="margin:0 0 10px;color:{{ $palette['accent'] }};font-size:12px">{{ __('One-time code') }}</p>
                     <p class="mail-code" style="margin:0;color:{{ $palette['code'] }};font-family:Consolas,monospace;font-size:38px;font-weight:bold;letter-spacing:10px">{{ $details['code'] }}</p>

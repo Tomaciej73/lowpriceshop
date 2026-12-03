@@ -1,7 +1,11 @@
 {{ config('app.name') }} — {{ $messageTitle }}
 
 @if (isset($details['code']))
+@if (($details['verification_reason'] ?? null) === 'email_change')
+{{ __('Enter the code on the email confirmation screen in account settings, or open the link below. Until confirmation, sign in with your current email address. Changing only your email address does not change your password.') }}
+@else
 {{ __('Enter this one-time code in the application or open the link below.') }}
+@endif
 
 {{ $details['code'] }}
 

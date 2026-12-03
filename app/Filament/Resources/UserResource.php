@@ -96,14 +96,24 @@ class UserResource extends Resource
                                 ->action(fn (Pages\EditUser $livewire) => $livewire->resumeEmailConfirmation()),
                         ])->visible(fn (?User $record): bool => $record?->id === auth()->id() && filled($record?->pending_email)),
                         Forms\Components\TextInput::make('password')
-                            ->label(__('Password'))
+                            ->label(fn (string $operation): string => $operation === 'create' ? __('Password') : __('New password'))
                             ->password()
+                            ->autocomplete('new-password')
+                            ->afterStateHydrated(fn (Forms\Components\TextInput $component) => $component->state(null))
+                            ->helperText(fn (string $operation): ?string => $operation === 'edit' ? __('Leave blank to keep your current password.') : null)
                             ->rules(fn ($state): array => filled($state) ? AccountRules::passwordRules() : [])
                             ->dehydrateStateUsing(fn ($state) => Hash::make($state))
                             ->dehydrated(fn ($state) => filled($state))
                             ->required(fn (string $context): bool => $context === 'create'),
+                        Forms\Components\TextInput::make('passwordConfirmation')
+                            ->label(__('Confirm new password'))->password()->autocomplete('new-password')
+                            ->maxLength(config('account_security.password_max'))
+                            ->required(fn (Get $get): bool => filled($get('password')))
+                            ->same('password')->dehydrated(false)
+                            ->visible(fn (string $operation): bool => $operation === 'edit'),
                         Forms\Components\TextInput::make('current_password')
                             ->label(__('Current password'))->password()->dehydrated(false)->nullable()
+                            ->autocomplete('current-password')
                             ->visible(fn (?User $record): bool => $record?->id === auth()->id())
                             ->required(fn (Get $get, ?User $record): bool => $record?->id === auth()->id()
                                 && (filled($get('password')) || AccountRules::email($get('email')) !== $record?->email))
