@@ -7,6 +7,7 @@ use App\Console\Commands\DeliverAccountMessages;
 use App\Console\Commands\FetchAll;
 use App\Console\Commands\FetchDue;
 use App\Console\Commands\FetchExchangeRates;
+use App\Console\Commands\PruneLogFiles;
 use App\Models\UrlResearch;
 use App\Services\PolishCronTranslator;
 use Illuminate\Console\Scheduling\Schedule;
@@ -109,6 +110,13 @@ class ScheduleHelper
         $schedule->command(FetchExchangeRates::COMMAND)->dailyAt('17:00')->withoutOverlapping(30)->runInBackground();
         // Prune old log messages
         $schedule->command('model:prune', ['--model' => [LogMessage::class]])->daily();
+        // Also remove old file logs when the daily channel has been disabled.
+        if (filled(config('diagnostics.file_prune_schedule'))) {
+            $schedule->command(PruneLogFiles::COMMAND)
+                ->cron(config('diagnostics.file_prune_schedule'))
+                ->timezone(config('app.timezone'))
+                ->withoutOverlapping();
+        }
         // Prune search research results.
         $schedule->command('model:prune', ['--model' => [UrlResearch::class]])->daily();
         // Prune expired Sanctum tokens

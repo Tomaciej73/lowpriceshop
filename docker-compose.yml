@@ -1,5 +1,12 @@
+x-logging: &container-logging
+  driver: ${DOCKER_LOG_DRIVER}
+  options:
+    max-size: "${DOCKER_LOG_MAX_SIZE}"
+    max-file: "${DOCKER_LOG_MAX_FILES}"
+
 services:
   app:
+    logging: *container-logging
     image: ${APP_IMAGE}
     pull_policy: build
     restart: ${RESTART_POLICY}
@@ -41,6 +48,7 @@ services:
         condition: service_healthy
 
   database:
+    logging: *container-logging
     image: ${MYSQL_IMAGE}
     restart: ${RESTART_POLICY}
     command: --skip-log-bin
@@ -59,6 +67,7 @@ services:
       start_period: 1m
 
   scraper:
+    logging: *container-logging
     image: ${SCRAPER_IMAGE}
     pull_policy: build
     restart: ${RESTART_POLICY}
@@ -71,6 +80,7 @@ services:
         TZ: ${APP_TIMEZONE}
 
   discovery:
+    logging: *container-logging
     image: ${DISCOVERY_IMAGE}
     pull_policy: build
     restart: ${RESTART_POLICY}
@@ -91,6 +101,7 @@ services:
       - "${APP_BIND_HOST}:${DISCOVERY_PORT}:8000"
 
   searxng:
+    logging: *container-logging
     image: ${SEARXNG_IMAGE}
     restart: ${RESTART_POLICY}
     environment:

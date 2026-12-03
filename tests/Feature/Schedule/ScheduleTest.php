@@ -400,4 +400,17 @@ class ScheduleTest extends TestCase
         $this->assertEquals(1, $urlResearchPruneCount, 'Should have exactly 1 UrlResearch prune task');
         $this->assertEquals(1, $sanctumPruneCount, 'Should have exactly 1 Sanctum prune task');
     }
+
+    public function test_file_log_cleanup_uses_the_configured_schedule_and_timezone(): void
+    {
+        config(['diagnostics.file_prune_schedule' => '17 2 * * *', 'app.timezone' => 'Europe/Warsaw']);
+        $schedule = new Schedule;
+        ScheduleHelper::registerSchedule($schedule);
+        $event = collect($schedule->events())
+            ->first(fn ($event) => str_contains($event->command ?? '', 'cenowiec:prune-log-files'));
+        $this->assertNotNull($event);
+        $this->assertSame('17 2 * * *', $event->expression);
+        $this->assertSame('Europe/Warsaw', $event->timezone);
+        $this->assertTrue($event->withoutOverlapping);
+    }
 }

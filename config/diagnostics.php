@@ -10,6 +10,8 @@ return [
     'audit_requests' => (bool) env('LOG_HTTP_REQUESTS'),
     'queue_heartbeat_logs' => (bool) env('LOG_QUEUE_HEARTBEATS'),
     'schedule_output' => env('SCHEDULE_LOG_OUTPUT'),
+    'file_retention_days' => (int) env('LOG_DAILY_DAYS'),
+    'file_prune_schedule' => env('LOG_FILE_PRUNE_SCHEDULE'),
     'audit_models' => (bool) env('AUDIT_MODELS_ENABLED'),
     'mail_poll_seconds' => (int) env('MAIL_STATUS_POLL_SECONDS'),
     'heartbeat_seconds' => (int) env('QUEUE_HEARTBEAT_SECONDS'),

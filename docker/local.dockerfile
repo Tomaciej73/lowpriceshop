@@ -44,7 +44,6 @@ RUN rm -rf /var/www/html \
         /etc/apache2/sites-available/000-default.conf /etc/apache2/conf-available/other-vhosts-access-log.conf \
     && chmod 0644 /etc/cron.d/schedule-cron \
     && chmod +x /start-app.sh /start-cron.sh /sync-env.sh \
-    && touch /var/log/cron.log \
     && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views \
         storage/framework/testing storage/logs storage/app/public
 
