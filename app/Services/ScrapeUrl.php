@@ -46,7 +46,7 @@ class ScrapeUrl
      * Splits a title on its last separator, eg the ":" in "Wireless Mouse: Amazon.com.au".
      * A dash only counts when surrounded by whitespace so hyphenated words survive.
      */
-    protected const string TITLE_SEPARATOR_PATTERN = '/^(?P<head>.*\S)(?:\s*[|:»·]\s*|\s+[-–—]\s+)(?P<tail>[^|:»·]+?)\s*$/u';
+    protected const string TITLE_SEPARATOR_PATTERN = '/^(?P<head>.*\S)(?:\s*[|:»·]\s*|\s+[-–-]\s+)(?P<tail>[^|:»·]+?)\s*$/u';
 
     /**
      * A segment that is nothing but a hostname, eg "Amazon.com.au" or "www.kogan.com".
@@ -139,7 +139,7 @@ class ScrapeUrl
      * enough: plenty of real products carry it as a model number (eg "Roland SP-404",
      * "Peugeot 404"), so it only counts alongside error wording or as the whole title.
      */
-    protected const string NOT_FOUND_TITLE_PATTERN = '/\bnot\s+found\b|\bdoes\s+not\s+exist\b|\b(?:error|page)\s*[-–—:|]?\s*404\b|\b404\s*[-–—:|]?\s*(?:error|page|not)\b|^\s*404\s*$/i';
+    protected const string NOT_FOUND_TITLE_PATTERN = '/\bnot\s+found\b|\bdoes\s+not\s+exist\b|\b(?:error|page)\s*[-–-:|]?\s*404\b|\b404\s*[-–-:|]?\s*(?:error|page|not)\b|^\s*404\s*$/i';
 
     /**
      * Whole-title matches for block and captcha pages. The match is anchored, so a
@@ -657,7 +657,7 @@ class ScrapeUrl
      * Determine whether a pattern is already wrapped in valid PHP regex delimiters.
      *
      * Accepts a known single-char delimiter (/ # ~ % @ ! |) repeated at the end, or
-     * an opening paired delimiter ( { [ < closed by its partner ) } ] > — in either
+     * an opening paired delimiter ( { [ < closed by its partner ) } ] > - in either
      * case optionally followed by valid modifier letters. A bare pattern that merely
      * starts with a non-alphanumeric char (e.g. `$([0-9.]+)`) is NOT treated as
      * delimited, so it gets wrapped instead of failing preg_* silently.

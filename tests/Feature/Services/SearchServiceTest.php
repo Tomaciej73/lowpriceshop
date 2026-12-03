@@ -228,7 +228,7 @@ class SearchServiceTest extends TestCase
         {
             protected function getHydratedResultData(array $result): array
             {
-                // Windows-1252 curly quote (0x94) — invalid as UTF-8.
+                // Windows-1252 curly quote (0x94) - invalid as UTF-8.
                 return [
                     'price' => 12.0,
                     'image' => null,

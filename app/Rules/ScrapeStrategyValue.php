@@ -23,7 +23,7 @@ use Illuminate\Support\Str;
 class ScrapeStrategyValue implements DataAwareRule, ValidationRule
 {
     /**
-     * Run even when `value` is absent — that is both how a schema_org strategy is
+     * Run even when `value` is absent - that is both how a schema_org strategy is
      * legitimately sent and how a selector with no expression must be caught.
      */
     public bool $implicit = true;

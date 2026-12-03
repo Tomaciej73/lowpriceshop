@@ -192,13 +192,13 @@ class ProductStatsInteractionTest extends TestCase
         $this->setDealScore($product, [
             'score' => 3.0,
             'verdictKey' => 'wait',
-            'verdict' => "Wait — it's expensive right now",
+            'verdict' => "Wait - it's expensive right now",
             'isAllTimeLow' => false,
             'lowConfidence' => false,
         ]);
 
         Livewire::test(ProductStats::class)
-            ->assertSee("Wait — it's expensive right now")
+            ->assertSee("Wait - it's expensive right now")
             ->assertSeeHtml('data-verdict-tone="wait"')
             ->assertDontSeeHtml('data-verdict-tone="great"');
     }

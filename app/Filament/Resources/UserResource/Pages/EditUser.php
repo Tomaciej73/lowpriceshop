@@ -107,7 +107,7 @@ class EditUser extends EditRecord
     {
         if ($this->requestedEmail) {
             return Notification::make()->title(__('Confirm your new email address'))
-                ->body(__('Your current address remains active until you confirm the new address.'))->info()->duration(5000);
+                ->body(__('Your current address remains active until you confirm the new address.'))->info();
         }
 
         return parent::getSavedNotification();

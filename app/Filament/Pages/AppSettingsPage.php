@@ -326,7 +326,7 @@ class AppSettingsPage extends SettingsPage
 
             if (filled($submitted)) {
                 try {
-                    // Already-encrypted value — leave as-is (idempotent).
+                    // Already-encrypted value - leave as-is (idempotent).
                     Crypt::decryptString($submitted);
                 } catch (DecryptException) {
                     data_set($data, $keyPath, Crypt::encryptString($submitted));
@@ -586,7 +586,7 @@ class AppSettingsPage extends SettingsPage
         \Illuminate\Support\Facades\Log::log($failed ? 'warning' : 'info', 'Sprawdzono konfigurację poczty i połączenie TLS.', ['event' => 'mail.diagnostics', 'actor_id' => auth()->id(), 'warnings' => $report['ostrzezenia'], 'tls' => $report['tls'] ?? null]);
         Notification::make()->title($failed ? __('Mail configuration needs attention') : __('SMTP and TLS configuration is valid'))
             ->body($failed ? implode(' ', $report['ostrzezenia']) : __('No email was sent. The connection and server certificate were checked.'))
-            ->status($failed ? 'warning' : 'success')->persistent()->send();
+            ->status($failed ? 'warning' : 'success')->send();
     }
 
     protected function getPushoverSettings(): Section

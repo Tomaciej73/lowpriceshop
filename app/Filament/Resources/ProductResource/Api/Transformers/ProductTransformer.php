@@ -87,7 +87,7 @@ class ProductTransformer extends JsonResource
 
     /**
      * Add `is_current` to every price cache entry. Operates on the serialised array
-     * only — the model's `price_cache` attribute is untouched, so this can never be
+     * only - the model's `price_cache` attribute is untouched, so this can never be
      * written back into the materialised JSON column.
      *
      * @param  array<int, array<string, mixed>>  $priceCache
@@ -109,7 +109,7 @@ class ProductTransformer extends JsonResource
      * The url ids on this product that the current page resolves to.
      *
      * Matching keys off `url_id` rather than normalising `price_cache[].url`, because
-     * that field is `buy_url` — the affiliate-tagged form. eBay's six affiliate params
+     * that field is `buy_url` - the affiliate-tagged form. eBay's six affiliate params
      * are not on the tracking denylist, so normalising it would make `is_current` false
      * for every eBay listing.
      *

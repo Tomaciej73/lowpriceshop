@@ -123,8 +123,8 @@ class MetaExtractionService
 
     /**
      * Run preview-only AI healing for the URL within the remaining budget, recording what
-     * happened on $outcome. Every failure mode — opted out, no provider, no budget left,
-     * provider error, no usable plan — returns null and leaves the deterministic result
+     * happened on $outcome. Every failure mode - opted out, no provider, no budget left,
+     * provider error, no usable plan - returns null and leaves the deterministic result
      * intact, so healing can never turn a working extraction into an error response.
      *
      * @return array{fields: array<string, array<string, mixed>>, extracted: array<string, mixed>, usedBrowser: bool}|null
@@ -183,7 +183,7 @@ class MetaExtractionService
      * The healer reports both as a null config, so the budget is the evidence: an attempt
      * that leaves too little to have started at all is one that spent its whole
      * allowance, which is what a client should report as a timeout. Anything faster
-     * failed for another reason — no provider response, an unusable plan, a bad page.
+     * failed for another reason - no provider response, an unusable plan, a bad page.
      */
     private function healFailureReason(ExtractionBudget $budget): HealingReason
     {

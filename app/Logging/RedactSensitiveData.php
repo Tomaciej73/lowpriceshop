@@ -2,6 +2,7 @@
 
 namespace App\Logging;
 
+use App\Services\Diagnostics\AuditDetails;
 use Monolog\LogRecord;
 use Throwable;
 
@@ -17,8 +18,11 @@ class RedactSensitiveData
         if ($key === 'request_id' && is_string($value) && \Illuminate\Support\Str::isUuid($value)) {
             return $value;
         }
-        if ($key !== null && (preg_match('/(?:password|passwd|secret|token|api[_-]?key|authorization|cookie|payload|body|credentials|snapshot)/i', $key) || in_array($key, ['code', 'code_hash'], true))) {
+        if ($key !== null && $this->isSensitiveKey($key)) {
             return '[ukryto]';
+        }
+        if ($value instanceof AuditDetails) {
+            return $value;
         }
         if ($value instanceof Throwable) {
             return ['type' => $value::class, 'message' => $this->text($value->getMessage()), 'file' => basename($value->getFile()), 'line' => $value->getLine()];
@@ -37,7 +41,13 @@ class RedactSensitiveData
         return is_object($value) ? ['type' => $value::class] : $value;
     }
 
-    public function text(string $text): string
+    public function isSensitiveKey(string $key): bool
+    {
+        $key = strtolower(preg_replace('/(?<=[a-z0-9])([A-Z])/', '_$1', $key));
+        return (bool) preg_match('/password|passwd|secret|token|api[_-]?key|authorization|cookie|payload|body|credentials|snapshot|private[_-]?key|webhook|(?:^|[_.-])(?:code|pin|key|headers?)(?:$|[_.-])/', $key);
+    }
+
+    public function text(string $text, bool $redactPersonalData = true): string
     {
         foreach (['app.key', 'database.connections.mysql.password', 'database.connections.mariadb.password', 'mail.mailers.smtp.password', 'mail.mailers.smtp.username', 'services.discovery.api_key', 'discovery.api_key'] as $name) {
             $secret = config($name);
@@ -50,8 +60,11 @@ class RedactSensitiveData
         $text = preg_replace('/\bAUTH\s+(?:PLAIN|LOGIN)\s+[^\s"<>]+/i', 'AUTH [ukryto]', $text);
         $text = preg_replace('/((?:password|passwd|secret|token|api_key|authorization|cookie)["\x27]?\s*[:=]\s*)(?:"[^"]*"|\x27[^\x27]*\x27|[^\s,;}]+)/i', '$1[ukryto]', $text);
         $text = preg_replace('/([?&#](?:token|code|email|password|key|api_key)=)[^\s&#"<>]+/i', '$1[ukryto]', $text);
-        $text = preg_replace('/[A-Z0-9.!#$%&\x27*+\/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i', '[e-mail ukryty]', $text);
-        $text = preg_replace('/\b(?:[a-f0-9]{64}|[0-9]{6,8})\b/i', '[ukryto]', $text);
+        if ($redactPersonalData) {
+            $text = preg_replace('/[A-Z0-9.!#$%&\x27*+\/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i', '[e-mail ukryty]', $text);
+            $text = preg_replace('/\b[0-9]{6,8}\b/', '[ukryto]', $text);
+        }
+        $text = preg_replace('/\b[a-f0-9]{64}\b/i', '[ukryto]', $text);
 
         return $text;
     }

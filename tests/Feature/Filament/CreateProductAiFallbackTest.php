@@ -70,7 +70,7 @@ class CreateProductAiFallbackTest extends TestCase
     public function test_no_scrape_error_toasts_during_a_healed_create(): void
     {
         // The initial (store-less) scrape would normally toast "Scrape error"; those
-        // intermediate toasts must be suppressed during the create/heal chain — the
+        // intermediate toasts must be suppressed during the create/heal chain - the
         // final outcome (product created, or a form error) is the only feedback.
         $this->mock(AiConfigHealer::class, fn ($m) => $m->shouldReceive('healStoreForUrl')
             ->once()

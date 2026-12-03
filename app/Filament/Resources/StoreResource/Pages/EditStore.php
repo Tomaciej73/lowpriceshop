@@ -234,7 +234,7 @@ class EditStore extends EditRecord
 
         $this->healPreview = null;
 
-        Notification::make()->title(__('Applied to the form — review the fields and Save'))->success()->send();
+        Notification::make()->title(__('Applied to the form - review the fields and Save'))->success()->send();
     }
 
     public function discardSelfHeal(): void

@@ -54,7 +54,7 @@ class HealingContext
      * Fetch the page HTML (static or browser-rendered), retain the raw body for
      * validation, and return a model-friendly view for the agent.
      *
-     * When the context carries a budget, every fetch draws from it — including the ones
+     * When the context carries a budget, every fetch draws from it - including the ones
      * the agent makes through FetchPageHtmlTool, which happen in this process between
      * model calls and so are not covered by the model call's own timeout. Once the
      * budget is gone the fetch throws, which ends the agent loop rather than letting it

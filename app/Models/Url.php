@@ -210,13 +210,13 @@ class Url extends Model
      * Rule: lowercase host without a leading "www.", plus the lowercased path with
      * trailing slashes removed, plus the surviving query parameters sorted and
      * joined. Scheme, port, userinfo and fragment are discarded. Returns an empty
-     * string for anything unparseable — callers must coerce that to NULL before
+     * string for anything unparseable - callers must coerce that to NULL before
      * persisting, or every malformed row would share one key.
      *
      * The tracking-parameter denylist lives in config/url_matching.php. It is
      * internal only: it is never exposed in an API response and has no client-side
      * mirror, so it can be extended freely. Changing it does invalidate every
-     * stored `url_normalized` value — run `urls:renormalize` afterwards.
+     * stored `url_normalized` value - run `urls:renormalize` afterwards.
      */
     public static function normalizeForMatch(string $url): string
     {
@@ -318,7 +318,7 @@ class Url extends Model
      *
      * Writes through the query builder so no model events fire and `updated_at` is
      * left alone. Shared by the backfill migration and the `urls:renormalize`
-     * command, which must be run after any change to the tracking-param denylist —
+     * command, which must be run after any change to the tracking-param denylist -
      * stored keys are computed at save time and go stale otherwise.
      */
     public static function renormalizeAll(): int

@@ -80,11 +80,11 @@
                             @if ($key === 'image' && $isUrl($scrapedVal))
                                 <img src="{{ $scrapedVal }}" alt="" class="h-16 w-16 rounded object-contain bg-white" />
                             @elseif ($key === 'availability' && filled($scrapedVal))
-                                {{ $resolvedStatus->getLabel() }}@if ($matchedRule) <span class="text-gray-400">— {{ __('matched :rule', ['rule' => $matchedRule]) }}</span>@elseif ($isSchemaOrgAvailability) <span class="text-gray-400">— {{ __('inferred from schema.org') }}</span>@elseif ($resolvedStatus === $configuredDefault) <span class="text-gray-400">— {{ __('no match (default)') }}</span>@endif
+                                {{ $resolvedStatus->getLabel() }}@if ($matchedRule) <span class="text-gray-400">- {{ __('matched :rule', ['rule' => $matchedRule]) }}</span>@elseif ($isSchemaOrgAvailability) <span class="text-gray-400">- {{ __('inferred from schema.org') }}</span>@elseif ($resolvedStatus === $configuredDefault) <span class="text-gray-400">- {{ __('no match (default)') }}</span>@endif
                             @elseif (filled($scrapedVal))
                                 <span class="break-words">{{ $scrapedVal }}</span>
                             @else
-                                <span class="text-gray-400">—</span>
+                                <span class="text-gray-400">-</span>
                             @endif
                         </td>
 
@@ -96,7 +96,7 @@
                                 @elseif (filled($aiVal))
                                     <span class="break-words">{{ $aiVal }}</span>
                                 @else
-                                    <span class="text-gray-400">—</span>
+                                    <span class="text-gray-400">-</span>
                                 @endif
                             </td>
                         @endif
@@ -106,8 +106,8 @@
                 @if ($hasAi)
                     <tr class="border-b border-gray-100 dark:border-white/5">
                         <td class="py-2 pr-4 font-medium text-gray-500 dark:text-gray-400">{{ __('Confidence') }}</td>
-                        <td class="py-2 pr-4"><span class="text-gray-400">—</span></td>
-                        <td class="py-2 pr-4">@if (filled(data_get($ai, 'confidence'))){{ number_format((float) data_get($ai, 'confidence'), 2) }}@else<span class="text-gray-400">—</span>@endif</td>
+                        <td class="py-2 pr-4"><span class="text-gray-400">-</span></td>
+                        <td class="py-2 pr-4">@if (filled(data_get($ai, 'confidence'))){{ number_format((float) data_get($ai, 'confidence'), 2) }}@else<span class="text-gray-400">-</span>@endif</td>
                     </tr>
                 @endif
             </tbody>
@@ -139,8 +139,8 @@
                                     <td class="py-2 pr-4">
                                         <x-filament::badge :color="$variant->status->getColor()" :icon="$variant->status->getIcon()">{{ $variant->status->getLabel() }}</x-filament::badge>
                                     </td>
-                                    <td class="py-2 pr-4">{{ $variant->price ?? '—' }}</td>
-                                    <td class="py-2 pr-4 break-all text-gray-500 dark:text-gray-400">{{ $variant->id ?? '—' }}</td>
+                                    <td class="py-2 pr-4">{{ $variant->price ?? '-' }}</td>
+                                    <td class="py-2 pr-4 break-all text-gray-500 dark:text-gray-400">{{ $variant->id ?? '-' }}</td>
                                 </tr>
                             @endforeach
                         </tbody>

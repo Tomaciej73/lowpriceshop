@@ -8,7 +8,7 @@ use JsonSerializable;
 
 /**
  * What AI healing did during one meta-extraction request. Mutable and threaded through
- * the extraction so every path — store-backed and auto-create — reports an outcome,
+ * the extraction so every path - store-backed and auto-create - reports an outcome,
  * including the paths that never reach healing at all.
  *
  * @implements Arrayable<string, mixed>

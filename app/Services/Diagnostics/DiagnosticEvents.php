@@ -4,6 +4,7 @@ namespace App\Services\Diagnostics;
 
 use App\Models\Product;
 use App\Models\ProductSource;
+use App\Models\ProductTag;
 use App\Models\Store;
 use App\Models\Tag;
 use App\Models\Url;
@@ -21,9 +22,12 @@ class DiagnosticEvents
 {
     public static function register(): void
     {
-        foreach ([User::class, Product::class, Store::class, ProductSource::class, Tag::class, Url::class] as $model) {
+        foreach ([User::class, Product::class, Store::class, ProductSource::class, Tag::class, Url::class, ProductTag::class, \Laravel\Sanctum\PersonalAccessToken::class] as $model) {
             $model::observe(ActivityObserver::class);
         }
+        $settingsAudit = new SettingsAudit;
+        Event::listen(\Spatie\LaravelSettings\Events\SavingSettings::class, [$settingsAudit, 'saving']);
+        Event::listen(\Spatie\LaravelSettings\Events\SettingsSaved::class, [$settingsAudit, 'saved']);
         Event::listen(Login::class, fn (Login $event) => Log::info('Użytkownik #'.$event->user->getAuthIdentifier().' zalogował się do aplikacji.', ['event' => 'auth.login', 'actor_id' => $event->user->getAuthIdentifier(), 'guard' => $event->guard]));
         Event::listen(Logout::class, fn (Logout $event) => Log::info('Zakończono sesję'.($event->user ? ' użytkownika #'.$event->user->getAuthIdentifier() : '').'.', ['event' => 'auth.logout', 'actor_id' => $event->user?->getAuthIdentifier(), 'guard' => $event->guard]));
         Event::listen(Failed::class, fn (Failed $event) => Log::warning('Odrzucono próbę logowania'.($event->user ? ' do konta #'.$event->user->getAuthIdentifier() : ': nieprawidłowe dane konta').'.', ['event' => 'auth.failed', 'actor_id' => $event->user?->getAuthIdentifier(), 'guard' => $event->guard]));

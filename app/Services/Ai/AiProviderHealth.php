@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Log;
  *
  * A wedged provider fails the same way for every caller, and each caller pays the full
  * timeout to find out. After enough consecutive failures the breaker opens and callers
- * that cannot afford to wait — the synchronous meta-extraction endpoint — skip the
+ * that cannot afford to wait - the synchronous meta-extraction endpoint - skip the
  * provider outright instead of paying again.
  *
  * Callers who can afford to wait (the admin UI, queued jobs) deliberately do NOT consult

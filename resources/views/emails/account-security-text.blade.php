@@ -1,4 +1,4 @@
-{{ config('app.name') }} — {{ $messageTitle }}
+{{ config('app.name') }} - {{ $messageTitle }}
 
 @if (isset($details['code']))
 @if (($details['verification_reason'] ?? null) === 'email_change')

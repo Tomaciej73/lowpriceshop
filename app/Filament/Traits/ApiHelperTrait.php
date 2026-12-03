@@ -18,15 +18,15 @@ trait ApiHelperTrait
      * Collapse a Spatie filter value back into the single string the caller sent.
      *
      * Spatie splits every filter value on its array delimiter (default ','), so a
-     * value legitimately containing a comma — Amazon's `sprefix=tv,aps,300`, a
-     * faceted `?facets=colour,size` — arrives as an array. The bracket-array form
+     * value legitimately containing a comma - Amazon's `sprefix=tv,aps,300`, a
+     * faceted `?facets=colour,size` - arrives as an array. The bracket-array form
      * `filter[x][]=` nests that a second time. Flattening and rejoining with ','
      * reconstructs the original string exactly, because ',' is precisely what was
      * split on and the split does no trimming or empty-element dropping.
      *
      * Multiple distinct values (`filter[x][]=a&filter[x][]=b`) collapse to "a,b",
      * which callers are expected to reject as unparseable rather than treat as a
-     * match — filtering on two values at once is not a supported query.
+     * match - filtering on two values at once is not a supported query.
      */
     public function filterValueToString(mixed $value): string
     {

@@ -8,7 +8,7 @@
 <div>
     @if ($usedBrowser)
         <p class="mb-3 text-sm text-amber-600 dark:text-amber-400">
-            {{ __('Browser scraping required — applying will set the scraper service to Api.') }}
+            {{ __('Browser scraping required - applying will set the scraper service to Api.') }}
         </p>
     @endif
 
@@ -30,12 +30,12 @@
                             <span class="text-gray-400">{{ $slot['type'] }}</span>
                             <code class="break-all">{{ $slot['value'] }}</code>
                         @else
-                            <span class="text-gray-400">—</span>
+                            <span class="text-gray-400">-</span>
                         @endif
                     </td>
                     <td class="py-2 pr-4">
                         @php $val = $extracted[$key] ?? null; @endphp
-                        @if (filled($val))<span class="break-words">{{ $val }}</span>@else<span class="text-gray-400">—</span>@endif
+                        @if (filled($val))<span class="break-words">{{ $val }}</span>@else<span class="text-gray-400">-</span>@endif
                     </td>
                 </tr>
             @endforeach

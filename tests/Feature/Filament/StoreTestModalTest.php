@@ -272,7 +272,7 @@ class StoreTestModalTest extends TestCase
         Livewire::test(EditStore::class, ['record' => $store->getKey()])
             ->mountAction('test')
             ->call('runScrape', 'https://example.com/p')
-            ->assertSee('Scraped'); // results-table header — only the results table renders this
+            ->assertSee('Scraped'); // results-table header - only the results table renders this
     }
 
     public function test_compare_with_ai_renders_the_ai_column(): void

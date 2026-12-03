@@ -1,9 +1,9 @@
 """Search service -- orchestrates Google Shopping scraping across countries.
 
 Supports multiple backends in priority order:
-1. Serper.dev API (if SERPER_API_KEY configured) — most reliable
+1. Serper.dev API (if SERPER_API_KEY configured) - most reliable
 2. SerpAPI (if SERPAPI_KEY configured)
-3. Playwright headless browser — CAPTCHA and provider failures are reported explicitly
+3. Playwright headless browser - CAPTCHA and provider failures are reported explicitly
 """
 
 from __future__ import annotations
@@ -153,7 +153,7 @@ class SearchService:
     ) -> list[str]:
         """Build a prioritized list of search queries from structured fields.
 
-        Returns queries in cascade order — caller should try each until results
+        Returns queries in cascade order - caller should try each until results
         are found. UPC/EAN is the most precise, then MPN, then brand+model,
         then free-text fallback.
         """

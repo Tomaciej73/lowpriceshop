@@ -118,7 +118,6 @@ class TestNotificationAction extends Action
                     ->body($failed->map(fn (string $error, string $name) => $this->methodLabel($name).': '.
                         ($user->isAdmin() ? $error : __('Ask an administrator to check the settings and logs')))->implode("\n"))
                     ->danger()
-                    ->persistent()
                     ->send();
             }
         });

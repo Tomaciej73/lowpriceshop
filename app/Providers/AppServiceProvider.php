@@ -64,6 +64,7 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        \Filament\Notifications\Notification::configureUsing(fn ($notification) => $notification->duration((int) config('cenowiec.toast_duration_ms')));
         \App\Services\Diagnostics\DiagnosticEvents::register();
         Mail::extend('smtp', fn (array $config) => app(SmtpTransportFactory::class)->create($config));
         Livewire::addPersistentMiddleware([RequireAdministrator::class, RequireActiveAccount::class]);

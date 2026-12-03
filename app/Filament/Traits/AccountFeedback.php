@@ -18,7 +18,7 @@ trait AccountFeedback
         }
         $message = collect($e->errors())->flatten()->first();
         Notification::make()->title($this->accountFeedbackLevel === 'danger' ? __('The operation could not be completed') : __('Check the form'))
-            ->body($message)->duration(5000)
+            ->body($message)
             ->status($this->accountFeedbackLevel)->send();
         Log::warning('Odrzucono operację konta: sprawdzenie danych lub limit prób.', ['event' => 'account.validation_failed', 'actor_id' => auth()->id(), 'component' => static::class, 'fields' => array_keys($e->errors())]);
     }

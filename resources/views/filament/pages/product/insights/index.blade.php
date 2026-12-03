@@ -51,7 +51,7 @@
             </div>
             <div class="pb-ins-hero__price">
                 <div class="pb-ins-hero__amount">{{ $money($insights->bestPrice) }}@if ($bestCache?->hasPriceFactor())<span class="pb-list-unit"> / {{ $bestCache->getUnitOfMeasure() }}</span>@endif<x-price-breakdown-marker :text="$bestCache?->getPriceBreakdownText()" /></div>
-                <div class="pb-panel__sub">{{ __('best at :store', ['store' => $insights->bestStore ?? '—']) }}</div>
+                <div class="pb-panel__sub">{{ __('best at :store', ['store' => $insights->bestStore ?? '-']) }}</div>
             </div>
         </section>
 

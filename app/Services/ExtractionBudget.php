@@ -5,8 +5,8 @@ namespace App\Services;
 /**
  * A wall-clock budget for one meta-extraction request.
  *
- * The endpoint is synchronous and user-facing, so every network call it makes — the
- * scrape, an optional browser re-scrape, and the AI healing agent — has to draw from a
+ * The endpoint is synchronous and user-facing, so every network call it makes - the
+ * scrape, an optional browser re-scrape, and the AI healing agent - has to draw from a
  * single ceiling rather than each enforcing its own timeout. Callers ask for the
  * remaining time and pass it down as a per-call timeout.
  */
@@ -41,7 +41,7 @@ class ExtractionBudget
      * start anything safely.
      *
      * Null rather than a one-second floor: rounding up would hand out time the budget no
-     * longer has, and a 0 timeout means "no timeout" to Guzzle — the exact failure mode
+     * longer has, and a 0 timeout means "no timeout" to Guzzle - the exact failure mode
      * this class exists to prevent. Callers must treat null as "do not start", not as
      * "no limit".
      */

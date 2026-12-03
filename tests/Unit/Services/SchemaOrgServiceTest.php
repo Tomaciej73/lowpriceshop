@@ -70,7 +70,7 @@ class SchemaOrgServiceTest extends TestCase
 
     public function test_parse_schema_org_does_not_flatten_product_fields()
     {
-        // A plain [{Product}] collection must keep the Product node intact —
+        // A plain [{Product}] collection must keep the Product node intact -
         // flattening its fields would destroy the @type match.
         $jsonLd = [[
             '@type' => 'Product',

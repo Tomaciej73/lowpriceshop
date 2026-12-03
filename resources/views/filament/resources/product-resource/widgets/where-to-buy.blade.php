@@ -72,10 +72,10 @@
                                     @endif
                                 </td>
                                 @if ($unit)
-                                    <td class="pb-num pb-where__c-pack" data-label="{{ __('Pack') }}">{{ $row['packPrice'] ?? '—' }}</td>
+                                    <td class="pb-num pb-where__c-pack" data-label="{{ __('Pack') }}">{{ $row['packPrice'] ?? '-' }}</td>
                                 @endif
                                 <td class="pb-num pb-where__c-delta" data-label="{{ __('30 days') }}">
-                                    <span class="pb-list-delta pb-tone-{{ $row['delta30Tone'] }}">{{ $row['delta30'] ?? '—' }}</span>
+                                    <span class="pb-list-delta pb-tone-{{ $row['delta30Tone'] }}">{{ $row['delta30'] ?? '-' }}</span>
                                 </td>
                                 <td class="pb-where__spark-col">
                                     @if ($row['sparkline'])
@@ -136,13 +136,13 @@
                                         @endif
                                     </td>
                                     <td class="pb-num pb-where__c-unit">
-                                        {{ $row['hasVisiblePrice'] ? $row['unitPrice'] : '—' }}
+                                        {{ $row['hasVisiblePrice'] ? $row['unitPrice'] : '-' }}
                                         @if ($page->showsCurrency($row))
                                             <span class="pb-where__currency">{{ $row['currency'] }}</span>
                                         @endif
                                     </td>
                                     @if ($unit)
-                                        <td class="pb-num pb-where__c-pack" data-label="{{ __('Pack') }}">{{ $row['hasVisiblePrice'] ? ($row['packPrice'] ?? '—') : '—' }}</td>
+                                        <td class="pb-num pb-where__c-pack" data-label="{{ __('Pack') }}">{{ $row['hasVisiblePrice'] ? ($row['packPrice'] ?? '-') : '-' }}</td>
                                     @endif
                                     {{-- On a phone the stock label takes the place of the 30-day change, which an out-of-stock row does not have. --}}
                                     <td class="pb-where__c-delta"><span class="pb-pill pb-pill--fair">{{ __($row['cache']->getStockStatusLabel()) }}</span></td>

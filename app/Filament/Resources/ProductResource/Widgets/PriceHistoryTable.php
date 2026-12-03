@@ -208,7 +208,7 @@ class PriceHistoryTable extends Widget implements HasForms, HasTable
                 TextColumn::make('change')->label(__('Change'))->alignEnd()
                     ->state(fn (Price $record): ?float => $this->priceChanges()[$record->getKey()] ?? null)
                     ->formatStateUsing(fn (Price $record, float $state): string => $this->formatChange($record, $state))
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->extraAttributes(fn (Price $record): array => ['class' => 'tabular-nums '.$this->changeClass($this->priceChanges()[$record->getKey()] ?? null)]),
                 TextColumn::make('unit_price')->label(__('Unit price'))->alignEnd()->extraAttributes(['class' => 'tabular-nums'])
                     ->formatStateUsing(fn (Price $record): string => $this->formatPrice($record, 'unit_price')),
@@ -390,7 +390,7 @@ class PriceHistoryTable extends Widget implements HasForms, HasTable
         foreach ($this->getRecord()->urls()->with('store')->get() as $url) {
             /** @var Url $url */
             if ($url->store) {
-                $options[$url->getKey()] = $url->store->name.' ('.$url->store->currency.') — '.Str::limit($url->url, 80);
+                $options[$url->getKey()] = $url->store->name.' ('.$url->store->currency.') - '.Str::limit($url->url, 80);
             }
         }
 

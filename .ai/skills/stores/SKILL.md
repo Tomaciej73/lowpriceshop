@@ -8,7 +8,7 @@ version: 0.1.0
 
 ## Overview
 
-A Store represents a retailer domain (e.g., Amazon, eBay) and holds all configuration for how to scrape product data from that retailer's pages. Stores are the central configuration entity — every URL belongs to a store, and the store's scrape strategy determines how data is extracted.
+A Store represents a retailer domain (e.g., Amazon, eBay) and holds all configuration for how to scrape product data from that retailer's pages. Stores are the central configuration entity - every URL belongs to a store, and the store's scrape strategy determines how data is extracted.
 
 ## Database Schema
 
@@ -32,19 +32,19 @@ A Store represents a retailer domain (e.g., Amazon, eBay) and holds all configur
 
 ### Relationships
 
-- `user()` — BelongsTo `User`
-- `urls()` — HasMany `Url`
-- `products()` — HasManyThrough `Product` (via `Url`)
+- `user()` - BelongsTo `User`
+- `urls()` - HasMany `Url`
+- `products()` - HasManyThrough `Product` (via `Url`)
 
 ### Key Accessors
 
-- `initials` — Auto-generates 2-letter code from name ("Example Store" -> "ES", "Amazon" -> "AM")
-- `domains_html` — Comma-separated domains as HtmlString
-- `scraper_service` — From `settings.scraper_service`, defaults to `http`
-- `scraper_options` — Parses `settings.scraper_service_settings` newline-separated `key=value` pairs into array
-- `test_url` — From `settings.test_url`
-- `locale` — From `settings.locale_settings.locale`, falls back to `CurrencyHelper::getLocale()`
-- `currency` — From `settings.locale_settings.currency`, falls back to `CurrencyHelper::getCurrency()`
+- `initials` - Auto-generates 2-letter code from name ("Example Store" -> "ES", "Amazon" -> "AM")
+- `domains_html` - Comma-separated domains as HtmlString
+- `scraper_service` - From `settings.scraper_service`, defaults to `http`
+- `scraper_options` - Parses `settings.scraper_service_settings` newline-separated `key=value` pairs into array
+- `test_url` - From `settings.test_url`
+- `locale` - From `settings.locale_settings.locale`, falls back to `CurrencyHelper::getLocale()`
+- `currency` - From `settings.locale_settings.currency`, falls back to `CurrencyHelper::getCurrency()`
 
 ### Domain Matching
 
@@ -106,10 +106,10 @@ Each field (title, price, image, availability) has a strategy entry. See the `ur
 }
 ```
 
-- `scraper_service` — `http` (curl, fast) or `api` (browser-based, JS rendering)
-- `scraper_service_settings` — Only used for API scraper. Newline-separated `key=value` options passed to seleniumbase
-- `test_url` — Saved when testing a store via the Test page
-- `locale_settings` — Used by `CurrencyHelper` for price parsing and formatting
+- `scraper_service` - `http` (curl, fast) or `api` (browser-based, JS rendering)
+- `scraper_service_settings` - Only used for API scraper. Newline-separated `key=value` options passed to seleniumbase
+- `test_url` - Saved when testing a store via the Test page
+- `locale_settings` - Used by `CurrencyHelper` for price parsing and formatting
 
 ## Auto Store Creation
 
@@ -120,7 +120,7 @@ Each field (title, price, image, availability) has a strategy entry. See the `ur
 1. `createStoreFromUrl($url)` extracts the host and checks for an existing store via `domainFilter`
 2. If no store exists, it fetches the page HTML and runs `strategyParse()`
 3. `strategyParse()` attempts extraction for title, price, and image in priority order:
-   - **Schema.org** JSON-LD (`@type: Product`) — checked first, most reliable
+   - **Schema.org** JSON-LD (`@type: Product`) - checked first, most reliable
    - **CSS selectors** from `config/price_buddy.php` `auto_create_store_strategies`
    - **Regex patterns** from the same config
 4. If title and price extraction succeed, `getStoreAttributes()` builds the store data
@@ -168,26 +168,26 @@ The store name is set to `ucfirst($host)` (e.g., "Example.com").
 
 ### Form Sections
 
-1. **Basics** — Name (required)
-2. **Domains** — Repeater of domain entries
-3. **Scrape Strategy** — Per-field strategy inputs (title, price, image, availability) built via `HasScraperTrait::makeStrategyInput()`. Each has type select, value input, prepend/append fields. Schema.org type hides value/prepend/append
-4. **Availability Match** — Dynamic form groups for each non-InStock `StockStatus` case. Each has match type (exact/regex) and value. First match wins, with configurable default fallback
-5. **Scraper Service** — HTTP vs API radio with API-only settings textarea
-6. **Locale** — Locale and currency selects
-7. **Cookies** — Cookie string input
-8. **Notes** — RichEditor
+1. **Basics** - Name (required)
+2. **Domains** - Repeater of domain entries
+3. **Scrape Strategy** - Per-field strategy inputs (title, price, image, availability) built via `HasScraperTrait::makeStrategyInput()`. Each has type select, value input, prepend/append fields. Schema.org type hides value/prepend/append
+4. **Availability Match** - Dynamic form groups for each non-InStock `StockStatus` case. Each has match type (exact/regex) and value. First match wins, with configurable default fallback
+5. **Scraper Service** - HTTP vs API radio with API-only settings textarea
+6. **Locale** - Locale and currency selects
+7. **Cookies** - Cookie string input
+8. **Notes** - RichEditor
 
 ### HasScraperTrait
 
 `app/Filament/Concerns/HasScraperTrait.php` provides:
-- `makeStrategyInput($key, $default, $required)` — Creates the type/value/prepend/append field group
-- `getScraperSettings()` — Creates the scraper service section
+- `makeStrategyInput($key, $default, $required)` - Creates the type/value/prepend/append field group
+- `getScraperSettings()` - Creates the scraper service section
 
 ### Actions
 
-- **ImportStoreAction** — Modal with JSON textarea, validates with `ImportStore` rule, creates via `CreateStoreAction`. Keyboard shortcut: `mod+i`
-- **ShareStoreAction** — Modal displaying JSON export (name, slug, domains, scrape_strategy, settings) with copy-to-clipboard
-- **TestAfterEdit trait** — Adds "Save & test" button that redirects to TestStore page after saving
+- **ImportStoreAction** - Modal with JSON textarea, validates with `ImportStore` rule, creates via `CreateStoreAction`. Keyboard shortcut: `mod+i`
+- **ShareStoreAction** - Modal displaying JSON export (name, slug, domains, scrape_strategy, settings) with copy-to-clipboard
+- **TestAfterEdit trait** - Adds "Save & test" button that redirects to TestStore page after saving
 
 ### Test Store Page
 
@@ -208,11 +208,11 @@ Used when adding URLs to products. Validates that:
 ### `ImportStore` (`app/Rules/ImportStore.php`)
 
 Validates JSON import structure requires:
-- `name` — Store name
-- `domains` — Array of domain objects
-- `scrape_strategy.title` — Title strategy with type and value
-- `scrape_strategy.price` — Price strategy with type and value
-- `settings.scraper_service` — Valid `ScraperService` enum value
+- `name` - Store name
+- `domains` - Array of domain objects
+- `scrape_strategy.title` - Title strategy with type and value
+- `scrape_strategy.price` - Price strategy with type and value
+- `settings.scraper_service` - Valid `ScraperService` enum value
 
 ## Factory & Seeding
 
@@ -224,13 +224,13 @@ Validates JSON import structure requires:
 - HTTP scraper service
 
 **States:**
-- `forUrl(string $url)` — Generates name and domains from a URL's hostname
+- `forUrl(string $url)` - Generates name and domains from a URL's hostname
 
 ### `StoreSeeder` (`database/seeders/StoreSeeder.php`)
 
 Loads country-specific store data from `database/seeders/Stores/`:
-- `usa.php` — Amazon US, eBay US
-- `australia.php` — 15 stores including Amazon AU, JB Hi-Fi, Good Guys, BWS, etc.
+- `usa.php` - Amazon US, eBay US
+- `australia.php` - 15 stores including Amazon AU, JB Hi-Fi, Good Guys, BWS, etc.
 
 Each seeder entry includes real-world scrape strategies for that retailer.
 
@@ -272,15 +272,15 @@ livewire(EditStore::class, ['record' => $store->id])
 
 ### Common Issues
 
-**Store not found for a URL** — Check domain registration. The host extracted from the URL must exactly match a `domain` entry in the store's `domains` JSON. Test with `ScrapeUrl::new($url)->getStore()`.
+**Store not found for a URL** - Check domain registration. The host extracted from the URL must exactly match a `domain` entry in the store's `domains` JSON. Test with `ScrapeUrl::new($url)->getStore()`.
 
-**Auto-creation fails** — `AutoCreateStore` requires both title and price extraction to succeed. Test with `AutoCreateStore::new($url)->strategyParse()` to see what was detected. If the page needs JavaScript, auto-creation uses HTTP by default and may fail.
+**Auto-creation fails** - `AutoCreateStore` requires both title and price extraction to succeed. Test with `AutoCreateStore::new($url)->strategyParse()` to see what was detected. If the page needs JavaScript, auto-creation uses HTTP by default and may fail.
 
-**Wrong store matched** — `getStore()` uses `oldest()->first()`, so the earliest-created store with a matching domain wins. Check for duplicate domain entries across stores.
+**Wrong store matched** - `getStore()` uses `oldest()->first()`, so the earliest-created store with a matching domain wins. Check for duplicate domain entries across stores.
 
-**Scraper options not applied** — The `scraper_service_settings` field must be newline-separated `key=value` format. The accessor `scraper_options` parses these. Invalid entries (missing `=`) are silently filtered out.
+**Scraper options not applied** - The `scraper_service_settings` field must be newline-separated `key=value` format. The accessor `scraper_options` parses these. Invalid entries (missing `=`) are silently filtered out.
 
-**Locale/currency issues** — If prices display incorrectly, check `settings.locale_settings` on the store. `CurrencyHelper::toFloat()` uses locale-aware parsing. A store with `en_US` locale parses `1,234.56` differently than `de_DE` which expects `1.234,56`.
+**Locale/currency issues** - If prices display incorrectly, check `settings.locale_settings` on the store. `CurrencyHelper::toFloat()` uses locale-aware parsing. A store with `en_US` locale parses `1,234.56` differently than `de_DE` which expects `1.234,56`.
 
 ### Tinker Debugging
 
@@ -302,5 +302,5 @@ ScrapeUrl::new('https://example.com/product')->scrape(['store' => $store]);
 
 ## Additional Resources
 
-- **`references/store-data-examples.md`** — Real-world store configuration examples from seeders
-- **`url-scraping` skill** — Complete documentation on scrape strategy types, selector syntax, and the scraping pipeline
+- **`references/store-data-examples.md`** - Real-world store configuration examples from seeders
+- **`url-scraping` skill** - Complete documentation on scrape strategy types, selector syntax, and the scraping pipeline

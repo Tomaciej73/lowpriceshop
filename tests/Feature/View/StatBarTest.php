@@ -50,7 +50,7 @@ class StatBarTest extends TestCase
     {
         $html = $this->renderStatBar(['potentialSavings' => null]);
 
-        $this->assertStringContainsString('—', $html);
+        $this->assertStringContainsString('-', $html);
         $this->assertStringContainsString('more than one currency', $html);
         $this->assertStringNotContainsString('0.00', $html);
     }

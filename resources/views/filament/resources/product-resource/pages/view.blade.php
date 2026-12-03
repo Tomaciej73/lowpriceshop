@@ -191,7 +191,7 @@
                                     <dd>{{ $latest->getUnitOfMeasurePlural() }}</dd>
                                 @endif
                                 <dt>{{ __('Next check') }}</dt>
-                                <dd>{{ $nextCheck ?? ($record->paused ? __('Paused') : '—') }}</dd>
+                                <dd>{{ $nextCheck ?? ($record->paused ? __('Paused') : '-') }}</dd>
                                 <dt>{{ __('Tracking since') }}</dt>
                                 <dd>{{ $record->created_at->locale(app()->getLocale())->isoFormat('D MMM YYYY') }}</dd>
                             </dl>

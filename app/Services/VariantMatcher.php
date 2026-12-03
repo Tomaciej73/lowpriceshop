@@ -121,7 +121,7 @@ class VariantMatcher
         $values = $variant->options;
 
         if ($values === []) {
-            $values = preg_split('~\s*[/,|]\s*|\s+[-–—]\s+~u', $variant->label) ?: [];
+            $values = preg_split('~\s*[/,|]\s*|\s+\p{Pd}\s+~u', $variant->label) ?: [];
             $values[] = $variant->label;
         }
 

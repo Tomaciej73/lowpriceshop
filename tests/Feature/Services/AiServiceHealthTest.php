@@ -60,7 +60,7 @@ class AiServiceHealthTest extends TestCase
         $health = AiProviderHealth::new();
 
         // The Ollama connection test lists models rather than generating, which proves the
-        // HTTP front end is up but not that generation works — the exact state the breaker
+        // HTTP front end is up but not that generation works - the exact state the breaker
         // exists for. It must therefore neither open nor close it.
         $result = AiService::new()->testProviderConfig($provider);
 

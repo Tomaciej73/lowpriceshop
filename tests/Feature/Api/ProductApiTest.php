@@ -814,7 +814,7 @@ class ProductApiTest extends TestCase
 
         // buy_url carries six eBay affiliate params that are deliberately NOT on the
         // denylist. This pins that url_normalized derives from urls.url and never from
-        // buy_url — if that ever flips, every eBay product silently stops matching.
+        // buy_url - if that ever flips, every eBay product silently stops matching.
         $this->assertStringContainsString('campid=', $url->buy_url);
 
         $this->getJson('/api/products?filter[url]='.urlencode('https://www.ebay.com.au/itm/123456'))
@@ -1049,7 +1049,7 @@ class ProductApiTest extends TestCase
     public function test_url_filter_handles_a_realistic_amazon_style_comma_url_without_erroring(): void
     {
         $product = Product::factory()->create(['user_id' => $this->user->id]);
-        // location.href arrives with real commas here — the extension decodes
+        // location.href arrives with real commas here - the extension decodes
         // sprefix=tv%2Caps%2C300 before Spatie ever sees the query string.
         $url = 'https://www.amazon.com.au/dp/B0EXAMPLE?sprefix=tv,aps,300';
         Url::factory()->create(['product_id' => $product->id, 'url' => $url]);

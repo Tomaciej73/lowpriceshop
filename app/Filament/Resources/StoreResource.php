@@ -558,7 +558,7 @@ class StoreResource extends Resource
                     ]),
 
                 Section::make(__('AI healing proposal'))
-                    ->description(__('Proposed selectors — review, then apply to the form'))
+                    ->description(__('Proposed selectors - review, then apply to the form'))
                     ->extraAttributes(['class' => 'mt-4'])
                     ->visible(fn (EditStore $livewire): bool => filled($livewire->healPreview))
                     ->headerActions([

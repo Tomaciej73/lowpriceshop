@@ -35,8 +35,8 @@ class DiagnoseSearch extends Command
         }
         $base = rtrim((string) ($discovery['base_url'] ?? ''), '/');
         if ($base !== '') {
-            $failed = ! $this->probe('Discovery — proces', fn () => Http::timeout(5)->get($base.'/health')) || $failed;
-            $failed = ! $this->probe('Discovery — uwierzytelnianie i dostawcy', function () use ($base, $discovery) {
+            $failed = ! $this->probe('Discovery - proces', fn () => Http::timeout(5)->get($base.'/health')) || $failed;
+            $failed = ! $this->probe('Discovery - uwierzytelnianie i dostawcy', function () use ($base, $discovery) {
                 $response = Http::timeout(5)->withHeaders(['X-API-Key' => (string) ($discovery['api_key'] ?? '')])->get($base.'/api/v1/status');
                 if ($response->successful()) {
                     $this->line('Dostawca: '.(string) $response->json('backend').'; Serper: '.($response->json('serper_configured') ? 'ustawiony' : 'brak').'; SerpAPI: '.($response->json('serpapi_configured') ? 'ustawiony' : 'brak').'.');
@@ -52,14 +52,14 @@ class DiagnoseSearch extends Command
         }
         $scraper = rtrim((string) config('cenowiec.scraper_api_url'), '/');
         if ($scraper !== '') {
-            $failed = ! $this->probe('Scraper — proces', fn () => Http::timeout(5)->get($scraper.'/health')) || $failed;
+            $failed = ! $this->probe('Scraper - proces', fn () => Http::timeout(5)->get($scraper.'/health')) || $failed;
         }
         $query = trim((string) $this->option('query'));
         if ($query !== '') {
             if (ProductDiscoveryService::isEnabled()) {
                 try {
                     $client = app(ProductDiscoveryService::class);
-                    $this->line('Discovery — dopasowane oferty: '.$client->search($query)->count());
+                    $this->line('Discovery - dopasowane oferty: '.$client->search($query)->count());
                     foreach ($client->diagnostics as $provider) {
                         if (($provider['status'] ?? 'ok') !== 'ok') {
                             $this->warn('Discovery: '.ProductDiscoveryService::failureLabel($provider['status']).'.');
@@ -67,15 +67,15 @@ class DiagnoseSearch extends Command
                         }
                     }
                 } catch (Throwable $e) {
-                    $this->error('Discovery — próba wyszukiwania nie powiodła się: '.$e::class);
+                    $this->error('Discovery - próba wyszukiwania nie powiodła się: '.$e::class);
                     $failed = true;
                 }
             }
             if (IntegrationHelper::isSearchEnabled()) {
-                $failed = ! $this->probe('SearXNG — wyszukiwanie JSON', function () use ($searx, $query) {
+                $failed = ! $this->probe('SearXNG - wyszukiwanie JSON', function () use ($searx, $query) {
                     $response = Http::timeout(max(1, (int) ($searx['timeout'] ?? 15)))->get($searx['url'], ['q' => $query, 'format' => 'json', 'language' => $searx['language'] ?? null]);
                     if ($response->successful()) {
-                        $this->line('SearXNG — wyniki: '.count($response->json('results', [])).'; niedostępne silniki: '.count($response->json('unresponsive_engines', [])));
+                        $this->line('SearXNG - wyniki: '.count($response->json('results', [])).'; niedostępne silniki: '.count($response->json('unresponsive_engines', [])));
                     }
 
                     return $response;

@@ -42,7 +42,7 @@ class ExtractionBudgetTest extends TestCase
         $budget = new ExtractionBudget(2);
         usleep(1_200_000);
 
-        // Still has ~0.8s, so it is not exhausted — but there is no whole second left to
+        // Still has ~0.8s, so it is not exhausted - but there is no whole second left to
         // hand out, and rounding up to 1 would overspend the deadline on every call.
         $this->assertFalse($budget->isExhausted());
         $this->assertGreaterThan(0.0, $budget->remainingSeconds());

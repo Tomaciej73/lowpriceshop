@@ -44,7 +44,7 @@ async def verify(args):
                     continue
                 ua = await page.evaluate('navigator.userAgent')
                 path = store.save(args.country, ua, await context.storage_state(indexed_db=True))
-                print(f'Zapisano sesję kraju {args.country}: {path}. Plik zawiera prywatne cookies — pozostaw go poza repozytorium.')
+                print(f'Zapisano sesję kraju {args.country}: {path}. Plik zawiera prywatne cookies - pozostaw go poza repozytorium.')
                 print('Google może ponownie zażądać potwierdzenia; zapis sesji nie wyłącza CAPTCHA.')
                 return 0
         finally:

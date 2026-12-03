@@ -11,6 +11,7 @@ return [
     'help_url' => env('HELP_URL'),
     'panel_path' => env('APP_PANEL_PATH'),
     'registration_enabled' => (bool) env('APP_REGISTRATION_ENABLED', false),
+    'toast_duration_ms' => (int) env('UI_TOAST_DURATION_MS'),
     'login_background' => env('APP_LOGIN_BACKGROUND'),
     'theme_color' => env('APP_THEME_COLOR'),
     'background_color' => env('APP_BACKGROUND_COLOR'),

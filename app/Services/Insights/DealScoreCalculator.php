@@ -30,7 +30,7 @@ class DealScoreCalculator
         'good' => 'Good price',
         'average' => 'About average',
         'pricey' => 'A bit pricey',
-        'wait' => "Wait — it's expensive right now",
+        'wait' => "Wait - it's expensive right now",
         'unknown' => 'Not enough data yet',
     ];
 
@@ -38,7 +38,7 @@ class DealScoreCalculator
      * $hasPriceVariation is whether the price has ever actually moved, and
      * $beatsOtherListings whether this is currently cheaper than the product's other URLs.
      *
-     * Both baselines this score rests on — the percentile and the all-time low — are
+     * Both baselines this score rests on - the percentile and the all-time low - are
      * meaningless without price movement: on the day a product is added, its only
      * observed price is trivially the lowest ever seen, which used to floor the score at
      * 9.5 and announce "Great time to buy" about a price nothing has been compared to.
@@ -76,8 +76,8 @@ class DealScoreCalculator
     }
 
     /**
-     * The verdict for a price that has never moved. Never an all-time low — a low only
-     * means something next to a high — and always low confidence, since there is by
+     * The verdict for a price that has never moved. Never an all-time low - a low only
+     * means something next to a high - and always low confidence, since there is by
      * definition nothing to be confident about yet.
      *
      * The score doubles as the dashboard's "Buy now" ranking, so a no-verdict product

@@ -8,6 +8,6 @@
         </svg>
         <span class="sr-only">{{ __('Best price over the last 90 days.') }} {{ $card->meterSummary }}</span>
     @else
-        <span class="pb-list-muted">—</span>
+        <span class="pb-list-muted">-</span>
     @endif
 </div>

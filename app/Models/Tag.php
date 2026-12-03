@@ -35,7 +35,7 @@ class Tag extends Model
 
     public function products(): MorphToMany
     {
-        return $this->morphedByMany(Product::class, 'taggable');
+        return $this->morphedByMany(Product::class, 'taggable')->using(ProductTag::class);
     }
 
     /**

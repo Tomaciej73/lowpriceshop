@@ -1,6 +1,6 @@
 """Async Google Shopping scraper using Playwright headless browser.
 
-Google Shopping requires JavaScript rendering — raw HTTP requests receive
+Google Shopping requires JavaScript rendering - raw HTTP requests receive
 a JS-loader stub instead of product results. This scraper uses Playwright
 (headless Chromium) to fully render the page before extracting data.
 
@@ -80,7 +80,7 @@ class _RequestStats:
 
 
 # ---------------------------------------------------------------------------
-# Browser pool — reuse a single browser instance across scrapes
+# Browser pool - reuse a single browser instance across scrapes
 # ---------------------------------------------------------------------------
 
 _browser_lock = asyncio.Lock()
@@ -353,7 +353,7 @@ class GoogleShoppingScraper:
             )
 
             if not page_results:
-                logger.info("Pusta strona — brak kolejnych wyników")
+                logger.info("Pusta strona - brak kolejnych wyników")
                 break
 
             if len(all_results) >= num_results:

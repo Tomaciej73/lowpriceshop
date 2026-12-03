@@ -287,21 +287,15 @@ class ProductStats extends Widget
         $owned = Product::query()
             ->where('user_id', auth()->id())
             ->whereIn('id', $orderedIds)
-            ->pluck('id')
-            ->all();
+            ->get()->keyBy('id');
 
-        $ownedIds = array_map('intval', $owned);
-
-        DB::transaction(function () use ($orderedIds, $ownedIds): void {
+        DB::transaction(function () use ($orderedIds, $owned): void {
             $weight = 0;
             foreach ($orderedIds as $id) {
-                if (! in_array((int) $id, $ownedIds, true)) {
+                if (! $owned->has((int) $id)) {
                     continue;
                 }
-                Product::query()
-                    ->where('user_id', auth()->id())
-                    ->where('id', $id)
-                    ->update(['weight' => $weight]);
+                $owned->get((int) $id)->update(['weight' => $weight]);
                 $weight++;
             }
         });

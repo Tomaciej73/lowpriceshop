@@ -211,12 +211,12 @@ class DashboardContentTest extends TestCase
     {
         $product = $this->product('Echo', [100, 80], 'wait', 1);
         $insights = $product->insights_cache;
-        $insights['dealScore']['verdict'] = "Wait — it's expensive right now";
+        $insights['dealScore']['verdict'] = "Wait - it's expensive right now";
         $product->forceFill(['insights_cache' => $insights])->saveQuietly();
 
         Livewire::test(ProductStats::class)
             ->assertSeeHtml('>Wait<span class="sr-only">')
-            ->assertSeeHtml('title="Wait — it&#039;s expensive right now"');
+            ->assertSeeHtml('title="Wait - it&#039;s expensive right now"');
     }
 
     /**

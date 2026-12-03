@@ -25,7 +25,7 @@ class AccountSecurityMail extends Mailable
 
         $theme = MailAppearance::normalize($this->content['theme'] ?? null);
 
-        return $this->subject($title.' — '.config('app.name'))
+        return $this->subject($title.' - '.config('app.name'))
             ->view('emails.account-security')
             ->text('emails.account-security-text')
             ->with(['messageTitle' => $title, 'details' => $this->content, 'mailTheme' => $theme, 'palette' => MailAppearance::palette($theme)]);

@@ -146,7 +146,7 @@ class SearchService
     {
         if ($this->results->isEmpty()) {
             return $this->log(
-                'No results found for ":query". The search service may be unavailable — expand the log for details.',
+                'No results found for ":query". The search service may be unavailable - expand the log for details.',
                 ['icon' => Icons::Warning->value], ['query' => $searchQuery]
             );
         }
@@ -422,7 +422,7 @@ class SearchService
                         $this->replaceLastLogEntry('No Price found ":title" (:domain)', ['icon' => Icons::Warning->value], $logArgs);
                     }
                 } catch (Throwable $e) {
-                    // Never put getTrace() into the search log cache — frames can contain
+                    // Never put getTrace() into the search log cache - frames can contain
                     // Closures and will throw "Serialization of 'Closure' is not allowed",
                     // aborting the job before setIsComplete() runs. Catch Throwable so
                     // TypeError and friends also stay per-result instead of killing the job.

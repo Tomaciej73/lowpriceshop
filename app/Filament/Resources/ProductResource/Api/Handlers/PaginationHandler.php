@@ -71,7 +71,7 @@ class PaginationHandler extends Handlers
             AllowedFilter::callback('url', function (Builder $query, $value): void {
                 // Spatie splits filter values on its array delimiter (default ','),
                 // so a value containing a comma (e.g. Amazon's sprefix=tv,aps,300)
-                // arrives here as an array — nested again if sent as filter[url][]=.
+                // arrives here as an array - nested again if sent as filter[url][]=.
                 $normalized = Url::normalizeForMatch($this->filterValueToString($value));
 
                 // An unparseable URL must match nothing rather than error. Short-circuit

@@ -152,7 +152,7 @@ class VerifyEmail extends AccountAuthPage
         session()->forget([AccountSecurity::PENDING_USER, AccountSecurity::PENDING_VERSION, AccountSecurity::VERIFY_TOKEN, 'url.intended']);
         if ($wasEmailChange) {
             Notification::make()->title(__('Your email address has been changed'))
-                ->body(__('Your new email address is confirmed. Use it to sign in and reset your password.'))->success()->duration(5000)->send();
+                ->body(__('Your new email address is confirmed. Use it to sign in and reset your password.'))->success()->send();
         }
         $this->redirect(route('filament.admin.pages.home-dashboard'));
     }
@@ -180,6 +180,6 @@ class VerifyEmail extends AccountAuthPage
         $this->linkReady = false;
         $this->resendAfter = config('account_security.resend_seconds');
         $this->dispatch('activation-code-sent', seconds: $this->resendAfter);
-        Notification::make()->title($this->isEmailChange ? __('A new confirmation code has been requested.') : __('A new activation code has been requested.'))->body(__('The message is queued for sending.'))->info()->duration(5000)->send();
+        Notification::make()->title($this->isEmailChange ? __('A new confirmation code has been requested.') : __('A new activation code has been requested.'))->body(__('The message is queued for sending.'))->info()->send();
     }
 }

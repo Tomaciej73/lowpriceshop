@@ -26,7 +26,7 @@ php artisan config:clear
 
 # Wait for the database to be available
 while ! nc -z "${DB_HOST}" "${DB_PORT}"; do
-  >&2 echo "Baza danych niedostępna — ponawiam połączenie"
+  >&2 echo "Baza danych niedostępna - ponawiam połączenie"
   sleep 1
 done
 

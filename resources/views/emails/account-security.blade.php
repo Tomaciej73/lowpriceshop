@@ -3,14 +3,14 @@
 <head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="{{ $mailTheme === 'system' ? 'light dark' : $mailTheme.' only' }}"><meta name="supported-color-schemes" content="{{ $mailTheme === 'system' ? 'light dark' : $mailTheme }}">
-    <title>{{ $messageTitle }} — {{ config('app.name') }}</title>
+    <title>{{ $messageTitle }} - {{ config('app.name') }}</title>
     <style>@media only screen and (max-width:600px){.mail-shell{width:100%!important}.mail-content{padding:28px 22px!important}.mail-title{font-size:25px!important}.mail-code{font-size:30px!important;letter-spacing:7px!important}.mail-outer{padding:20px 12px!important}}</style>
     @if ($mailTheme === 'system')
         <style>@media (prefers-color-scheme: dark) { @include('emails.partials.dark-styles') }</style>
     @endif
 </head>
 <body class="mail-background" data-mail-theme="{{ $mailTheme }}" style="margin:0;padding:0;background-color:{{ $palette['background'] }};color:{{ $palette['text'] }};font-family:Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0">{{ $messageTitle }}. {{ __('Account security') }} — {{ config('app.name') }}.</div>
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">{{ $messageTitle }}. {{ __('Account security') }} - {{ config('app.name') }}.</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="mail-background" style="background-color:{{ $palette['background'] }}"><tr><td class="mail-outer" align="center" style="padding:40px 20px">
     <table role="presentation" width="560" cellpadding="0" cellspacing="0" class="mail-shell" style="width:100%;max-width:560px;border-collapse:separate">
         <tr><td style="padding:0 0 24px">

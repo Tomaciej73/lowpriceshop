@@ -83,11 +83,11 @@ docker compose config --quiet
 
 Główne miejsca rozwoju funkcji:
 
-- `app/Services/ProductDiscoveryService.php` — komunikacja aplikacji z usługą wyszukiwania i wstępne dopasowanie ofert.
-- `app/Services/SearchService.php` — łączenie wyników z różnych źródeł.
-- `services/shopserp/backend/` — pobieranie i analiza wyników wyszukiwania.
-- `services/scraper/api/` — przeglądarkowe pobieranie stron produktów.
-- `services/shopserp/countries.json` i `services/shopserp/stores.json` — obsługiwane kraje i początkowe dane sklepów.
-- `docker-compose.yml` oraz `.env.example` — układ usług i szablon konfiguracji.
+- `app/Services/ProductDiscoveryService.php` - komunikacja aplikacji z usługą wyszukiwania i wstępne dopasowanie ofert.
+- `app/Services/SearchService.php` - łączenie wyników z różnych źródeł.
+- `services/shopserp/backend/` - pobieranie i analiza wyników wyszukiwania.
+- `services/scraper/api/` - przeglądarkowe pobieranie stron produktów.
+- `services/shopserp/countries.json` i `services/shopserp/stores.json` - obsługiwane kraje i początkowe dane sklepów.
+- `docker-compose.yml` oraz `.env.example` - układ usług i szablon konfiguracji.
 
 Zależności PHP i JavaScript są przypięte odpowiednio w `composer.lock` i `package-lock.json`; zależności usługi wyszukiwania znajdują się w `services/shopserp/requirements.txt`.

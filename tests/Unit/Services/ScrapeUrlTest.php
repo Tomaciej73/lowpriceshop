@@ -197,8 +197,8 @@ class ScrapeUrlTest extends TestCase
     {
         // Real-world: a seeded store can have a strategy slot (e.g. availability)
         // with the match table populated but `type` left null. Before the guard,
-        // this raised a TypeError in getMethodFromType and the whole scrape — for
-        // every field, not just availability — bailed with a 500.
+        // this raised a TypeError in getMethodFromType and the whole scrape - for
+        // every field, not just availability - bailed with a 500.
         $this->store->update([
             'scrape_strategy' => [
                 'title' => ['type' => 'selector', 'value' => 'meta[property=og:title]|content'],
@@ -481,7 +481,7 @@ HTML),
 
     /**
      * "404" is a real model number on plenty of products, so it must not condemn a page
-     * on its own — only alongside error wording, or as the entire title.
+     * on its own - only alongside error wording, or as the entire title.
      */
     public function test_looks_like_not_found_page_ignores_404_used_as_a_model_number()
     {
@@ -527,7 +527,7 @@ HTML),
 
     /**
      * The store's availability match config must not be able to re-interpret a soft 404
-     * back into "in stock" — the page simply has no product on it.
+     * back into "in stock" - the page simply has no product on it.
      */
     public function test_soft_404_resolves_to_discontinued_despite_a_store_availability_match_config()
     {

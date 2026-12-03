@@ -59,7 +59,7 @@ class Register extends BaseRegister
         }
         app(AccountSecurity::class)->rememberPending($user);
         session()->forget('url.intended');
-        \Filament\Notifications\Notification::make()->title(__('Account created. Email confirmation is required.'))->body(__('The message is queued for sending.'))->info()->duration(5000)->send();
+        \Filament\Notifications\Notification::make()->title(__('Account created. Email confirmation is required.'))->body(__('The message is queued for sending.'))->info()->send();
         $this->redirect(route('filament.admin.auth.verify-email'));
 
         return null;

@@ -95,7 +95,7 @@ document.addEventListener('livewire:init', () => {
                 return wire.$refresh();
             }));
             const heading = document.querySelector('.fi-header-heading, .fi-simple-header-heading, #hero-title');
-            if (heading) document.title = `${heading.textContent.trim()} — ${document.querySelector('[data-app-name]')?.dataset.appName ?? ''}`.replace(/ — $/, '');
+            if (heading) document.title = `${heading.textContent.trim()} - ${document.querySelector('[data-app-name]')?.dataset.appName ?? ''}`.replace(/ - $/, '');
             window.dispatchEvent(new CustomEvent('ui-locale-updated', { detail: { locale } }));
         } finally {
             document.documentElement.removeAttribute('aria-busy');
@@ -117,8 +117,7 @@ document.addEventListener('livewire:init', () => {
             const limited = status === 429;
             const notification = new window.FilamentNotification()
                 .title(translate(limited ? 'Too many requests' : 'The operation could not be completed'))
-                .body(translate('Please try again shortly.'))
-                .duration(5000);
+                .body(translate('Please try again shortly.'));
             (limited ? notification.warning() : notification.danger()).send();
         });
     });

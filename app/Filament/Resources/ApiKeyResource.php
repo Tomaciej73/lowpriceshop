@@ -41,8 +41,8 @@ class ApiKeyResource extends TokenResource
                 Radio::make('permission_mode')
                     ->label(__('Permissions'))
                     ->options([
-                        'all' => __('All — full access'),
-                        'custom' => __('Custom — choose specific permissions'),
+                        'all' => __('All - full access'),
+                        'custom' => __('Custom - choose specific permissions'),
                     ])
                     ->descriptions([
                         'all' => __('Full access to every current and future endpoint.'),

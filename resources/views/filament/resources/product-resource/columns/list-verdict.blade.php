@@ -5,6 +5,6 @@
     @if ($card->verdict)
         <x-verdict-pill :card="$card" />
     @else
-        <span class="pb-list-muted">—</span>
+        <span class="pb-list-muted">-</span>
     @endif
 </div>

@@ -66,7 +66,8 @@ class LogMessageResource extends Resource
                 TextColumn::make('context.actor_id')
                     ->label(__('User'))
                     ->getStateUsing(fn (LogMessage $record) => data_get($record->context, 'actor_id') ?? data_get($record->context, 'user_id'))
-                    ->formatStateUsing(fn ($state): string => '#'.$state)
+                    ->formatStateUsing(fn ($state, LogMessage $record): string => filled(data_get($record->context, 'audit.actor.name'))
+                        ? data_get($record->context, 'audit.actor.name').' (#'.$state.')' : '#'.$state)
                     ->toggleable(),
                 TextColumn::make('context.delivery_id')->label(__('Delivery reference'))->toggleable(),
                 TextColumn::make('context.request_id')->label(__('Request reference'))->limit(14)->copyable()->toggleable(isToggledHiddenByDefault: true),

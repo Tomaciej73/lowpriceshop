@@ -7,7 +7,7 @@ use Illuminate\Contracts\Support\Arrayable;
 use JsonSerializable;
 
 /**
- * One scrape-strategy slot (title, price, image, description) — how to extract a
+ * One scrape-strategy slot (title, price, image, description) - how to extract a
  * single field plus optional static prepend/append decoration.
  *
  * @implements Arrayable<string, string>

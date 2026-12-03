@@ -42,7 +42,7 @@ class RoutePermissionsTest extends TestCase
 
     public function test_every_sanctum_api_route_also_enforces_an_ability(): void
     {
-        // The plugin's logout route is auth:sanctum-only by design — no ability needed.
+        // The plugin's logout route is auth:sanctum-only by design - no ability needed.
         // We exempt by URI because the plugin generates a non-deterministic route name.
         $exemptUris = ['api/auth/logout'];
 

@@ -41,7 +41,7 @@ class AccountMailStatus extends Component
 
     protected function notifyStatus(): void
     {
-        Notification::make()->title($this->message())->status($this->level())->duration(5000)->send();
+        Notification::make()->title($this->message())->status($this->level())->send();
     }
 
     public function level(): string

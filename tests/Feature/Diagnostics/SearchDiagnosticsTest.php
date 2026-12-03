@@ -37,7 +37,7 @@ class SearchDiagnosticsTest extends TestCase
             '*' => Http::response(['backend' => 'playwright']),
         ]);
         $this->artisan('cenowiec:diagnose-search', ['--query' => 'Telefon'])
-            ->expectsOutputToContain('CAPTCHA')->expectsOutputToContain('SearXNG — wyniki: 1')->assertFailed();
+            ->expectsOutputToContain('CAPTCHA')->expectsOutputToContain('SearXNG - wyniki: 1')->assertFailed();
     }
 
     public function test_an_old_discovery_image_gets_a_specific_rebuild_hint(): void

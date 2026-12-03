@@ -55,7 +55,7 @@ class ProductInsightsTabTest extends TestCase
 
         $response->assertSee('pb-ins-hero--bad', escape: false)
             ->assertDontSee('pb-ins-hero--good', escape: false)
-            ->assertSee("Wait — it's expensive right now");
+            ->assertSee("Wait - it's expensive right now");
     }
 
     public function test_a_good_deal_uses_the_good_price_tint(): void

@@ -65,10 +65,10 @@
     </ul>
 
     <dl class="pb-compare__stats">
-        <div><dt>{{ __('Low') }}</dt><dd>{{ $card->low ?? '—' }}</dd></div>
-        <div><dt>{{ __('Average') }}</dt><dd>{{ $card->avg ?? '—' }}</dd></div>
-        <div><dt>{{ __('High') }}</dt><dd>{{ $card->high ?? '—' }}</dd></div>
-        <div><dt>{{ __('Next check') }}</dt><dd>{{ $nextCheck ?? '—' }}</dd></div>
+        <div><dt>{{ __('Low') }}</dt><dd>{{ $card->low ?? '-' }}</dd></div>
+        <div><dt>{{ __('Average') }}</dt><dd>{{ $card->avg ?? '-' }}</dd></div>
+        <div><dt>{{ __('High') }}</dt><dd>{{ $card->high ?? '-' }}</dd></div>
+        <div><dt>{{ __('Next check') }}</dt><dd>{{ $nextCheck ?? '-' }}</dd></div>
     </dl>
 
     <div class="pb-compare__actions">

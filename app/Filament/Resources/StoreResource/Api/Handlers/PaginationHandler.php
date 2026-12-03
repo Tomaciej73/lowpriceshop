@@ -61,7 +61,7 @@ class PaginationHandler extends Handlers
             AllowedFilter::exact('scraper_service', 'settings->scraper_service'),
             AllowedFilter::callback('domain', function (Builder $query, $value): void {
                 // Spatie splits filter values on its array delimiter (default ','),
-                // so a value containing a comma arrives here as an array — nested
+                // so a value containing a comma arrives here as an array - nested
                 // again if sent as filter[domain][]=.
                 $host = Url::normalizeHost($this->filterValueToString($value));
 
@@ -182,7 +182,7 @@ class PaginationHandler extends Handlers
             ->appends(request()->query());
 
         // `settings` was selected to resolve those accessors, not because the client asked
-        // for it. Hide it again so a sparse fieldset returns only the requested fields —
+        // for it. Hide it again so a sparse fieldset returns only the requested fields -
         // it carries per-store scraper configuration and has no business leaking into a
         // response that asked for `id,name`.
         if ($requestedFields !== [] && ! in_array('settings', $requestedFields, true)) {

@@ -21,7 +21,7 @@ class RetryUrlPriceJob implements ShouldQueue
 
     /**
      * The retry chain is driven explicitly (this job re-dispatches itself), so a
-     * single attempt is enough — queue-level retries would duplicate it.
+     * single attempt is enough - queue-level retries would duplicate it.
      */
     public $tries = 1;
 

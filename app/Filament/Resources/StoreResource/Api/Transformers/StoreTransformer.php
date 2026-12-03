@@ -32,7 +32,7 @@ class StoreTransformer extends JsonResource
         // Resolved accessor values (ISO 4217 code + BCP-47 tag) rather than the raw
         // `settings.locale_settings` blob, which is absent on most stores. Both accessors read
         // from `settings`, so PaginationHandler forces that column into any sparse-fieldset
-        // select — without it they would silently report the app-level fallback instead of
+        // select - without it they would silently report the app-level fallback instead of
         // this store's override.
         //
         // `?:` covers a store whose locale_settings hold an explicit null/empty value: the

@@ -6,7 +6,7 @@
             ['label' => __('At 12-month low'), 'value' => $stats['atLowest']],
             ['label' => __('Below average'), 'value' => $stats['belowAverage']],
             ['label' => __('Out of stock'), 'value' => $stats['outOfStock']],
-            ['label' => __('Potential savings'), 'value' => $stats['potentialSavings'] ?? '—', 'title' => $stats['potentialSavings'] === null ? __('Not shown: your products use more than one currency.') : null],
+            ['label' => __('Potential savings'), 'value' => $stats['potentialSavings'] ?? '-', 'title' => $stats['potentialSavings'] === null ? __('Not shown: your products use more than one currency.') : null],
         ];
     @endphp
     @foreach ($cells as $cell)
