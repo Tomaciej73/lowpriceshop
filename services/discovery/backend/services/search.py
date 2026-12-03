@@ -2,7 +2,8 @@
 
 Supports multiple backends in priority order:
 1. Serper.dev API (if SERPER_API_KEY configured) — most reliable
-2. Playwright headless browser (if no API key) — free but needs proxy for datacenter IPs
+2. SerpAPI (if SERPAPI_KEY configured)
+3. Playwright headless browser — CAPTCHA and provider failures are reported explicitly
 """
 
 from __future__ import annotations
@@ -44,6 +45,7 @@ class SearchService:
         query: str,
         countries: list[str],
         max_results: int = 100,
+        diagnostics: list[dict[str, Any]] | None = None,
     ) -> dict[str, list[dict[str, Any]]]:
         if not countries:
             countries = settings.default_countries_list
@@ -66,12 +68,31 @@ class SearchService:
         grouped: dict[str, list[dict[str, Any]]] = {}
         for cc, result in zip(valid_countries, results_list):
             if isinstance(result, BaseException):
-                logger.error("Wyszukiwanie dla kraju %s nie powiodło się: %s", cc, result)
+                reason = self.failure_reason(result)
+                logger.warning("Wyszukiwanie przez %s dla kraju %s nie powiodło się: %s", self._backend, cc, reason)
+                if diagnostics is not None:
+                    diagnostics.append({"provider": self._backend, "country": cc, "status": reason, "results": 0})
                 grouped[cc] = []
             else:
                 grouped[cc] = result
+                if diagnostics is not None:
+                    diagnostics.append({"provider": self._backend, "country": cc, "status": "ok", "results": len(result)})
 
         return grouped
+
+    @staticmethod
+    def failure_reason(error: BaseException) -> str:
+        from backend.scraper.google_shopping import CaptchaError, RateLimitError
+        import httpx
+        if isinstance(error, CaptchaError):
+            return "captcha"
+        if isinstance(error, (TimeoutError, httpx.TimeoutException)):
+            return "timeout"
+        if isinstance(error, RateLimitError) or (isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 429):
+            return "rate_limited"
+        if isinstance(error, httpx.HTTPStatusError) and error.response.status_code in (401, 403):
+            return "provider_access_denied"
+        return "provider_error"
 
     async def _search_country(
         self,
@@ -213,6 +234,7 @@ class SearchService:
         condition: str | None = None,
         countries: list[str],
         max_results: int = 100,
+        diagnostics: list[dict[str, Any]] | None = None,
     ) -> dict[str, list[dict[str, Any]]]:
         """Search with structured identifiers and cascading fallback.
 
@@ -235,6 +257,7 @@ class SearchService:
             )
             grouped = await self.search(
                 query=q, countries=countries, max_results=max_results,
+                diagnostics=diagnostics,
             )
 
             # Apply post-filters

@@ -66,11 +66,17 @@ class PriceAlertNotification extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         return (new MailMessage)
+            ->theme('cenowiec')
             ->subject($this->getTitle())
-            ->markdown('mail.price-change-notification', $this->toArray($notifiable));
+            ->markdown('mail.price-change-notification', [...$this->toArray($notifiable), 'mailTheme' => \App\Services\Mail\MailAppearance::forUser($notifiable)]);
     }
 
     public function toDatabase($notifiable): array
+    {
+        return \App\Services\Localization\UiNotification::localized(fn () => $this->databaseData($notifiable));
+    }
+
+    protected function databaseData($notifiable): array
     {
         return DatabaseNotification::make()
             ->title($this->getTitle())

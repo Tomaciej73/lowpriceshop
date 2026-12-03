@@ -99,9 +99,22 @@ class AppSettingsPage extends SettingsPage
      */
     public array $ollamaModels = [];
 
+    protected function mutateFormDataBeforeFill(array $data): array
+    {
+        $data = parent::mutateFormDataBeforeFill($data);
+        data_set($data, 'integrated_services.searxng', array_replace(
+            ['max_priced_results' => SearchService::DEFAULT_MAX_PRICED_RESULTS, 'max_pages' => SearchService::DEFAULT_MAX_PAGES, 'prune_days' => UrlResearch::DEFAULT_PRUNE_DAYS],
+            \Illuminate\Support\Arr::only(config('services.searxng', []), ['enabled', 'url']),
+            data_get($data, 'integrated_services.searxng', []),
+        ));
+
+        return $data;
+    }
+
     public function save(): void
     {
         $conversionBefore = $this->currencyConversionState();
+        $searchBefore = IntegrationHelper::getSearchSettings();
         $mailBefore = SettingsHelper::getSetting(self::NOTIFICATION_SERVICES_KEY.'.'.NotificationMethods::Mail->value, []);
 
         parent::save();
@@ -111,8 +124,9 @@ class AppSettingsPage extends SettingsPage
         Once::flush();
         SettingsHelper::$settings = null;
 
-        if ($mailBefore !== SettingsHelper::getSetting(self::NOTIFICATION_SERVICES_KEY.'.'.NotificationMethods::Mail->value, [])) {
-            // A long-running worker loads SMTP settings when it boots.
+        if ($mailBefore !== SettingsHelper::getSetting(self::NOTIFICATION_SERVICES_KEY.'.'.NotificationMethods::Mail->value, [])
+            || $searchBefore !== IntegrationHelper::getSearchSettings()) {
+            // A worker must reload saved transport and search settings before its next job.
             Artisan::call('queue:restart');
         }
 
@@ -819,7 +833,7 @@ class AppSettingsPage extends SettingsPage
                         TextInput::make('model')
                             ->key(fn (TextInput $component): string => $component->getStatePath().'_text')
                             ->label(__('Model'))
-                            ->placeholder('gpt-4.1-mini')
+                            ->placeholder('gpt-4.1-mini') // i18n: technical-example
                             ->visible(fn (Get $get): bool => $get('type') !== AiProvider::Ollama->value),
                         Select::make('model')
                             ->key(fn (Select $component): string => $component->getStatePath().'_select')

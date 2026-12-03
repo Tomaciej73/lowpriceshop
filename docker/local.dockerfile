@@ -35,10 +35,13 @@ COPY docker/php/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
 COPY docker/php/start-app.sh /start-app.sh
 COPY docker/php/sync-env.sh /sync-env.sh
 COPY docker/php/start-cron.sh /start-cron.sh
+COPY docker/apache/logging.conf /etc/apache2/conf-enabled/cenowiec-logging.conf
 
 RUN rm -rf /var/www/html \
     && ln -s /app/public /var/www/html \
     && a2enmod rewrite \
+    && sed -i '/^[[:space:]]*CustomLog[[:space:]]/ s/$/ env=app_http_access/' \
+        /etc/apache2/sites-available/000-default.conf /etc/apache2/conf-available/other-vhosts-access-log.conf \
     && chmod 0644 /etc/cron.d/schedule-cron \
     && chmod +x /start-app.sh /start-cron.sh /sync-env.sh \
     && touch /var/log/cron.log \

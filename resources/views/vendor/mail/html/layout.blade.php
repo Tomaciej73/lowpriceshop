@@ -1,11 +1,12 @@
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+@props(['mailTheme' => 'system'])
 <html xmlns="http://www.w3.org/1999/xhtml" lang="{{ app()->getLocale() }}">
 <head>
 <title>{{ config('app.name') }}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
-<meta name="color-scheme" content="dark light">
-<meta name="supported-color-schemes" content="dark light">
+<meta name="color-scheme" content="{{ ($mailTheme ?? 'system') === 'system' ? 'light dark' : $mailTheme.' only' }}">
+<meta name="supported-color-schemes" content="{{ ($mailTheme ?? 'system') === 'system' ? 'light dark' : $mailTheme }}">
 <style>
 @media only screen and (max-width: 600px) {
 .inner-body {
@@ -23,9 +24,12 @@ width: 100% !important;
 }
 }
 </style>
+@if (($mailTheme ?? 'system') === 'system')
+<style>@media (prefers-color-scheme: dark) { @include('emails.partials.dark-styles') }</style>
+@endif
 {{ $head ?? '' }}
 </head>
-<body>
+<body data-mail-theme="{{ $mailTheme ?? 'system' }}">
 
 <table class="wrapper" width="100%" cellpadding="0" cellspacing="0" role="presentation">
 <tr>

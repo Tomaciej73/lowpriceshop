@@ -26,6 +26,9 @@ class VerifyEmail extends AccountAuthPage
     #[Locked]
     public string $maskedEmail = '';
 
+    #[Locked]
+    public bool $isEmailChange = false;
+
     public int $resendAfter = 0;
 
     public function mount(): void
@@ -34,6 +37,7 @@ class VerifyEmail extends AccountAuthPage
         $security = app(AccountSecurity::class);
         $user = $security->pendingUser();
         if ($user) {
+            $this->isEmailChange = filled($user->pending_email);
             $this->maskedEmail = $security->maskedEmail($user->pending_email ?: $user->email);
             $challenge = AccountChallenge::where('user_id', $user->id)->where('purpose', AccountChallenge::VERIFY)->first();
             $this->resendAfter = $challenge ? max(0, (int) ceil(now()->diffInSeconds($challenge->sent_at->copy()->addSeconds(config('account_security.resend_seconds'))))) : 0;
@@ -44,12 +48,12 @@ class VerifyEmail extends AccountAuthPage
 
     public function getHeading(): string|Htmlable
     {
-        return __('Confirm your email address');
+        return $this->isEmailChange ? __('Confirm your new email address') : __('Confirm your email address');
     }
 
     protected function fields(): array
     {
-        return [TextInput::make('code')->label(__('Activation code'))->required(fn (): bool => ! $this->linkReady)
+        return [TextInput::make('code')->label($this->isEmailChange ? __('Confirmation code') : __('Activation code'))->required(fn (): bool => ! $this->linkReady)
             ->rules(fn (): array => $this->linkReady ? [] : AccountRules::codeRules())
             ->visible(fn (): bool => ! $this->linkReady)
             ->extraInputAttributes(['inputmode' => 'numeric', 'autocomplete' => 'one-time-code', 'class' => 'account-code-input'])];
@@ -71,6 +75,7 @@ class VerifyEmail extends AccountAuthPage
         $security->storeToken(AccountSecurity::VERIFY_TOKEN, $token);
         $this->linkReady = true;
         $this->maskedEmail = $security->maskedEmail($challenge->email);
+        $this->isEmailChange = filled($challenge->user?->pending_email);
     }
 
     public function verify(): void
@@ -89,6 +94,7 @@ class VerifyEmail extends AccountAuthPage
         if ($token !== null && $security->activeToken(AccountChallenge::VERIFY, $token)?->user_id !== $user->id) {
             throw ValidationException::withMessages(['data.code' => __('This link is invalid or has expired. Request a new code.')]);
         }
+        $wasEmailChange = filled($user->pending_email);
         $result = $security->consume(AccountChallenge::VERIFY, $user, $data['code'] ?? null, $token);
         if ($result['result'] !== 'success') {
             Log::warning('Odrzucono próbę potwierdzenia adresu e-mail.', ['user_id' => $user->id, 'reason' => $result['result']]);
@@ -103,6 +109,10 @@ class VerifyEmail extends AccountAuthPage
         Filament::auth()->login($result['user']);
         session()->regenerate();
         session()->forget([AccountSecurity::PENDING_USER, AccountSecurity::PENDING_VERSION, AccountSecurity::VERIFY_TOKEN, 'url.intended']);
+        if ($wasEmailChange) {
+            Notification::make()->title(__('Your email address has been changed'))
+                ->body(__('Your new email address is confirmed. Use it to sign in and reset your password.'))->success()->duration(5000)->send();
+        }
         $this->redirect(route('filament.admin.pages.home-dashboard'));
     }
 
@@ -129,6 +139,6 @@ class VerifyEmail extends AccountAuthPage
         $this->linkReady = false;
         $this->resendAfter = config('account_security.resend_seconds');
         $this->dispatch('activation-code-sent', seconds: $this->resendAfter);
-        Notification::make()->title(__('A new activation code has been requested.'))->body(__('The message is queued for sending.'))->info()->send();
+        Notification::make()->title($this->isEmailChange ? __('A new confirmation code has been requested.') : __('A new activation code has been requested.'))->body(__('The message is queued for sending.'))->info()->duration(5000)->send();
     }
 }

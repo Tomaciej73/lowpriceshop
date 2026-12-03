@@ -33,7 +33,7 @@
                     <div class="flex flex-col md:flex-row md:items-start gap-2 -ml-1">
 
                         <div class="flex-1">
-                            <div class="font-bold">{{ str()->of($log['message'])->limit() }}</div>
+                            <div class="font-bold">{{ str()->of(\App\Services\Localization\UiMessage::render($log))->limit() }}</div>
                             <div
                                 class="fi-section-header-description overflow-hidden break-words text-sm text-gray-500 dark:text-gray-400 mt-1">
                                 @if(isset($log['data']['subtitle']))
@@ -50,7 +50,7 @@
                 @php
                     $previousTimestamp = $messageList[$idx - 1]['timestamp'] ?? null;
                     $duration = $previousTimestamp && isset($log['timestamp'])
-                        ? Carbon::parse($log['timestamp'])->diffInSeconds($previousTimestamp).' sec'
+                        ? __(':seconds s', ['seconds' => \Illuminate\Support\Number::format(Carbon::parse($log['timestamp'])->diffInSeconds($previousTimestamp), maxPrecision: 1, locale: app()->getLocale())])
                         : null;
                     $icon = data_get($log, 'data.icon', 'heroicon-o-check-circle');
                 @endphp
@@ -66,7 +66,7 @@
                         ])
                     />
                     <div class="flex flex-col md:flex-row md:justify-between gap-2 flex-1">
-                        <div class="md:flex-1">{{ str()->of($log['message'])->limit() }}</div>
+                        <div class="md:flex-1">{{ str()->of(\App\Services\Localization\UiMessage::render($log))->limit() }}</div>
                         @if(isset($log['timestamp']))
                             <div class="md:ml-auto text-xs font-normal text-gray-400 dark:text-gray-400">
                                 {{ $duration }}

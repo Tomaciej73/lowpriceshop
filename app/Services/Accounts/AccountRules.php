@@ -25,7 +25,16 @@ class AccountRules
 
     public static function unusedEmailRules(?User $ignore = null): array
     {
-        return [...self::emailRules(), Rule::unique('users', 'email')->ignore($ignore?->id), Rule::unique('users', 'pending_email')->ignore($ignore?->id)];
+        return [...self::emailRules(), Rule::unique('users', 'email')->ignore($ignore?->id), Rule::unique('users', 'pending_email')->ignore($ignore?->id),
+            new \App\Rules\AvailableAccountEmail($ignore),
+        ];
+    }
+
+    public static function emailIsTaken(string $email, ?User $ignore = null): bool
+    {
+        return User::query()->when($ignore, fn ($query) => $query->whereKeyNot($ignore->id))
+            ->where(fn ($query) => $query->whereRaw('LOWER(TRIM(email)) = ?', [$email])
+                ->orWhereRaw('LOWER(TRIM(pending_email)) = ?', [$email]))->exists();
     }
 
     public static function nameRules(): array

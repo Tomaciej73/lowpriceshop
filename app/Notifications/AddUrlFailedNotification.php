@@ -30,6 +30,11 @@ class AddUrlFailedNotification extends Notification
 
     public function toDatabase($notifiable): array
     {
+        return \App\Services\Localization\UiNotification::localized(fn () => $this->databaseData($notifiable));
+    }
+
+    protected function databaseData($notifiable): array
+    {
         return DatabaseNotification::make()
             ->title(__('Unable to add URL to :product', ['product' => Str::limit($this->product->title, 60)]))
             ->body(__('The page :url has no price or does not match a store.', ['url' => Str::limit($this->url, 200)]))

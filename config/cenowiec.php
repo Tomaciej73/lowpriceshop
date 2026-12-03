@@ -14,6 +14,7 @@ return [
     'login_background' => env('APP_LOGIN_BACKGROUND'),
     'theme_color' => env('APP_THEME_COLOR'),
     'background_color' => env('APP_BACKGROUND_COLOR'),
+    'spotlight_shortcuts' => array_values(array_filter(array_map('trim', explode(',', (string) env('SPOTLIGHT_SHORTCUTS'))))),
 
     /*
     |--------------------------------------------------------------------------

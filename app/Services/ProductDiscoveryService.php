@@ -8,6 +8,23 @@ use Illuminate\Support\Str;
 
 class ProductDiscoveryService
 {
+    public array $diagnostics = [];
+
+    public static function failureLabel(string $reason): string
+    {
+        return \App\Services\Localization\UiMessage::render(self::failureMessage($reason));
+    }
+
+    public static function failureMessage(string $reason): array
+    {
+        return \App\Services\Localization\UiMessage::token(match ($reason) {
+            'captcha' => 'Google requires CAPTCHA verification',
+            'timeout' => 'the search provider exceeded its time limit',
+            'rate_limited' => 'the search provider is rate limiting requests',
+            'provider_access_denied' => 'the search provider rejected its API key or permissions',
+            default => 'the search provider is unavailable',
+        });
+    }
     public static function isEnabled(): bool
     {
         return (bool) config('services.discovery.enabled')
@@ -18,6 +35,7 @@ class ProductDiscoveryService
 
     public function search(string $query): Collection
     {
+        $this->diagnostics = [];
         if (! self::isEnabled()) {
             return collect();
         }
@@ -45,6 +63,14 @@ class ProductDiscoveryService
             ->timeout(max(1, (int) config('services.discovery.timeout', 30)))
             ->post(rtrim((string) config('services.discovery.base_url'), '/').'/api/v1/search', $payload)
             ->throw();
+
+        $this->diagnostics = $response->json('providers', []);
+        foreach ($this->diagnostics as $provider) {
+            if (($provider['status'] ?? 'ok') !== 'ok') {
+                logger()->warning('Dostawca wyszukiwania ofert jest niedostępny: '.self::failureLabel($provider['status']).'.', ['event' => 'search.provider_failed', 'provider' => $provider['provider'] ?? 'discovery', 'reason' => $provider['status']]);
+            }
+        }
+        logger()->info('Discovery zwrócił '.(int) $response->json('total_results', 0).' ofert.', ['event' => 'search.provider_completed', 'provider' => 'discovery', 'results' => $response->json('total_results', 0)]);
 
         return collect($response->json('countries', []))
             ->flatMap(fn ($country) => data_get($country, 'results', []))

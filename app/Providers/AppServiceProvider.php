@@ -56,6 +56,10 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(CurrencyConverter::class);
         // Claims from the current OIDC login, shared between provider and role sync.
         $this->app->scoped(OidcClaims::class);
+        // Restore Livewire's snapshot locale first, then apply the current user
+        // preference before Filament caches form actions, tables and filters.
+        Livewire::componentHook(\Livewire\Features\SupportLocales\SupportLocales::class);
+        Livewire::componentHook(\App\Livewire\Hooks\LocalizeComponent::class);
     }
 
     public function boot(): void
@@ -66,6 +70,15 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(UserLoggedIn::class, function (UserLoggedIn $event): void {
             if ($event->guard === 'web' && app()->bound('session')) {
                 session()->put('account.auth_version', (int) $event->user->auth_version);
+                $locale = session('ui_locale', $event->user->preferredLocale());
+                if (\App\Services\Localization\UiLocale::valid($locale)) {
+                    session()->put('ui_locale', $locale);
+                    app()->setLocale($locale);
+                    if ($event->user->ui_locale !== $locale) {
+                        User::whereKey($event->user->id)->update(['ui_locale' => $locale]);
+                        $event->user->setAttribute('ui_locale', $locale);
+                    }
+                }
             }
         });
         $this->registerPolicies();
@@ -73,7 +86,6 @@ class AppServiceProvider extends ServiceProvider
         $this->registerFilamentSettings();
         $this->setConfigFromAppSettings();
         $this->registerAbout();
-        $this->configureTopbarSearch();
         $this->authorizePackages();
     }
 
@@ -88,9 +100,16 @@ class AppServiceProvider extends ServiceProvider
 
     protected function registerFilamentSettings(): void
     {
+        // Keep Spotlight separate from Filament's native global-search shortcut.
+        config()->set('livewire-ui-spotlight.shortcuts', config('cenowiec.spotlight_shortcuts'));
+
         // Filament builds a label from the field name when a field has none.
         // Translate those labels too.
         Field::configureUsing(fn (Field $field) => $field->translateLabel());
+        \Filament\Forms\Components\Select::configureUsing(fn ($field) => $field->extraAlpineAttributes([
+            'x-init' => '$nextTick(() => window.localizeSelect($data.select))',
+            'x-on:ui-locale-updated.window' => 'window.localizeSelect($data.select)',
+        ]));
         Column::configureUsing(fn (Column $column) => $column->translateLabel());
         BaseFilter::configureUsing(fn (BaseFilter $filter) => $filter->translateLabel());
         Entry::configureUsing(fn (Entry $entry) => $entry->translateLabel());
@@ -129,6 +148,11 @@ class AppServiceProvider extends ServiceProvider
         FilamentView::registerRenderHook(
             PanelsRenderHook::TOPBAR_END,
             fn (): string => Blade::render('@livewire(\'locale-switcher\')'),
+        );
+
+        FilamentView::registerRenderHook(
+            PanelsRenderHook::BODY_END,
+            fn (): string => Blade::render('@livewire(\'ui-appearance\')'),
         );
 
         Filament::registerUserMenuItems([
@@ -203,28 +227,5 @@ class AppServiceProvider extends ServiceProvider
             $account->setAttribute('token', '');
             $account->setAttribute('refresh_token', null);
         });
-    }
-
-    /**
-     * Cmd/Ctrl + K focuses the topbar search, so Spotlight keeps only Cmd/Ctrl + /.
-     * The placeholder names what the search finds. addLines() marks the
-     * translation group as loaded, so Filament's own file for it is never read.
-     * Every line of the group is set here for that reason.
-     */
-    protected function configureTopbarSearch(): void
-    {
-        config()->set('livewire-ui-spotlight.shortcuts', ['slash']);
-
-        foreach (['pl', 'en'] as $locale) {
-            app('translator')->addLines(
-                [
-                    'global-search.field.label' => trans('Search products, stores and URLs', [], $locale),
-                    'global-search.field.placeholder' => trans('Search products, stores, URLs', [], $locale),
-                    'global-search.no_results_message' => trans('No search results found.', [], $locale),
-                ],
-                $locale,
-                'filament-panels',
-            );
-        }
     }
 }

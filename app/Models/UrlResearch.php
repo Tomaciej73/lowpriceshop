@@ -60,7 +60,7 @@ class UrlResearch extends Model
             return $query->whereRaw('1 = 0'); // Return no results
         }
 
-        // Quiet: this scope only needs URLs, not a progress log in cache.
+        // Rendering a table must not start another search or omit a discovery provider.
         $service = SearchService::new($searchQuery)->setQuiet(true);
 
         // If a specific product source is provided, filter by it
@@ -68,17 +68,7 @@ class UrlResearch extends Model
             $service->setProductSource($productSource);
         }
 
-        $builder = $service->getProductSourceResults();
-
-        // Only call getRawResults if not filtering by specific source
-        if (! $productSource) {
-            $builder->getRawResults();
-        }
-
-        $urls = $builder
-            ->filterResults()
-            ->getResults()
-            ->pluck('url');
+        $urls = $service->getCachedResultUrls();
 
         return $query->whereIn('url', $urls);
     }

@@ -19,6 +19,7 @@ class SearchLog extends Component
         if (count($this->messages) === 0) {
             $this->messages[] = [
                 'message' => __('Waiting for results...'),
+                'message_key' => 'Waiting for results...',
                 'data' => ['icon' => 'ellipsis-horizontal'],
                 'timestamp' => now()->toDateTimeString(),
             ];

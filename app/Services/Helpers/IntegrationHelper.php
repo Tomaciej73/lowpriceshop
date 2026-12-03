@@ -21,7 +21,7 @@ class IntegrationHelper
 
     public static function getSearchSettings(): array
     {
-        return data_get(self::getSettings(), IntegratedServices::SearXng->value, []);
+        return array_replace(config('services.searxng', []), data_get(self::getSettings(), IntegratedServices::SearXng->value, []));
     }
 
     public static function getAiSettings(): array

@@ -17,6 +17,8 @@ use App\Services\Accounts\AccountSecurity;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
+use Illuminate\Contracts\Translation\HasLocalePreference;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 /**
  * @property string $name
@@ -24,7 +26,7 @@ use Laravel\Sanctum\HasApiTokens;
  * @property array $settings
  * @property Role $role
  */
-class User extends Authenticatable implements FilamentUser, MustVerifyEmail
+class User extends Authenticatable implements FilamentUser, MustVerifyEmail, HasLocalePreference
 {
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, HasNotifications, Notifiable;
@@ -73,6 +75,16 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail
     protected function email(): Attribute
     {
         return Attribute::make(set: fn ($value): string => AccountRules::email($value));
+    }
+
+    public function preferredLocale(): string
+    {
+        return \App\Services\Localization\UiLocale::valid($this->ui_locale) ? $this->ui_locale : config('app.locale');
+    }
+
+    public function notifications(): MorphMany
+    {
+        return $this->morphMany(Notification::class, 'notifiable')->latest();
     }
 
     public function sendEmailVerificationNotification(): void

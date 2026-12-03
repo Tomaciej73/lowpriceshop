@@ -24,9 +24,9 @@ class DiagnosticEvents
         foreach ([User::class, Product::class, Store::class, ProductSource::class, Tag::class, Url::class] as $model) {
             $model::observe(ActivityObserver::class);
         }
-        Event::listen(Login::class, fn (Login $event) => Log::info('Użytkownik zalogował się do aplikacji.', ['event' => 'auth.login', 'actor_id' => $event->user->getAuthIdentifier(), 'guard' => $event->guard]));
-        Event::listen(Logout::class, fn (Logout $event) => Log::info('Użytkownik wylogował się z aplikacji.', ['event' => 'auth.logout', 'actor_id' => $event->user?->getAuthIdentifier(), 'guard' => $event->guard]));
-        Event::listen(Failed::class, fn (Failed $event) => Log::warning('Odrzucono próbę logowania.', ['event' => 'auth.failed', 'actor_id' => $event->user?->getAuthIdentifier(), 'guard' => $event->guard]));
+        Event::listen(Login::class, fn (Login $event) => Log::info('Użytkownik #'.$event->user->getAuthIdentifier().' zalogował się do aplikacji.', ['event' => 'auth.login', 'actor_id' => $event->user->getAuthIdentifier(), 'guard' => $event->guard]));
+        Event::listen(Logout::class, fn (Logout $event) => Log::info('Zakończono sesję'.($event->user ? ' użytkownika #'.$event->user->getAuthIdentifier() : '').'.', ['event' => 'auth.logout', 'actor_id' => $event->user?->getAuthIdentifier(), 'guard' => $event->guard]));
+        Event::listen(Failed::class, fn (Failed $event) => Log::warning('Odrzucono próbę logowania'.($event->user ? ' do konta #'.$event->user->getAuthIdentifier() : ': nieprawidłowe dane konta').'.', ['event' => 'auth.failed', 'actor_id' => $event->user?->getAuthIdentifier(), 'guard' => $event->guard]));
 
         $nextHeartbeat = 0;
         Queue::looping(function () use (&$nextHeartbeat): void {
@@ -35,7 +35,9 @@ class DiagnosticEvents
                     Log::info('Uruchomiono proces obsługi kolejki.', ['event' => 'queue.worker_started', 'worker_pid' => getmypid(), 'connection' => config('queue.default')]);
                 }
                 Cache::forever('diagnostics:queue:last_loop', now()->toIso8601String());
-                Log::debug('Proces kolejki oczekuje na kolejne zadania.', ['event' => 'queue.heartbeat', 'worker_pid' => getmypid(), 'connection' => config('queue.default')]);
+                if (config('diagnostics.queue_heartbeat_logs')) {
+                    Log::debug('Proces kolejki oczekuje na kolejne zadania.', ['event' => 'queue.heartbeat', 'worker_pid' => getmypid(), 'connection' => config('queue.default')]);
+                }
                 $nextHeartbeat = time() + max(1, config('diagnostics.heartbeat_seconds'));
             }
         });

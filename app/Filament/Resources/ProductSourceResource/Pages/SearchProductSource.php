@@ -58,7 +58,7 @@ class SearchProductSource extends EditRecord
         ]);
 
         // Initialize progress log
-        $this->progressLog[] = ['message' => __('Ready to search'), 'timestamp' => now()];
+        $this->progressLog[] = \App\Services\Localization\UiMessage::entry('Ready to search');
 
         // If we have a search query, trigger the search
         if ($this->searchQuery) {
@@ -93,12 +93,12 @@ class SearchProductSource extends EditRecord
         session()->put($this->searchSessionKey(), $this->searchQuery);
 
         // Execute the search
-        $this->executeSearch();
+        $this->executeSearch(true);
 
         $this->redirect($this->getRedirectUrl());
     }
 
-    protected function executeSearch(): void
+    protected function executeSearch(bool $force = false): void
     {
         if (empty($this->searchQuery)) {
             return;
@@ -109,6 +109,10 @@ class SearchProductSource extends EditRecord
         $source = $this->getRecord();
 
         $service = SearchService::new($this->searchQuery)->setProductSource($source);
+        if ($force && ! $service->getInProgress()) {
+            $service->restart();
+            $this->isComplete = false;
+        }
 
         if ($inProgress = $service->getInProgress()) {
             $this->inProgress = $inProgress;
@@ -132,11 +136,11 @@ class SearchProductSource extends EditRecord
 
         // Avoid empty log
         if (empty($this->progressLog)) {
-            $this->progressLog[] = ['message' => __('Preparing to search'), 'timestamp' => now()];
+            $this->progressLog[] = \App\Services\Localization\UiMessage::entry('Preparing to search');
         }
 
         $this->inProgress = now()->toDateTimeString();
-        $this->progressLog[] = ['message' => __('Dispatching search job for ":query"', ['query' => $this->searchQuery]), 'timestamp' => now()];
+        $this->progressLog[] = \App\Services\Localization\UiMessage::entry('Dispatching search job for ":query"', ['query' => $this->searchQuery]);
         $this->isComplete = false;
 
         CacheSearchResults::dispatch($this->searchQuery, $source->id);

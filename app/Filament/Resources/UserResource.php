@@ -83,8 +83,18 @@ class UserResource extends Resource
                             ->maxLength(config('account_security.email_max'))
                             ->dehydrateStateUsing(fn ($state): string => AccountRules::email($state))
                             ->helperText(__('A new email address must be confirmed before it replaces your current address.'))
-                            ->unique(ignoreRecord: true)
+                            ->rules(fn (?User $record): array => AccountRules::unusedEmailRules($record))
                             ->required(),
+                        Forms\Components\Placeholder::make('email_change_status')
+                            ->label(__('Pending email address'))
+                            ->content(fn (?User $record): string => $record?->pending_email ?? '')
+                            ->helperText(__('Your current address remains active until you confirm the new address.'))
+                            ->visible(fn (?User $record): bool => filled($record?->pending_email)),
+                        Forms\Components\Actions::make([
+                            Forms\Components\Actions\Action::make('resumeEmailConfirmation')
+                                ->label(__('Continue email confirmation'))->icon('heroicon-o-envelope')
+                                ->action(fn (Pages\EditUser $livewire) => $livewire->resumeEmailConfirmation()),
+                        ])->visible(fn (?User $record): bool => $record?->id === auth()->id() && filled($record?->pending_email)),
                         Forms\Components\TextInput::make('password')
                             ->label(__('Password'))
                             ->password()
@@ -211,7 +221,7 @@ class UserResource extends Resource
             [
                 Forms\Components\TextInput::make('tags')
                     ->label(__('Override tags'))
-                    ->placeholder('tag1,tag2')
+                    ->placeholder('tag1,tag2') // i18n: technical-example
                     ->hintIcon(Icons::Help->value, __('The default is "all". Leave blank for all tags. Separate multiple tags with a comma.')),
                 Forms\Components\TextInput::make('token')
                     ->label(__('Override Config token'))
@@ -262,7 +272,7 @@ class UserResource extends Resource
                 Forms\Components\TextInput::make('topic')
                     ->label(__('Topic'))
                     ->required()
-                    ->placeholder('cenowiec-yourname')
+                    ->placeholder(__('cenowiec-yourname'))
                     ->hintIcon(Icons::Help->value, __('A unique topic name you subscribe to in the ntfy app. Anyone who knows the topic can read it, so pick something hard to guess.')),
             ]
         );

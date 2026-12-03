@@ -13,12 +13,18 @@ use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Auth;
 use Filament\Actions;
 use Filament\Resources\Pages\EditRecord;
+use Filament\Notifications\Notification;
+use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\Log;
 
 class EditUser extends EditRecord
 {
     use HasPhoneFormBar;
+    use \App\Filament\Traits\AccountFeedback;
 
     protected static string $resource = UserResource::class;
+
+    protected ?bool $hasDatabaseTransactions = true;
 
     protected ?string $requestedEmail = null;
 
@@ -26,11 +32,20 @@ class EditUser extends EditRecord
 
     protected bool $signedOut = false;
 
+    public function save(bool $shouldRedirect = true, bool $shouldSendSavedNotification = true): void
+    {
+        $this->data['email'] = AccountRules::email($this->data['email'] ?? '');
+        parent::save($shouldRedirect, $shouldSendSavedNotification);
+    }
+
     protected function mutateFormDataBeforeSave(array $data): array
     {
+        $this->requestedEmail = null;
         $email = AccountRules::email($data['email'] ?? '');
-        if ($email !== $this->getRecord()->email) {
-            app(AccountRateLimiter::class)->consume('email-change', config('account_security.limits.otp'), userId: $this->getRecord()->id, field: 'data.email');
+        if ($email !== AccountRules::email($this->getRecord()->email)) {
+            if ($email !== $this->getRecord()->pending_email) {
+                app(AccountRateLimiter::class)->consume('email-change', config('account_security.limits.otp'), userId: $this->getRecord()->id, field: 'data.email');
+            }
             $this->requestedEmail = $email;
             $data['email'] = $this->getRecord()->email;
         }
@@ -50,7 +65,16 @@ class EditUser extends EditRecord
             $security->notice($user, 'password_changed', $user->email);
         }
         if ($this->requestedEmail) {
-            $security->requestEmailChange($user, $this->requestedEmail);
+            try {
+                $security->requestEmailChange($user, $this->requestedEmail);
+                $user->refresh();
+            } catch (ValidationException $e) {
+                throw ValidationException::withMessages(['data.email' => collect($e->errors())->flatten()->first()]);
+            } catch (\Throwable $e) {
+                $this->accountFeedbackLevel = 'danger';
+                Log::error('Nie udało się przygotować potwierdzenia zmiany adresu e-mail.', ['event' => 'account.email_change_failed', 'user_id' => $user->id, ...\App\Services\Mail\MailDeliveryFailure::describe($e)]);
+                throw ValidationException::withMessages(['data.email' => __('We could not prepare the confirmation email. Your email address has not changed. Please try again later.')]);
+            }
             if ($user->id === auth()->id()) {
                 $security->rememberPending($user);
             }
@@ -61,6 +85,24 @@ class EditUser extends EditRecord
             session()->regenerateToken();
             $this->signedOut = true;
         }
+    }
+
+    public function resumeEmailConfirmation(): void
+    {
+        $user = $this->getRecord()->fresh();
+        abort_unless($user->id === auth()->id() && filled($user->pending_email), 403);
+        app(AccountSecurity::class)->rememberPending($user);
+        $this->redirect(route('filament.admin.auth.verify-email'));
+    }
+
+    protected function getSavedNotification(): ?Notification
+    {
+        if ($this->requestedEmail) {
+            return Notification::make()->title(__('Confirm your new email address'))
+                ->body(__('Your current address remains active until you confirm the new address.'))->info()->duration(5000);
+        }
+
+        return parent::getSavedNotification();
     }
 
     protected function getRedirectUrl(): ?string

@@ -1,13 +1,13 @@
 <x-filament-panels::page.simple>
     <div x-data="accountEmailChallenge(@js($resendAfter))" @activation-code-sent.window="remaining = $event.detail.seconds">
         @if ($maskedEmail)
-            <p class="account-auth-description">{{ __('Confirm the email address :email to activate your account.', ['email' => $maskedEmail]) }}</p>
+            <p class="account-auth-description">{{ $isEmailChange ? __('Confirm your new email address :email. Your current address remains active until confirmation.', ['email' => $maskedEmail]) : __('Confirm the email address :email to activate your account.', ['email' => $maskedEmail]) }}</p>
         @endif
         @if ($this->canVerify())
             <livewire:account-mail-status />
             <x-filament-panels::form wire:submit="verify">
                 {{ $this->form }}
-                <x-filament::button type="submit" class="w-full" wire:loading.attr="disabled">{{ $linkReady ? __('Activate account') : __('Confirm code') }}</x-filament::button>
+                <x-filament::button type="submit" class="w-full" wire:loading.attr="disabled">{{ $linkReady ? ($isEmailChange ? __('Confirm email address') : __('Activate account')) : __('Confirm code') }}</x-filament::button>
             </x-filament-panels::form>
             <div class="account-auth-resend">
                 <x-filament::button color="gray" outlined wire:click="resend" x-bind:disabled="remaining > 0" wire:loading.attr="disabled">{{ __('Send a new code') }}</x-filament::button>

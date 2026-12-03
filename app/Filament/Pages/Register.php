@@ -59,7 +59,7 @@ class Register extends BaseRegister
         }
         app(AccountSecurity::class)->rememberPending($user);
         session()->forget('url.intended');
-        \Filament\Notifications\Notification::make()->title(__('Account created. Email confirmation is required.'))->body(__('The message is queued for sending.'))->info()->send();
+        \Filament\Notifications\Notification::make()->title(__('Account created. Email confirmation is required.'))->body(__('The message is queued for sending.'))->info()->duration(5000)->send();
         $this->redirect(route('filament.admin.auth.verify-email'));
 
         return null;
@@ -93,9 +93,12 @@ class Register extends BaseRegister
 
     protected function handleRegistration(#[SensitiveParameter] array $data): Model
     {
-        return $this->getUserModel()::create([
+        $user = $this->getUserModel()::create([
             ...Arr::only($data, ['name', 'email', 'password']),
             'role' => Role::User,
         ]);
+        $user->forceFill(['ui_theme' => \App\Services\Mail\MailAppearance::normalize(session('ui_theme')), 'ui_locale' => app()->getLocale()])->save();
+
+        return $user;
     }
 }

@@ -16,7 +16,10 @@ class DeliverAccountMessages extends Command
     public function handle(AccountMailOutbox $outbox): int
     {
         \Illuminate\Support\Facades\Cache::forever('diagnostics:mail-schedule:last_run', now()->toIso8601String());
-        $this->components->info('Dostarczone wiadomości kont: '.$outbox->processPending().'.');
+        $sent = $outbox->processPending();
+        if ($sent > 0) {
+            $this->components->info('Dostarczone wiadomości kont: '.$sent.'.');
+        }
 
         return self::SUCCESS;
     }

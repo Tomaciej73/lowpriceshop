@@ -14,6 +14,8 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 use SensitiveParameter;
+use App\Services\Mail\MailAppearance;
+use Illuminate\Database\UniqueConstraintViolationException;
 
 class AccountSecurity
 {
@@ -53,7 +55,9 @@ class AccountSecurity
             $previous = AccountChallenge::where('user_id', $user->id)->where('purpose', $purpose)->first();
             $cooldownUntil = $previous?->sent_at->copy()->addSeconds(config('account_security.resend_seconds'));
             if ($cooldownUntil?->isFuture()) {
-                return (int) ceil(now()->diffInSeconds($cooldownUntil));
+                $seconds = (int) ceil(now()->diffInSeconds($cooldownUntil));
+                Log::notice('Wstrzymano ponowną wysyłkę dla konta #'.$current->id.': odczekaj jeszcze '.$seconds.' s.', ['event' => 'account.mail_cooldown', 'user_id' => $current->id, 'purpose' => $purpose, 'retry_after_seconds' => $seconds]);
+                return $seconds;
             }
             $length = config('account_security.code_length');
             if ($length < 6 || $length > 8) {
@@ -76,9 +80,11 @@ class AccountSecurity
             $url = rtrim(config('app.url'), '/').route($route, [], false).'#token='.$token;
             $this->outbox->enqueue($current, [
                 'type' => $purpose, 'email' => $email, 'code' => $code, 'url' => $url,
-                'minutes' => $minutes, 'locale' => app()->getLocale(),
+                'minutes' => $minutes, 'locale' => $current->preferredLocale(),
+                'theme' => MailAppearance::forUser($current),
+                'verification_reason' => $purpose === AccountChallenge::VERIFY && $current->pending_email ? 'email_change' : 'activation',
             ], $challenge);
-            Log::info('Utworzono jednorazowe potwierdzenie konta.', ['user_id' => $current->id, 'purpose' => $purpose]);
+            Log::debug('Przygotowano jednorazowy kod '.($purpose === AccountChallenge::RESET ? 'resetu hasła' : 'aktywacji').' dla konta #'.$current->id.'. Ważność: '.$minutes.' min.', ['event' => 'account.code_prepared', 'user_id' => $current->id, 'purpose' => $purpose]);
 
             return 0;
         });
@@ -88,9 +94,18 @@ class AccountSecurity
     {
         $started = microtime(true);
         try {
-            $user = User::where('email', AccountRules::email($email))->first();
-            if ($user) {
-                $this->issue($user, AccountChallenge::RESET);
+            $normalized = AccountRules::email($email);
+            $reference = substr(hash_hmac('sha256', $normalized, (string) config('app.key')), 0, 12);
+            Log::debug('Reset hasła: sprawdzam konto dla podanego adresu e-mail.', ['event' => 'account.reset_lookup', 'account_ref' => $reference]);
+            $user = User::whereRaw('LOWER(email) = ?', [$normalized])->first();
+            if (! $user) {
+                Log::warning('Nie zlecono wiadomości resetującej hasło: podany adres e-mail nie jest przypisany do żadnego konta.', ['event' => 'account.reset_skipped', 'reason' => 'account_not_found', 'account_ref' => $reference]);
+                return;
+            }
+            Log::debug('Znaleziono konto #'.$user->id.'. Przygotowuję wiadomość resetującą hasło.', ['event' => 'account.reset_account_found', 'user_id' => $user->id, 'account_ref' => $reference]);
+            $remaining = $this->issue($user, AccountChallenge::RESET);
+            if ($remaining === 0) {
+                Log::info('Zlecono wysłanie wiadomości resetującej hasło dla konta #'.$user->id.'.', ['event' => 'account.reset_queued', 'user_id' => $user->id]);
             }
         } finally {
             $milliseconds = config('account_security.response_ms') + random_int(0, max(0, config('account_security.jitter_ms')));
@@ -124,58 +139,66 @@ class AccountSecurity
             return ['result' => 'expired'];
         }
 
-        return DB::transaction(function () use ($purpose, $user, $code, $token, $password, $dummy): array {
-            $current = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
-            $challenge = AccountChallenge::where('user_id', $current->id)->where('purpose', $purpose)->lockForUpdate()->first();
-            $codeValid = $code !== null ? Hash::check($code, $challenge?->code_hash ?? $dummy) : false;
-            if (! $challenge || $challenge->consumed_at || ! $challenge->expires_at->isFuture()) {
-                return ['result' => 'expired'];
-            }
-            if ($challenge->attempts >= config('account_security.max_attempts')) {
-                return ['result' => 'locked'];
-            }
-            $expectedEmail = $purpose === AccountChallenge::VERIFY ? ($current->pending_email ?: $current->email) : $current->email;
-            if ($challenge->email !== $expectedEmail) {
-                return ['result' => 'expired'];
-            }
-            $valid = $token !== null
-                ? hash_equals($challenge->token_hash, hash('sha256', strtolower($token)))
-                : $codeValid;
-            if (! $valid) {
-                $challenge->increment('attempts');
+        try {
+            return DB::transaction(function () use ($purpose, $user, $code, $token, $password, $dummy): array {
+                $current = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+                $challenge = AccountChallenge::where('user_id', $current->id)->where('purpose', $purpose)->lockForUpdate()->first();
+                $codeValid = $code !== null ? Hash::check($code, $challenge?->code_hash ?? $dummy) : false;
+                if (! $challenge || $challenge->consumed_at || ! $challenge->expires_at->isFuture()) {
+                    return ['result' => 'expired'];
+                }
+                if ($challenge->attempts >= config('account_security.max_attempts')) {
+                    return ['result' => 'locked'];
+                }
+                $expectedEmail = $purpose === AccountChallenge::VERIFY ? ($current->pending_email ?: $current->email) : $current->email;
+                if ($challenge->email !== $expectedEmail) {
+                    return ['result' => 'expired'];
+                }
+                $valid = $token !== null
+                    ? hash_equals($challenge->token_hash, hash('sha256', strtolower($token)))
+                    : $codeValid;
+                if (! $valid) {
+                    $challenge->increment('attempts');
 
-                return ['result' => $challenge->attempts >= config('account_security.max_attempts') ? 'locked' : 'invalid'];
-            }
-            $challenge->update(['consumed_at' => now()]);
-            if ($purpose === AccountChallenge::VERIFY) {
-                if ($current->pending_email) {
-                    if (User::where('email', $current->pending_email)->whereKeyNot($current->id)->exists()) {
-                        return ['result' => 'conflict'];
+                    return ['result' => $challenge->attempts >= config('account_security.max_attempts') ? 'locked' : 'invalid'];
+                }
+                $challenge->update(['consumed_at' => now()]);
+                if ($purpose === AccountChallenge::VERIFY) {
+                    if ($current->pending_email) {
+                        if (AccountRules::emailIsTaken($current->pending_email, $current)) {
+                            return ['result' => 'conflict'];
+                        }
+                        $previousEmail = $current->email;
+                        $current->email = $current->pending_email;
+                        $current->pending_email = null;
+                        $current->auth_version++;
+                        $current->remember_token = Str::random(60);
+                        $this->notice($current, 'email_changed', $previousEmail);
+                        $this->revokeAccess($current);
+                        DB::table(config('auth.passwords.'.config('auth.defaults.passwords').'.table'))->where('email', $previousEmail)->delete();
                     }
-                    $previousEmail = $current->email;
-                    $current->email = $current->pending_email;
-                    $current->pending_email = null;
+                    $current->email_verified_at = now();
+                    $current->save();
+                    event(new Verified($current));
+                    Log::info('Potwierdzono adres e-mail konta.', ['user_id' => $current->id]);
+                } else {
+                    $current->password = $password;
                     $current->auth_version++;
                     $current->remember_token = Str::random(60);
-                    $this->notice($current, 'email_changed', $previousEmail);
+                    $current->save();
                     $this->revokeAccess($current);
+                    $this->notice($current, 'password_changed', $current->email);
+                    Log::info('Zresetowano hasło i unieważniono poprzednie sesje konta.', ['user_id' => $current->id]);
                 }
-                $current->email_verified_at = now();
-                $current->save();
-                event(new Verified($current));
-                Log::info('Potwierdzono adres e-mail konta.', ['user_id' => $current->id]);
-            } else {
-                $current->password = $password;
-                $current->auth_version++;
-                $current->remember_token = Str::random(60);
-                $current->save();
-                $this->revokeAccess($current);
-                $this->notice($current, 'password_changed', $current->email);
-                Log::info('Zresetowano hasło i unieważniono poprzednie sesje konta.', ['user_id' => $current->id]);
-            }
 
-            return ['result' => 'success', 'user' => $current];
-        });
+                return ['result' => 'success', 'user' => $current];
+            });
+        } catch (UniqueConstraintViolationException $e) {
+            if ($purpose === AccountChallenge::VERIFY) {
+                return ['result' => 'conflict'];
+            }
+            throw $e;
+        }
     }
 
     public function revokeAccess(User $user): void
@@ -191,20 +214,30 @@ class AccountSecurity
     public function requestEmailChange(User $user, string $email): void
     {
         $email = AccountRules::email($email);
-        DB::transaction(function () use ($user, $email): void {
-            $current = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
-            validator(['email' => $email], ['email' => AccountRules::unusedEmailRules($current)])->validate();
-            AccountChallenge::where('user_id', $current->id)->where('purpose', AccountChallenge::VERIFY)->delete();
-            $current->forceFill(['pending_email' => $email])->save();
-            $this->issue($current, AccountChallenge::VERIFY);
-        });
+        try {
+            DB::transaction(function () use ($user, $email): void {
+                $current = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+                if ($email === AccountRules::email($current->email) || (filled($current->pending_email) && $email === AccountRules::email($current->pending_email))) {
+                    return;
+                }
+                validator(['email' => $email], ['email' => AccountRules::unusedEmailRules($current)])->validate();
+                AccountChallenge::where('user_id', $current->id)->where('purpose', AccountChallenge::VERIFY)->delete();
+                $current->forceFill(['pending_email' => $email])->save();
+                $this->issue($current, AccountChallenge::VERIFY);
+                $this->notice($current, 'email_change_requested', $current->email);
+                Log::info('Rozpoczęto zmianę adresu e-mail konta #'.$current->id.'. Dotychczasowy adres pozostaje aktywny do potwierdzenia nowego.', ['event' => 'account.email_change_requested', 'user_id' => $current->id]);
+            });
+        } catch (UniqueConstraintViolationException $e) {
+            throw ValidationException::withMessages(['email' => __('This email address is no longer available. Choose another address.')]);
+        }
     }
 
     public function notice(User $user, string $type, string $email): void
     {
         try {
             $this->outbox->enqueue($user, [
-            'type' => $type, 'email' => $email, 'locale' => app()->getLocale(),
+            'type' => $type, 'email' => $email, 'locale' => $user->preferredLocale(),
+            'theme' => MailAppearance::forUser($user),
             'context' => ['time' => now()->format('Y-m-d H:i:s T'), 'ip' => request()->ip() ?? __('Unknown'), 'browser' => mb_substr(preg_replace('/[\p{Cc}\p{Cf}]/u', '', (string) request()->userAgent()), 0, 160)],
             ]);
         } catch (\Throwable $e) {

@@ -1,4 +1,4 @@
-<x-mail::message>
+<x-mail::message :mail-theme="$mailTheme ?? 'system'">
 
 <table class="product-card" width="100%" cellpadding="0" cellspacing="20" role="presentation">
 @if($imgUrl)

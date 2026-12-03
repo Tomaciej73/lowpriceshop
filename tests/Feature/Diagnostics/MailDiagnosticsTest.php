@@ -169,9 +169,11 @@ class MailDiagnosticsTest extends TestCase
         $delivery = AccountMailDelivery::where('user_id', $user->id)->sole();
         $component = Livewire::test(AccountMailStatus::class)->assertSet('deliveryId', $delivery->id)->assertSet('status', 'pending');
         $delivery->update(['status' => 'retry']);
-        $component->call('refreshStatus')->assertSet('status', 'retry')->assertNotified(Notification::make()->title(__('The message could not be sent yet. We will retry automatically.'))->warning());
+        $component->call('refreshStatus')->assertSet('status', 'retry')->assertNotified(Notification::make()->title(__('The message could not be sent yet. We will retry automatically.'))->warning()->duration(5000));
         $delivery->update(['status' => 'sent']);
-        $component->call('refreshStatus')->assertSet('status', 'sent')->assertNotified(Notification::make()->title(__('The mail server accepted the message. Check your inbox and spam folder.'))->success());
+        $component->call('refreshStatus')->assertSet('status', 'sent')->assertDontSee(__('Delivery reference: :id', ['id' => $delivery->id]))
+            ->assertDontSee(__('Email sent. Check your inbox.'))
+            ->assertNotified(Notification::make()->title(__('Email sent. Check your inbox.'))->success()->duration(5000));
         $this->app['auth']->forgetGuards();
         session()->forget([AccountSecurity::PENDING_USER, AccountSecurity::PENDING_VERSION]);
         $component->call('refreshStatus')->assertSet('deliveryId', null)->assertSet('status', '');

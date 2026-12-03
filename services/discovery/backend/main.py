@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import hmac
 import json
+import asyncio
+import logging
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -67,7 +70,12 @@ async def lifespan(_app: FastAPI):
     await close_browser()
 
 
-app = FastAPI(title="LowPriceShop Product Discovery", lifespan=lifespan)
+logging.basicConfig(level=getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO),
+                    format="%(levelname)s [Cenowiec discovery] %(message)s")
+for noisy_logger in ("httpx", "httpcore", "uvicorn.access"):
+    logging.getLogger(noisy_logger).setLevel(logging.WARNING)
+logger = logging.getLogger(__name__)
+app = FastAPI(title="Cenowiec Product Discovery", lifespan=lifespan)
 search_service = SearchService()
 
 
@@ -79,6 +87,15 @@ async def health() -> dict[str, str]:
 @app.get("/api/v1/countries", dependencies=[Depends(require_api_key)])
 async def countries() -> list[dict[str, str | int]]:
     return get_supported_countries()
+
+
+@app.get("/api/v1/status", dependencies=[Depends(require_api_key)])
+async def status() -> dict:
+    return {"backend": search_service._backend, "countries": settings.default_countries_list,
+            "search_timeout_seconds": settings.SEARCH_TIMEOUT,
+            "provider_timeout_seconds": settings.REQUEST_TIMEOUT,
+            "concurrency": settings.MAX_CONCURRENT_SCRAPES,
+            "serper_configured": bool(settings.SERPER_API_KEY), "serpapi_configured": bool(settings.SERPAPI_KEY)}
 
 
 @app.get("/api/v1/stores/check", dependencies=[Depends(require_api_key)])
@@ -97,19 +114,30 @@ async def search(body: SearchRequest) -> dict:
     if not country_codes or any(cc not in COUNTRY_INFO for cc in country_codes):
         raise HTTPException(status_code=422, detail="Unsupported country")
 
-    if any((body.upc, body.part_number, body.brand, body.model)):
-        grouped = await search_service.structured_search(
-            query=body.query, upc=body.upc, part_number=body.part_number,
-            sku=body.sku, brand=body.brand, model=body.model,
-            condition=body.condition, countries=country_codes, max_results=body.max_results,
-        )
-    else:
-        grouped = await search_service.search(
-            query=body.query or "", countries=country_codes, max_results=body.max_results,
-        )
-        if body.condition and body.condition != "any":
-            grouped = {cc: search_service.filter_results(items, condition=body.condition)
-                       for cc, items in grouped.items()}
+    diagnostics: list[dict] = []
+    started = time.monotonic()
+    logger.info("Rozpoczęto wyszukiwanie ofert: kraje=%s, dostawca=%s", country_codes, search_service._backend)
+    try:
+        async with asyncio.timeout(settings.SEARCH_TIMEOUT):
+            if any((body.upc, body.part_number, body.brand, body.model)):
+                grouped = await search_service.structured_search(
+                    query=body.query, upc=body.upc, part_number=body.part_number,
+                    sku=body.sku, brand=body.brand, model=body.model,
+                    condition=body.condition, countries=country_codes, max_results=body.max_results,
+                    diagnostics=diagnostics,
+                )
+            else:
+                grouped = await search_service.search(
+                    query=body.query or "", countries=country_codes, max_results=body.max_results,
+                    diagnostics=diagnostics,
+                )
+                if body.condition and body.condition != "any":
+                    grouped = {cc: search_service.filter_results(items, condition=body.condition)
+                               for cc, items in grouped.items()}
+    except TimeoutError:
+        grouped = {cc: [] for cc in country_codes}
+        diagnostics.append({"provider": search_service._backend, "status": "timeout", "results": 0})
+        logger.warning("Przekroczono łączny limit czasu wyszukiwania: %.1f s", settings.SEARCH_TIMEOUT)
 
     countries_response = []
     for cc in country_codes:
@@ -125,6 +153,10 @@ async def search(body: SearchRequest) -> dict:
                                    "currency": COUNTRY_INFO[cc]["currency"],
                                    "results": valid, "result_count": len(valid)})
 
+    total = sum(c["result_count"] for c in countries_response)
+    unavailable = any(item["status"] != "ok" for item in diagnostics)
+    result_status = ("partial" if total else "unavailable") if unavailable else "ok"
+    logger.info("Zakończono wyszukiwanie ofert: status=%s, wyniki=%d, czas=%.1f s", result_status, total, time.monotonic() - started)
     return {"query": body.query or body.upc or body.part_number or "",
             "countries": countries_response,
-            "total_results": sum(c["result_count"] for c in countries_response)}
+            "total_results": total, "status": result_status, "providers": diagnostics}

@@ -92,7 +92,7 @@ trait HasScraperTrait
                 ->hint(__('One option per line.'))
                 ->hidden(fn (Get $get) => $get('settings.scraper_service') !== ScraperService::Api->value)
                 ->rows(4)
-                ->placeholder("device=Desktop Firefox\nsleep=1000"),
+                ->placeholder("device=Desktop Firefox\nsleep=1000"), // i18n: technical-example
 
             Toggle::make('settings.ai_extraction_enabled')
                 ->label(__('Use AI to find a missing price'))

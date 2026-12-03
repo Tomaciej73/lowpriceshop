@@ -56,11 +56,11 @@ class CreateViaSearchForm extends Widget implements HasForms
 
         // Populate the form and setup the log.
         $this->form->fill(['keyword' => $this->searchQuery]);
-        $this->progressLog[] = ['message' => __('Ready to search'), 'timestamp' => now()];
+        $this->progressLog[] = \App\Services\Localization\UiMessage::entry('Ready to search');
 
         // If query exists, save that kicks off the search.
         if (! empty($this->searchQuery)) {
-            $this->save();
+            $this->save(false);
         }
     }
 
@@ -102,7 +102,7 @@ class CreateViaSearchForm extends Widget implements HasForms
             ->statePath('data');
     }
 
-    public function save()
+    public function save(bool $force = true)
     {
         $this->form->validate();
         $formSearchQuery = $this->getSearchKeywordFromForm();
@@ -124,6 +124,10 @@ class CreateViaSearchForm extends Widget implements HasForms
         }
 
         $service = SearchService::new($this->searchQuery);
+        if ($force && ! $service->getInProgress()) {
+            $service->restart();
+            $this->isComplete = false;
+        }
 
         if ($inProgress = $service->getInProgress()) {
             $this->inProgress = $inProgress;
@@ -146,10 +150,10 @@ class CreateViaSearchForm extends Widget implements HasForms
         }
 
         // Avoid empty log.
-        $this->progressLog[] = ['message' => __('Preparing to search'), 'timestamp' => now()];
+        $this->progressLog[] = \App\Services\Localization\UiMessage::entry('Preparing to search');
 
         $this->inProgress = now()->toDateTimeString();
-        $this->progressLog[] = ['message' => __('Dispatching search job for ":query"', ['query' => $this->searchQuery]), 'timestamp' => now()];
+        $this->progressLog[] = \App\Services\Localization\UiMessage::entry('Dispatching search job for ":query"', ['query' => $this->searchQuery]);
         $this->isComplete = false;
 
         CacheSearchResults::dispatch($this->searchQuery);

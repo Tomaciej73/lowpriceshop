@@ -265,8 +265,7 @@ class GoogleShoppingScraper:
                 # Save HTML for debugging
                 logger.error("Wykryto CAPTCHA. Długość kodu HTML: %d", len(html))
                 raise CaptchaError(
-                    "Google returned a CAPTCHA challenge. "
-                    "Configure a residential proxy via PROXY_URL in .env"
+                    "Google wymaga potwierdzenia CAPTCHA. Wybierz inne źródło wyszukiwania lub skonfiguruj API dostawcy."
                 )
 
             self._stats.successful += 1

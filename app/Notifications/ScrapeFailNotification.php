@@ -35,6 +35,11 @@ class ScrapeFailNotification extends Notification
 
     public function toDatabase($notifiable): array
     {
+        return \App\Services\Localization\UiNotification::localized(fn () => $this->databaseData($notifiable));
+    }
+
+    protected function databaseData($notifiable): array
+    {
         $actions = [
             Action::make('view')
                 ->url(parse_url($this->product->view_url, PHP_URL_PATH))

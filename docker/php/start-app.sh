@@ -49,4 +49,5 @@ if [ ! -z "${LANDO_INFO}" ]; then
 fi
 
 # Start supervisor that handles cron and apache
+export LOG_HTTP_REQUESTS="$(php -r '$config = require "bootstrap/cache/config.php"; echo !empty($config["diagnostics"]["audit_requests"]) ? "1" : "0";')"
 supervisord -c /etc/supervisor/conf.d/supervisord.conf

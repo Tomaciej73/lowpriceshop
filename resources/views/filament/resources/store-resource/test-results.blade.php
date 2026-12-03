@@ -65,7 +65,7 @@
                     <th class="py-2 pr-4 font-semibold w-1/3">{{ __('Field') }}</th>
                     <th class="py-2 pr-4 font-semibold w-1/3">{{ __('Scraped') }}</th>
                     @if ($hasAi)
-                        <th class="py-2 pr-4 font-semibold w-1/3">AI ✨</th>
+                        <th class="py-2 pr-4 font-semibold w-1/3">{{ __('AI') }} ✨</th>
                     @endif
                 </tr>
             </thead>

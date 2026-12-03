@@ -1,4 +1,5 @@
-<x-mail::layout>
+@props(['mailTheme' => 'system'])
+<x-mail::layout :mail-theme="$mailTheme">
 {{-- Header --}}
 <x-slot:header>
 <x-mail::header :url="config('app.url')">

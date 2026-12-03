@@ -31,7 +31,7 @@ class UserRoleResourceTest extends TestCase
             ->fillForm([
                 'name' => 'New Admin',
                 'email' => 'newadmin@example.com',
-                'password' => 'password',
+                'password' => 'Test-admin-password-2026!',
                 'role' => Role::Admin->value,
             ])
             ->call('create')

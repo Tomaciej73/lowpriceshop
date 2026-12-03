@@ -20,6 +20,9 @@ class AccountMailStatus extends Component
     public function mount(): void
     {
         $this->refreshStatus(false);
+        if ($this->status === 'sent') {
+            $this->notifyStatus();
+        }
     }
 
     public function refreshStatus(bool $notify = true): void
@@ -32,8 +35,13 @@ class AccountMailStatus extends Component
         $this->deliveryId = $delivery?->id;
         $this->status = $delivery?->status ?? '';
         if ($changed && $notify) {
-            Notification::make()->title($this->message())->status($this->level())->send();
+            $this->notifyStatus();
         }
+    }
+
+    protected function notifyStatus(): void
+    {
+        Notification::make()->title($this->message())->status($this->level())->duration(5000)->send();
     }
 
     public function level(): string
@@ -46,11 +54,11 @@ class AccountMailStatus extends Component
     public function message(): string
     {
         return match ($this->status) {
-            'sent' => __('The mail server accepted the message. Check your inbox and spam folder.'),
+            'sent' => __('Email sent. Check your inbox.'),
             'retry' => __('The message could not be sent yet. We will retry automatically.'),
-            'failed' => __('The message could not be sent. Contact support with the delivery reference.'),
+            'failed' => __('We could not send the email. Please try again later.'),
             'cancelled' => __('This message has expired or is no longer needed. Request a new code if necessary.'),
-            'processing' => __('Sending the message to the mail server.'),
+            'processing' => __('Sending your email.'),
             default => __('The message is queued for sending.'),
         };
     }

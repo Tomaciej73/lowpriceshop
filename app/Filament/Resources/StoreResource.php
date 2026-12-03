@@ -129,7 +129,7 @@ class StoreResource extends Resource
                     ->schema([
                         TextInput::make('domain')
                             ->hiddenLabel()
-                            ->placeholder('example.com')
+                            ->placeholder('example.com') // i18n: technical-example
                             ->required(),
                     ])
                     ->addActionLabel(__('Add domain'))
@@ -255,7 +255,7 @@ class StoreResource extends Resource
             self::makeSection('Cookies', __('Optional. Cookies to send with each request, for example to select a region or accept a consent banner.'), [
                 TextInput::make('cookies')
                     ->hiddenLabel()
-                    ->placeholder('cookie1=value; cookie2=value')
+                    ->placeholder('cookie1=value; cookie2=value') // i18n: technical-example
                     ->columnSpanFull(),
             ]),
         ];
@@ -298,7 +298,7 @@ class StoreResource extends Resource
                     ->visible(fn (Get $get): bool => $isDom($get) || in_array($type($get), [VariantSourceType::Selector, VariantSourceType::Regex], true)),
                 TextInput::make('variants.path')
                     ->label(__('Variants path'))
-                    ->placeholder('props.pageProps.product.variants')
+                    ->placeholder('props.pageProps.product.variants') // i18n: technical-example
                     ->hintIcon(Icons::Help->value, __('Dot path to the list of variants in the JSON. Leave empty if the JSON is the list'))
                     ->visible($isJson),
                 Forms\Components\TagsInput::make('variants.options')
@@ -310,14 +310,14 @@ class StoreResource extends Resource
                     ->visible(fn (Get $get): bool => $isJson($get) || $isDom($get)),
                 TextInput::make('variants.availability')
                     ->label(__('Availability path'))
-                    ->placeholder('inventory.isInStock')
+                    ->placeholder('inventory.isInStock') // i18n: technical-example
                     ->hintIcon(Icons::Help->value, __('Dot path inside each variant to its stock: true/false, a count, schema.org availability or text matched by the availability strategy'))
                     // The stock status text fields show when this has a value.
                     ->live(onBlur: true)
                     ->visible($isJson),
                 TextInput::make('variants.out_of_stock')
                     ->label(__('Out of stock when'))
-                    ->placeholder('[disabled], .is-sold-out or |aria-disabled')
+                    ->placeholder(__('[disabled], .is-sold-out or |aria-disabled'))
                     ->hintIcon(Icons::Help->value, __('A selector the variant element (or a child) matches, or an |attribute it has, when it is out of stock'))
                     ->visible($isDom),
                 TextInput::make('variants.price')

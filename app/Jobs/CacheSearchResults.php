@@ -6,10 +6,11 @@ use App\Models\ProductSource;
 use App\Services\SearchService;
 use Exception;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Foundation\Queue\Queueable;
 
-class CacheSearchResults implements ShouldQueue
+class CacheSearchResults implements ShouldQueue, ShouldBeUnique
 {
     use Dispatchable;
     use Queueable;
@@ -32,24 +33,32 @@ class CacheSearchResults implements ShouldQueue
     /**
      * How long is the job unique for.
      */
-    public $uniqueFor = 600; // 10 mins
+    public function uniqueFor(): int
+    {
+        return max($this->timeout + 1, (int) config('queue.connections.'.config('queue.default').'.retry_after'));
+    }
 
     /**
      * Search service instance.
      */
     protected SearchService $searchService;
 
+    public ?int $userId = null;
+
     /**
      * Create a new job instance.
      */
-    public function __construct(public string $searchQuery, public ?int $productSourceId = null) {}
+    public function __construct(public string $searchQuery, public ?int $productSourceId = null)
+    {
+        $this->userId = auth()->id();
+    }
 
     /**
      * Execute the job.
      */
     public function handle(): void
     {
-        $this->searchService = SearchService::new($this->searchQuery);
+        $this->searchService = SearchService::new($this->searchQuery)->forUser($this->userId);
 
         try {
             // If a product source ID is provided, set it on the search service
@@ -81,6 +90,6 @@ class CacheSearchResults implements ShouldQueue
      */
     public function uniqueId(): string
     {
-        return $this->searchQuery;
+        return ($this->userId ?? 'public').':'.($this->productSourceId ?? 'all').':'.hash('sha256', $this->searchQuery);
     }
 }

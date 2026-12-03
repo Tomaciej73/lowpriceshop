@@ -17,5 +17,10 @@ use Illuminate\Support\Carbon;
  */
 class Notification extends DatabaseNotification
 {
-    // Table, uuid key and `data`/`read_at` casts are inherited from the parent.
+    public function getDataAttribute(mixed $value): array
+    {
+        $data = is_array($value) ? $value : $this->fromJson($value ?? '[]');
+
+        return \App\Services\Localization\UiNotification::present($data, $this->attributes['type'] ?? null);
+    }
 }

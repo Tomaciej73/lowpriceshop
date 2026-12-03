@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_core import PydanticUseDefault
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    REQUEST_TIMEOUT: int = 30
-    MAX_CONCURRENT_SCRAPES: int = 3
+    REQUEST_TIMEOUT: int = Field(default=20, gt=0)
+    SEARCH_TIMEOUT: float = Field(default=40, gt=0)
+    MAX_CONCURRENT_SCRAPES: int = Field(default=3, gt=0)
     SERPER_API_KEY: str | None = None
     SERPAPI_KEY: str | None = None
     DEFAULT_COUNTRIES: str = ""
@@ -22,6 +24,14 @@ class Settings(BaseSettings):
     @property
     def default_countries_list(self) -> list[str]:
         return [code.strip().upper() for code in self.DEFAULT_COUNTRIES.split(",") if code.strip()]
+
+    @field_validator("REQUEST_TIMEOUT", "SEARCH_TIMEOUT", "MAX_CONCURRENT_SCRAPES", mode="before")
+    @classmethod
+    def empty_limit_uses_default(cls, value: object) -> object:
+        # Compose passes an empty string when an older .env lacks a newly added key.
+        if isinstance(value, str) and not value.strip():
+            raise PydanticUseDefault()
+        return value
 
     @field_validator("SERPER_API_KEY", "SERPAPI_KEY", "API_KEY", "COUNTRIES_FILE", "STORES_FILE", mode="before")
     @classmethod

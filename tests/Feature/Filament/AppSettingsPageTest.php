@@ -60,6 +60,15 @@ class AppSettingsPageTest extends TestCase
             ->assertHasNoFormErrors(['log_retention_days']);
     }
 
+    public function test_searxng_defaults_from_env_are_visible_and_preserved_when_other_settings_are_saved(): void
+    {
+        config(['services.searxng.enabled' => true, 'services.searxng.url' => 'https://searx.example.test/search']);
+        Livewire::test(AppSettingsPage::class)
+            ->assertFormSet(['integrated_services.searxng.enabled' => true, 'integrated_services.searxng.url' => 'https://searx.example.test/search'])
+            ->fillForm(['log_retention_days' => 90])->call('save')->assertHasNoFormErrors();
+        $this->assertTrue((bool) \App\Services\Helpers\IntegrationHelper::isSearchEnabled());
+    }
+
     public function test_settings_sections_render_their_headings(): void
     {
         Livewire::test(AppSettingsPage::class)

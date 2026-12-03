@@ -75,7 +75,7 @@ class ResetPassword extends AccountAuthPage
         Filament::auth()->logout();
         session()->invalidate();
         session()->regenerateToken();
-        Notification::make()->title(__('Your password has been changed. Please sign in again.'))->success()->send();
+        Notification::make()->title(__('Your password has been changed. Please sign in again.'))->success()->duration(5000)->send();
         $this->redirect(route('filament.admin.auth.login'));
     }
 }

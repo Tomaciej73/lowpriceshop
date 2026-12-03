@@ -81,7 +81,10 @@ class ScheduleHelper
      */
     public static function registerSchedule(Schedule $schedule): void
     {
-        $schedule->command(DeliverAccountMessages::COMMAND)->everyMinute()->withoutOverlapping()->runInBackground();
+        $mailDelivery = $schedule->command(DeliverAccountMessages::COMMAND)->everyMinute()->withoutOverlapping()->runInBackground();
+        if (filled(config('diagnostics.schedule_output'))) {
+            $mailDelivery->appendOutputTo(config('diagnostics.schedule_output'));
+        }
         if (config('mail.tls_check.enabled')) {
             $schedule->command(CheckSmtpCertificate::COMMAND)
                 ->cron(config('mail.tls_check.schedule'))

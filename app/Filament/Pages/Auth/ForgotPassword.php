@@ -59,6 +59,6 @@ class ForgotPassword extends AccountAuthPage
         }
         session()->put('account.reset_email', Crypt::encryptString($data['email']));
         $this->requested = true;
-        Notification::make()->title(__('Request received'))->body(__('If an account with this address exists, we have requested a password reset email.'))->info()->send();
+        Notification::make()->title(__('Request received'))->body(__('If an account with this address exists, we have requested a password reset email.'))->info()->duration(5000)->send();
     }
 }

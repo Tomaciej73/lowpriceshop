@@ -8,12 +8,12 @@ use App\Models\ProductSource;
 use App\Models\Store;
 use App\Models\UrlResearch;
 use App\Services\Helpers\IntegrationHelper;
-use Exception;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Throwable;
+use App\Services\Localization\UiMessage;
 
 class SearchService
 {
@@ -39,12 +39,17 @@ class SearchService
 
     protected bool $quiet = false;
 
+    protected ?int $userId;
+
+    protected bool $providerFailed = false;
+
     protected array $ignoredExtensions = ['pdf', 'doc', 'xls', 'ppt', 'jpg', 'png', 'jpeg'];
 
     public function __construct(?string $query = null)
     {
         $this->results = collect();
         $this->searchQuery = $query;
+        $this->userId = auth()->id();
     }
 
     public static function new(?string $query = null): self
@@ -59,12 +64,23 @@ class SearchService
         return $this;
     }
 
+    public function forUser(?int $userId): self
+    {
+        $this->userId = $userId;
+
+        return $this;
+    }
+
     public function build(string $searchQuery): self
     {
         $this->searchQuery = $searchQuery;
+        $this->results = collect();
+        $this->providerFailed = false;
+        Cache::forget($this->getCacheKey('urls', $searchQuery));
+        logger()->info('Rozpoczęto wyszukiwanie produktu.', ['event' => 'search.started', 'actor_id' => $this->userId, 'source_id' => $this->productSource?->id]);
 
         $this->logReset();
-        $this->log(__('Starting research for: :query', ['query' => $searchQuery]));
+        $this->log('Starting research for: :query', parameters: ['query' => $searchQuery]);
 
         try {
             $builder = $this
@@ -85,14 +101,16 @@ class SearchService
                 ->normalizeStructure()
                 ->addStores()
                 ->hydrateWithScrapedData()
-                ->logCompletion($searchQuery)
-                ->setIsComplete(true);
-        } catch (Exception $e) {
-            logger()->error($e->getMessage());
+                ->logCompletion($searchQuery);
+        } catch (Throwable $e) {
+            $this->providerFailed = true;
+            $this->log('Search could not be completed. Please try again.', ['icon' => Icons::Warning->value]);
+            logger()->error('Nie udało się zakończyć wyszukiwania produktu.', ['event' => 'search.failed', 'error_type' => $e::class]);
+        } finally {
+            Cache::put($this->getCacheKey('urls', $searchQuery), $this->results->pluck('url')->filter()->unique()->values()->all(), now()->addMinutes(self::CACHE_TTL_MINS));
+            $this->setIsComplete(true)->setInProgress(false);
+            logger()->info('Zakończono wyszukiwanie produktu. Wyniki: '.$this->results->count().', z ceną: '.$this->results->whereNotNull('price')->count().'.', ['event' => 'search.completed', 'actor_id' => $this->userId, 'results' => $this->results->count(), 'provider_failed' => $this->providerFailed]);
         }
-
-        $this
-            ->setInProgress(false);
 
         return $this;
     }
@@ -100,6 +118,22 @@ class SearchService
     public function getResults(): Collection
     {
         return $this->results;
+    }
+
+    public function getCachedResultUrls(): array
+    {
+        return Cache::get($this->getCacheKey('urls', (string) $this->searchQuery), []);
+    }
+
+    public function restart(): self
+    {
+        $this->setIsComplete(false);
+        Cache::forget($this->getCacheKey('urls', (string) $this->searchQuery));
+        for ($page = 1; $page <= $this->getMaxPages(); $page++) {
+            $this->flushRawResultsCache($page);
+        }
+
+        return $this;
     }
 
     /**
@@ -112,12 +146,12 @@ class SearchService
     {
         if ($this->results->isEmpty()) {
             return $this->log(
-                __('No results found for ":query". The search service may be unavailable — expand the log for details.', ['query' => $searchQuery]),
-                ['icon' => Icons::Warning->value]
+                'No results found for ":query". The search service may be unavailable — expand the log for details.',
+                ['icon' => Icons::Warning->value], ['query' => $searchQuery]
             );
         }
 
-        return $this->log(__('Completed research for: :query', ['query' => $searchQuery]));
+        return $this->log('Completed research for: :query', parameters: ['query' => $searchQuery]);
     }
 
     public function getSearchUrl(): ?string
@@ -142,22 +176,26 @@ class SearchService
     {
         // If a specific product source is set, use only that one
         if ($this->productSource) {
+            if ($this->productSource->user_id !== $this->userId) {
+                throw new \RuntimeException('Źródło produktów nie należy do użytkownika zlecającego wyszukiwanie.');
+            }
             $sources = collect([$this->productSource]);
         } else {
-            $sources = ProductSource::userScopedQuery()->get();
+            $sources = ProductSource::query()->enabled()->where('user_id', $this->userId)->orderBy('weight')->limit(100)->get();
         }
 
-        $this->log(__('Using :count product sources', ['count' => $sources->count()]));
+        $this->log('Using :count product source|Using :count product sources', parameters: ['count' => $sources->count()]);
 
         $sources->each(function ($source) {
             /** @var ProductSource $source */
             try {
                 $results = $source->search($this->searchQuery);
-                $this->log(__('Found :count results via :source', ['count' => $results->count(), 'source' => $source->name]));
+                $this->log('Found :count result via :source|Found :count results via :source', parameters: ['count' => $results->count(), 'source' => $source->name]);
                 $this->results = $this->results->merge($results);
             } catch (Throwable $e) {
+                $this->providerFailed = true;
                 $msg = __('Error searching via :source', ['source' => $source->name]);
-                $this->log($msg, ['icon' => Icons::Warning->value]);
+                $this->log('Error searching via :source', ['icon' => Icons::Warning->value], ['source' => $source->name]);
                 logger()->error($msg.'. Błąd: '.$e->getMessage(), [
                     'backtrace' => $e->getTraceAsString(),
                 ]);
@@ -174,12 +212,20 @@ class SearchService
         }
 
         try {
-            $results = resolve(ProductDiscoveryService::class)->search($this->searchQuery);
+            $discovery = resolve(ProductDiscoveryService::class);
+            $results = $discovery->search($this->searchQuery);
             $this->results = $this->results->merge($results);
-            $this->log(__('Found :count results via Discovery', ['count' => $results->count()]));
+            $this->log('Found :count result via Discovery|Found :count results via Discovery', parameters: ['count' => $results->count()]);
+            foreach ($discovery->diagnostics as $provider) {
+                if (($provider['status'] ?? 'ok') !== 'ok') {
+                    $this->providerFailed = true;
+                    $this->log('Offer search unavailable: :reason. Trying other sources.', ['icon' => Icons::Warning->value], ['reason' => ProductDiscoveryService::failureMessage($provider['status'])]);
+                }
+            }
         } catch (Throwable $e) {
-            $this->log(__('Error fetching results via Discovery: :error', ['error' => $e->getMessage()]),
-                ['icon' => Icons::Warning->value]);
+            $this->providerFailed = true;
+            $this->log('Error fetching results via Discovery: :error',
+                ['icon' => Icons::Warning->value], ['error' => UiMessage::failure($e)]);
             logger()->warning('Wyszukiwanie ofert nie powiodło się', ['error' => $e->getMessage()]);
         }
 
@@ -188,7 +234,7 @@ class SearchService
 
     public function getRawResults(): self
     {
-        $this->log(__('Fetching raw search results'));
+        $this->log('Fetching raw search results');
 
         $results = [];
 
@@ -203,23 +249,29 @@ class SearchService
 
         $this->results = $this->results->merge($results);
 
-        $this->log(__('Found :count results via SearchXNG', ['count' => count($results)]));
+        $this->log('Found :count result via SearchXNG|Found :count results via SearchXNG', parameters: ['count' => count($results)]);
+        logger()->info('SearXNG zwrócił '.count($results).' wyników wyszukiwania.', ['event' => 'search.provider_completed', 'provider' => 'searxng', 'results' => count($results)]);
 
         return $this;
     }
 
     protected function getRawResultsForPage(int $page): array
     {
+        if (blank($this->getSearchUrl())) {
+            return [];
+        }
         try {
             return Cache::remember(
                 $this->getCacheKey('results', $this->searchQuery).':page-'.$page,
                 now()->addMinutes(self::CACHE_TTL_MINS),
                 function () use ($page) {
-                    $response = Http::timeout(10)
+                    $settings = self::getSettings();
+                    $response = Http::timeout(max(1, (int) data_get($settings, 'timeout', 15)))
                         ->get($this->getSearchUrl(), [
                             'format' => 'json',
                             'q' => $this->searchQuery,
                             'pageno' => $page,
+                            'language' => data_get($settings, 'language'),
                         ])
                         ->throw();
 
@@ -228,9 +280,11 @@ class SearchService
                     return $response->json('results', []);
                 });
         } catch (Throwable $e) {
+            $this->providerFailed = true;
+            logger()->warning('Nie udało się pobrać wyników z SearXNG.', ['event' => 'search.provider_failed', 'provider' => 'searxng', 'error_type' => $e::class]);
             $this->log(
-                __('Error fetching results via SearchXNG: :error', ['error' => $e->getMessage()]),
-                ['icon' => Icons::Warning->value]
+                'Error fetching results via SearchXNG: :error',
+                ['icon' => Icons::Warning->value], ['error' => UiMessage::failure($e)]
             );
         }
 
@@ -262,8 +316,8 @@ class SearchService
         }
 
         $this->log(
-            __('Search engines unavailable: :engines', ['engines' => $summary]),
-            ['icon' => Icons::Warning->value]
+            'Search engines unavailable: :engines',
+            ['icon' => Icons::Warning->value], ['engines' => $summary]
         );
     }
 
@@ -277,7 +331,7 @@ class SearchService
 
     public function filterResults(): self
     {
-        $this->log(__('Filtering incompatible results'));
+        $this->log('Filtering incompatible results');
         $usedUrls = [];
 
         $this->results = $this->results->filter(function ($result) use (&$usedUrls) {
@@ -314,7 +368,7 @@ class SearchService
 
     protected function addStores(): self
     {
-        $this->log(__('Adding stores to search results'));
+        $this->log('Adding stores to search results');
 
         $domains = array_values(array_filter(
             $this->results->pluck('domain')->all(),
@@ -338,7 +392,7 @@ class SearchService
 
     public function hydrateWithScrapedData(): self
     {
-        $this->log(__('Hydrating results'));
+        $this->log('Hydrating results');
 
         $existing = $this->getUrlResearch();
         $maxPricedResults = $this->getMaxPricedResults();
@@ -350,22 +404,22 @@ class SearchService
             $cachedResult = $existing->get($result['url']);
 
             if ($cachedResult) {
-                $this->log(__('Using cache ":title" (:domain)', $logArgs), ['subtitle' => $result['url'], 'icon' => Icons::Database->value]);
+                $this->log('Using cache ":title" (:domain)', ['subtitle' => $result['url'], 'icon' => Icons::Database->value], $logArgs);
 
                 $result = array_merge($result, Arr::only($cachedResult->toArray(), [
                     'html', 'image', 'price', 'store_id', 'strategies', 'execution_time',
                 ]));
             } else {
                 $timeStart = microtime(true);
-                $this->log(__('Analyzing ":title" (:domain)', $logArgs), ['subtitle' => $result['url']]);
+                $this->log('Analyzing ":title" (:domain)', ['subtitle' => $result['url']], $logArgs);
 
                 try {
                     $result = array_merge($result, $this->getHydratedResultData($result));
 
                     if (! empty($result['price'])) {
-                        $this->replaceLastLogEntry(__('Price found ":title" (:domain)', $logArgs), ['icon' => Icons::Success->value]);
+                        $this->replaceLastLogEntry('Price found ":title" (:domain)', ['icon' => Icons::Success->value], $logArgs);
                     } else {
-                        $this->replaceLastLogEntry(__('No Price found ":title" (:domain)', $logArgs), ['icon' => Icons::Warning->value]);
+                        $this->replaceLastLogEntry('No Price found ":title" (:domain)', ['icon' => Icons::Warning->value], $logArgs);
                     }
                 } catch (Throwable $e) {
                     // Never put getTrace() into the search log cache — frames can contain
@@ -377,10 +431,10 @@ class SearchService
                         'error' => $e->getMessage(),
                         'trace' => $e->getTraceAsString(),
                     ]);
-                    $this->log(__('Failed for ":title": :error', array_merge($logArgs, ['error' => $e->getMessage()])), [
+                    $this->log('Failed for ":title": :error', [
                         'subtitle' => $result['url'],
                         'icon' => Icons::Warning->value,
-                    ]);
+                    ], array_merge($logArgs, ['error' => UiMessage::failure($e)]));
                 }
 
                 $result['execution_time'] = (microtime(true) - $timeStart);
@@ -399,7 +453,7 @@ class SearchService
                 continue;
             }
 
-            $this->log(__('Stopping search after finding :count priced results', ['count' => $pricedResultsCount]));
+            $this->log('Stopping search after finding :count priced result|Stopping search after finding :count priced results', parameters: ['count' => $pricedResultsCount]);
 
             break;
         }
@@ -491,7 +545,7 @@ class SearchService
 
     protected function getCacheKey(string $type, string $key): string
     {
-        return self::CACHE_KEY.$type.':'.md5($key);
+        return self::CACHE_KEY.'v2:'.$type.':'.($this->userId ?? 'public').':'.($this->productSource?->id ?? 'all').':'.md5($key);
     }
 
     protected function getInProgressKey(): string
@@ -545,7 +599,7 @@ class SearchService
         return $this;
     }
 
-    public function log(string $message, array $data = []): self
+    public function log(string $message, array $data = [], array $parameters = []): self
     {
         if ($this->quiet) {
             return $this;
@@ -553,22 +607,19 @@ class SearchService
 
         $cache = Cache::get($this->getLogKey(), []);
 
-        $cache[] = [
-            'message' => $message,
-            'data' => array_merge(['icon' => Icons::Search->value], $data),
-            'timestamp' => now()->toDateTimeString(),
-        ];
+        $token = $parameters !== [] ? UiMessage::token($message, $parameters) : UiMessage::fromLegacy($message);
+        $cache[] = UiMessage::entry($token['key'], $token['parameters'], array_merge(['icon' => Icons::Search->value], $data));
 
         Cache::put($this->getLogKey(), $cache, now()->addMinutes(self::LOG_TTL_MINS));
 
         if ($this->useLaravelLog) {
-            logger()->info($message, $data);
+            logger()->info(UiMessage::render($token), $data);
         }
 
         return $this;
     }
 
-    public function replaceLastLogEntry(string $message, array $data = []): self
+    public function replaceLastLogEntry(string $message, array $data = [], array $parameters = []): self
     {
         if ($this->quiet) {
             return $this;
@@ -581,7 +632,7 @@ class SearchService
             Cache::put($this->getLogKey(), $cache, now()->addMinutes(self::LOG_TTL_MINS));
         }
 
-        $this->log($message, array_merge($last['data'] ?? [], $data));
+        $this->log($message, array_merge($last['data'] ?? [], $data), $parameters);
 
         return $this;
     }

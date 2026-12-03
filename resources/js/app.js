@@ -1,5 +1,7 @@
 import pbChart from "./pbChart.js";
+import { translate, localizeSelect } from './i18n.js';
 window.pbChart = pbChart;
+window.localizeSelect = localizeSelect;
 
 window.accountEmailChallenge = (seconds) => ({
     remaining: Number(seconds) || 0,
@@ -27,7 +29,7 @@ clipboard?.on('success', (event) => {
     }
 
     new window.FilamentNotification()
-        .title(document.documentElement.lang === 'pl' ? 'Skopiowano do schowka' : 'Copied to clipboard')
+        .title(translate('Copied to clipboard'))
         .success()
         .send();
 });
@@ -71,20 +73,34 @@ delaySortableTouchDrags();
 document.addEventListener('alpine:init', delaySortableTouchDrags);
 
 document.addEventListener('livewire:init', () => {
-    Livewire.on('ui-locale-changed', () => Livewire.navigate(window.location.href));
-    Livewire.hook('request', ({ respond, fail }) => {
-        let reference = null;
-        respond(({ response }) => { reference = response.headers.get('X-Request-ID'); });
+    Livewire.on('ui-locale-changed', async ({ locale }) => {
+        if (! ['pl', 'en'].includes(locale)) return;
+        document.documentElement.lang = locale;
+        document.documentElement.setAttribute('aria-busy', 'true');
+        try {
+            // Native commits preserve component IDs, dirty form values and table state.
+            // Do not navigate: a new page would remount forms and discard unsaved input.
+            await Promise.all(Livewire.all().map((component) => {
+                const wire = typeof component.$refresh === 'function' ? component : component.$wire;
+                return wire.$refresh();
+            }));
+            const heading = document.querySelector('.fi-header-heading, .fi-simple-header-heading, #hero-title');
+            if (heading) document.title = `${heading.textContent.trim()} — ${document.querySelector('[data-app-name]')?.dataset.appName ?? ''}`.replace(/ — $/, '');
+            window.dispatchEvent(new CustomEvent('ui-locale-updated', { detail: { locale } }));
+        } finally {
+            document.documentElement.removeAttribute('aria-busy');
+        }
+    });
+    Livewire.hook('request', ({ fail }) => {
         fail(({ status, preventDefault }) => {
             if (status < 500 && status !== 429) return;
             preventDefault();
             if (! window.FilamentNotification) return;
-            const polish = document.documentElement.lang === 'pl';
             const limited = status === 429;
             const notification = new window.FilamentNotification()
-                .title(limited ? (polish ? 'Przekroczono limit żądań' : 'Too many requests') : (polish ? 'Nie udało się wykonać operacji' : 'The operation could not be completed'))
-                .body((polish ? 'Spróbuj ponownie za chwilę.' : 'Please try again shortly.') +
-                    (reference && /^[a-f0-9-]{36}$/i.test(reference) ? ` ${polish ? 'Identyfikator zgłoszenia' : 'Reference'}: ${reference}` : ''));
+                .title(translate(limited ? 'Too many requests' : 'The operation could not be completed'))
+                .body(translate('Please try again shortly.'))
+                .duration(5000);
             (limited ? notification.warning() : notification.danger()).send();
         });
     });

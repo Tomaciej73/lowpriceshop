@@ -274,7 +274,10 @@ class AccountLifecycleTest extends TestCase
         Livewire::test(VerifyEmail::class)->fillForm(['code' => $code])->call('verify')->assertHasNoFormErrors();
         $this->assertSame('next@example.test', $user->fresh()->email);
         $this->assertNull($user->fresh()->pending_email);
-        $this->assertSame($oldEmail, AccountMailDelivery::whereNull('account_challenge_id')->sole()->payload['email']);
+        $notices = AccountMailDelivery::whereNull('account_challenge_id')->get()->pluck('payload');
+        $this->assertCount(2, $notices);
+        $this->assertSame(['email_change_requested', 'email_changed'], $notices->pluck('type')->all());
+        $this->assertSame([$oldEmail, $oldEmail], $notices->pluck('email')->all());
     }
 
     public static function invalidSignupValues(): array
