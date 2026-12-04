@@ -237,6 +237,9 @@ class ProductCurrencyConversionTest extends TestCase
         $this->product->update(['notify_price' => 200]);
         $url = Url::factory()->for($this->usStore)->for($this->product)->create();
 
+        // Establish a baseline; only the following real decrease sends an alert.
+        $url->prices()->create(['price' => 120, 'store_id' => $this->usStore->id]);
+        Notification::assertNothingSent();
         $url->prices()->create(['price' => 100, 'store_id' => $this->usStore->id]);
 
         Notification::assertSentTo($this->user, PriceAlertNotification::class, function (PriceAlertNotification $notification): bool {
@@ -307,7 +310,7 @@ class ProductCurrencyConversionTest extends TestCase
         $this->assertSame([$this->product->id], Product::query()->lowestPriceInDays(7)->pluck('id')->all());
     }
 
-    public function test_lowest_price_in_days_ignores_the_day_added_to_a_single_price(): void
+    public function test_a_single_price_does_not_invent_yesterday_or_a_new_historical_low(): void
     {
         $this->enableCurrencyConversion();
         $this->addExchangeRate('2026-11-19', 1.50);
@@ -316,10 +319,11 @@ class ProductCurrencyConversionTest extends TestCase
         $this->addPrice($this->caStore, 140, '2026-11-19 11:00:00');
         $this->product->refresh()->updatePriceCache();
 
-        // For the chart, each single price is repeated on the day before, so the cached
-        // history has 150 yesterday, above today's lowest price of 140.
+        // History contains real observations only. A single reading must not be
+        // repeated on an earlier day to create an artificial comparison.
         $usHistory = $this->cacheFor($this->usStore)->getHistory();
-        $this->assertEquals(150.0, $usHistory->get('2026-11-18'));
+        $this->assertFalse($usHistory->has('2026-11-18'));
+        $this->assertEquals(150.0, $usHistory->get('2026-11-19'));
         $this->assertSame(140.0, (float) $this->product->current_price);
 
         // No price was recorded before today, so it is not a new low.

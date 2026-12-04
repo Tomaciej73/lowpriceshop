@@ -22,6 +22,9 @@ class LocalizeComponent extends ComponentHook
 
     public function render(): void
     {
+        // Lazy widgets can hydrate an inner mount-parameter snapshot after the
+        // outer hydrate hook. Its saved locale must not leak into this render.
+        UiLocale::applyPreference();
         if ($this->languageChanged && $this->component instanceof \Filament\Notifications\Livewire\Notifications) {
             foreach ($this->component->notifications as $notification) {
                 $notification->title(UiMessage::render((string) $notification->getTitle()));

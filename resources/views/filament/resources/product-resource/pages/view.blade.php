@@ -19,10 +19,12 @@
 
     <div
         x-data="{ tab: $wire.entangle('productTab').live }"
+        wire:poll.{{ max(5, (int) config('product_discovery.poll_seconds')) }}s="refreshMonitoring"
         x-init="tab = @js($activeTab)"
         class="pb-product"
     >
         {{-- Tabs --}}
+        @include('components.product-monitoring-status', ['record' => $record])
         <x-filament::tabs :label="__('Product sections')" class="pb-product-tabs">
             <x-filament::tabs.item icon="heroicon-o-squares-2x2" @click="tab = 'overview'" :alpine-active="'tab === \'overview\''" id="pb-tab-overview-button" aria-controls="pb-tab-overview" x-bind:aria-selected="tab === 'overview' ? 'true' : 'false'">
                 {{ __('Overview') }}

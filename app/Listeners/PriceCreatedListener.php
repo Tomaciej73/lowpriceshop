@@ -26,6 +26,10 @@ class PriceCreatedListener
             return;
         }
 
+        if (! $url->shouldNotifyOnPrice($event->price)) {
+            return;
+        }
+
         try {
             // Notify the user if the price changed and the product asks for every change.
             if ($product->shouldNotifyOnPriceChange($event->price)) {
@@ -37,7 +41,9 @@ class PriceCreatedListener
             }
 
             // Notify the user if the price is within the range.
-            if ($product->shouldNotifyOnPrice($event->price) && $url->shouldNotifyOnPrice($event->price)) {
+            $previous = $url->previousPrice($event->price);
+            if ($previous && (float) $event->price->price < (float) $previous->price
+                && $product->shouldNotifyOnPrice($event->price)) {
                 $product->user?->notify(new PriceAlertNotification($url, price: $event->price));
                 $event->price->update(['notified' => true]);
             }

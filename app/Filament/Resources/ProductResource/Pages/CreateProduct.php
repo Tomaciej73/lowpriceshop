@@ -24,6 +24,18 @@ class CreateProduct extends CreateRecord
         $url = data_get($data, 'url');
         $productId = data_get($data, 'product_id');
 
+        if (blank($url)) {
+            $product = (new \App\Actions\CreateProductAction)([
+                'title' => $data['title'],
+                'auto_discovery_enabled' => (bool) ($data['auto_discovery_enabled'] ?? \App\Services\SearchPreferences::forUser(auth()->id())->get('monitoring_enabled')),
+                'discovery_query' => $data['discovery_query'] ?? null,
+                'refresh_interval' => $data['refresh_interval'] ?? \App\Services\SearchPreferences::forUser(auth()->id())->get('monitoring_interval'),
+            ]);
+            $ids = Tag::where('user_id', auth()->id())->whereIn('id', (array) ($data['tags'] ?? []))->pluck('id');
+            $product->tags()->syncWithoutDetaching($ids);
+            return $product;
+        }
+
         $urlModel = Url::createFromUrl(
             url: $url,
             productId: $productId,
@@ -40,6 +52,11 @@ class CreateProduct extends CreateRecord
         }
 
         $product = $urlModel->product;
+        if (! $productId) {
+            $attributes = \Illuminate\Support\Arr::only($data, ['auto_discovery_enabled', 'discovery_query', 'refresh_interval']);
+            if (filled($data['title'] ?? null)) { $attributes['title'] = $data['title']; }
+            $product->fill($attributes)->save();
+        }
 
         // Scope submitted tag IDs to the current user's own tags: the select only
         // offers the user's tags, but a tampered request could submit arbitrary IDs.
@@ -54,6 +71,18 @@ class CreateProduct extends CreateRecord
         }
 
         return $product;
+    }
+
+    protected function afterCreate(): void
+    {
+        if ($this->record->auto_discovery_enabled) {
+            \App\Jobs\DiscoverProductOffersJob::dispatch((int) $this->record->id)->afterCommit();
+        }
+    }
+
+    protected function getRedirectUrl(): string
+    {
+        return ProductResource::getUrl('view', ['record' => $this->record]);
     }
 
     public function getFooterWidgetsColumns(): int|array

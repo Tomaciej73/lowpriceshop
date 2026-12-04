@@ -11,10 +11,9 @@
 <tr>
 <td align="center">
 <p>
-<strong>{{ $storeName }}</strong>
-{{ __('has had a price reduction for') }}
+<strong>{{ $title }}</strong>
 <br />
-<a href="{{ $productUrl }}">{{ $productName }}</a>.
+{{ $summary }}
 </p>
 </td>
 </tr>

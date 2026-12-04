@@ -11,8 +11,7 @@ class ApplyUiLocale
 {
     public function handle(Request $request, Closure $next): Response
     {
-        $locale = $request->session()->get('ui_locale', $request->user()?->preferredLocale() ?? config('app.locale'));
-        app()->setLocale(UiLocale::valid($locale) ? $locale : config('app.locale'));
+        app()->setLocale(UiLocale::preference());
 
         return $next($request);
     }

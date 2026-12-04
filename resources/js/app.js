@@ -114,22 +114,37 @@ document.addEventListener('livewire:init', () => {
         requestAnimationFrame(() => { headerLabelsPending = false; labelTableHeaders(); adaptGlobalSearch(); });
     });
     let refreshingExpiredSession = false;
+    let pendingLocale = null;
+    let refreshingLocale = false;
     Livewire.on('ui-locale-changed', async ({ locale }) => {
         if (! ['pl', 'en'].includes(locale)) return;
         document.documentElement.lang = locale;
-        document.documentElement.setAttribute('aria-busy', 'true');
+        pendingLocale = locale;
+        if (refreshingLocale) return;
+        refreshingLocale = true;
+        const localeRegion = document.querySelector('main') ?? document.querySelector('[role="main"]');
+        localeRegion?.setAttribute('aria-busy', 'true');
         try {
-            // Native commits preserve component IDs, dirty form values and table state.
-            // Do not navigate: a new page would remount forms and discard unsaved input.
-            await Promise.all(Livewire.all().map((component) => {
-                const wire = typeof component.$refresh === 'function' ? component : component.$wire;
-                return wire.$refresh();
-            }));
-            const heading = document.querySelector('.fi-header-heading, .fi-simple-header-heading, #hero-title');
-            if (heading) document.title = `${heading.textContent.trim()} - ${document.querySelector('[data-app-name]')?.dataset.appName ?? ''}`.replace(/ - $/, '');
-            window.dispatchEvent(new CustomEvent('ui-locale-updated', { detail: { locale } }));
+            while (pendingLocale) {
+                const appliedLocale = pendingLocale;
+                pendingLocale = null;
+                // Native commits preserve component IDs, dirty form values and table state.
+                // Finish one refresh batch before applying a newer language choice.
+                await Promise.all(Livewire.all().map((component) => {
+                    const wire = typeof component.$refresh === 'function' ? component : component.$wire;
+                    // Hidden lazy widgets have not mounted yet. They will use the
+                    // current account language when opened, without a premature commit.
+                    const instance = typeof wire.__instance === 'function' ? wire.__instance() : wire.__instance;
+                    if (instance.snapshot.memo.lazyLoaded === false) return;
+                    return wire.$refresh();
+                }));
+                const heading = document.querySelector('.fi-header-heading, .fi-simple-header-heading, #hero-title');
+                if (heading) document.title = `${heading.textContent.trim()} - ${document.querySelector('[data-app-name]')?.dataset.appName ?? ''}`.replace(/ - $/, '');
+                document.dispatchEvent(new CustomEvent('ui-locale-updated', { detail: { locale: appliedLocale }, bubbles: true }));
+            }
         } finally {
-            document.documentElement.removeAttribute('aria-busy');
+            localeRegion?.removeAttribute('aria-busy');
+            refreshingLocale = false;
         }
     });
     Livewire.hook('request', ({ fail }) => {

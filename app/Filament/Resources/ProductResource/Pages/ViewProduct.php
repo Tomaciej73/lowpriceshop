@@ -32,6 +32,13 @@ class ViewProduct extends ViewRecord
 
     public string $productTab = 'overview';
 
+    public function refreshMonitoring(): void
+    {
+        $this->record->refresh();
+        $this->dispatch('product-monitoring-refreshed', productId: (int) $this->record->id)
+            ->to(ProductResource\Widgets\ProductUrlStats::class);
+    }
+
     public function mount(int|string $record): void
     {
         parent::mount($record);

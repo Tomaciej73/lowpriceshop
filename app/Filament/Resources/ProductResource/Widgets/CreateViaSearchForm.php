@@ -66,9 +66,6 @@ class CreateViaSearchForm extends Widget implements HasForms
 
     public function form(Form $form): Form
     {
-        $settings = IntegrationHelper::getSearchSettings();
-        $prefix = data_get($settings, 'search_prefix');
-
         return $form
             ->schema([
                 Section::make('product_search')
@@ -82,11 +79,8 @@ class CreateViaSearchForm extends Widget implements HasForms
                     ->columns(1)
                     ->schema([
                         TextInput::make('keyword')
-                            ->label(__('Product name'))
-                            ->hintIcon(Icons::Help->value, $prefix
-                                ? __('Search query will be prefixed with: ":prefix"', ['prefix' => $prefix])
-                                : __('Search query to get results')
-                            )
+                            ->label(__('Product name or offer URL'))
+                            ->helperText(__('Enter a product name or paste an offer link. Choose which results you want to monitor.'))
                             ->autocomplete()
                             ->required(),
 

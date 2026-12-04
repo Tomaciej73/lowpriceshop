@@ -4,7 +4,8 @@
 !.env.ci
 .local
 .git
-services/discovery
+services/discovery/*
+!services/discovery/countries.json
 services/searxng
 storage
 public/build

@@ -42,9 +42,9 @@ class ScraperServiceTest extends TestCase
         $this->assertSame(Color::Blue, ScraperService::Http->getColor());
     }
 
-    public function test_get_color_returns_pink_for_api()
+    public function test_get_color_returns_violet_for_api()
     {
-        $this->assertSame(Color::Pink, ScraperService::Api->getColor());
+        $this->assertSame(Color::Violet, ScraperService::Api->getColor());
     }
 
     public function test_all_enum_cases_have_string_values()

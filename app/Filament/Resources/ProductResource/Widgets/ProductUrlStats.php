@@ -22,6 +22,7 @@ use Filament\Forms\Get;
 use Filament\Notifications\Notification;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
 use Illuminate\Database\Eloquent\Model;
+use Livewire\Attributes\On;
 
 class ProductUrlStats extends BaseWidget implements HasActions, HasForms
 {
@@ -55,6 +56,14 @@ class ProductUrlStats extends BaseWidget implements HasActions, HasForms
     protected $listeners = [
         PriceHistoryTable::UPDATED_EVENT => '$refresh',
     ];
+
+    #[On('product-monitoring-refreshed')]
+    public function refreshOffers(int $productId): void
+    {
+        if ($this->record?->id === $productId) {
+            $this->record->refresh();
+        }
+    }
 
     protected function getColumns(): int
     {

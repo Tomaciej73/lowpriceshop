@@ -8,6 +8,7 @@ use App\Enums\Icons;
 use App\Enums\Statuses;
 use App\Filament\Actions\RowActionMenu;
 use App\Filament\Forms\UrlSettingsFields;
+use App\Filament\Forms\ProductMonitoringFields;
 use App\Filament\Forms\VariantFilterFields;
 use App\Filament\Resources\ProductResource\Actions\FetchBulkAction;
 use App\Filament\Resources\ProductResource\Actions\PauseBulkAction;
@@ -92,15 +93,22 @@ class ProductResource extends Resource
 
     public static function createForm(?Form $form = null, ?int $productId = null): array
     {
-        $components = [];
-
-        $components[] = TextInput::make('url')
+        $components = [TextInput::make('url')
             ->label(__('Product URL'))
+            ->helperText(__('Paste an offer link. We read the product details and use them to find matching offers in other stores.'))
             ->hintIcon(Icons::Help->value, __('Paste a product URL. If its store is unknown, the enabled Create a store if none matches option attempts to detect the configuration automatically.'))
-            ->rules(fn (Get $get): array => [StoreUrl::forVariant((array) $get('variant'))])
+            ->rules(fn (Get $get): array => [StoreUrl::forVariant((array) $get('variant')), ...($productId === null ? ['required_without:data.title'] : [])])
+            ->required($productId !== null)
+            ->nullable()
             ->live(onBlur: true)
             ->afterStateUpdated(VariantFilterFields::resetOnUrlChange())
-            ->columnSpanFull();
+            ->columnSpanFull()];
+
+        if (is_null($productId)) {
+            $components[] = TextInput::make('title')->label(__('Or enter the product name'))
+                ->maxLength(255)->nullable()->rules(['required_without:data.url'])
+                ->helperText(__('Leave the name empty when using an offer link. Without a link, enter the exact model and variant.'))->columnSpanFull();
+        }
 
         if (is_null($productId)) {
             $components[] = Select::make('product_id')
@@ -127,9 +135,12 @@ class ProductResource extends Resource
         ]);
 
         return [
-            Forms\Components\Section::make(__('Product URL'))->schema($components)
+            Forms\Components\Section::make($productId === null ? __('Product to monitor') : __('Product URL'))->schema($components)
                 ->columns(2)
-                ->description(__('Cenowiec reads the title, price and image from the page. Each product and its URLs belong to your account.')),
+                ->description($productId === null
+                    ? __('Start with an offer link or the product name. Both methods enable monitoring across stores.')
+                    : __('Cenowiec reads the title, price and image from the page. Each product and its URLs belong to your account.')),
+            ...($productId === null ? [ProductMonitoringFields::make(withFrequency: true)] : []),
         ];
     }
 
@@ -270,7 +281,7 @@ class ProductResource extends Resource
                     Forms\Components\Tabs\Tab::make(__('Alerts'))
                         ->icon('heroicon-o-bell')
                         ->schema([
-                            self::makeSection('Alerts', __('When to send you a notification. Choose how you get notifications in your account settings.'), [
+                            self::makeSection('Alerts', __('Choose which price or availability changes should trigger an alert. The first reading and unchanged checks do not send notifications.'), [
                                 Forms\Components\Placeholder::make('price_context')
                                     ->label(__('Prices to compare with'))
                                     ->content(fn (?Product $record): ?string => $record ? ProductPageDto::alertPriceContext($record) : null)
@@ -310,6 +321,7 @@ class ProductResource extends Resource
                     Forms\Components\Tabs\Tab::make(__('Tracking'))
                         ->icon('heroicon-o-clock')
                         ->schema([
+                            ProductMonitoringFields::make(),
                             self::makeSection('Price checks', __('When this product is checked for new prices.'), [
                                 Select::make('status')
                                     ->options(Statuses::class)

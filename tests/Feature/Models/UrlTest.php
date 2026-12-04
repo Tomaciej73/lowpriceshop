@@ -803,12 +803,12 @@ class UrlTest extends TestCase
     public function test_should_notify_on_price()
     {
         Price::withoutEvents(function () {
-            // Not previously notified.
+            // Repeated identical readings never notify, including the first sync.
             $product = $this->createOneProductWithUrlAndPrices(prices: [10, 10, 10]);
             /** @var Url $url */
             $url = $product->urls()->first();
             $url->prices->each(fn (Price $price) => $price->update(['notified' => false]));
-            $this->assertTrue($url->shouldNotifyOnPrice($url->prices()->latest()->first()));
+            $this->assertFalse($url->shouldNotifyOnPrice($url->prices()->reorder('id', 'desc')->first()));
 
             // First price notified already.
             $product = $this->createOneProductWithUrlAndPrices(prices: [10, 10, 10]);
@@ -825,7 +825,8 @@ class UrlTest extends TestCase
             $url->prices->sortBy('created_at')
                 ->values()
                 ->each(fn (Price $price, int $idx) => $price->update(['notified' => $idx === 0]));
-            $this->assertTrue($url->shouldNotifyOnPrice($url->prices()->oldest()->first()));
+            $this->assertFalse($url->shouldNotifyOnPrice($url->prices()->reorder('id')->first()));
+            $this->assertTrue($url->shouldNotifyOnPrice($url->prices()->reorder('id', 'desc')->first()));
         });
 
     }

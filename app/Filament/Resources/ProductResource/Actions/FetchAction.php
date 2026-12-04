@@ -37,6 +37,9 @@ class FetchAction extends Action
                 $product = $this->getRecord();
 
                 UpdateAllPricesJob::dispatch([$product->id]);
+                if ($product->auto_discovery_enabled) {
+                    \App\Jobs\DiscoverProductOffersJob::dispatch((int) $product->id, force: true);
+                }
 
                 $this->success();
             } catch (Exception $e) {

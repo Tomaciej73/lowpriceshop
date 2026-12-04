@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+import time
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlencode, urlparse
@@ -22,7 +23,6 @@ from urllib.parse import urlencode, urlparse
 from backend.config import settings
 from backend.countries import load_countries
 from backend.scraper.parser import parse_price_comparison, parse_shopping_results
-from backend.scraper.user_agents import get_random_ua
 from backend.google_session import GoogleSessionStore, has_google_captcha
 
 logger = logging.getLogger(__name__)
@@ -87,6 +87,7 @@ _browser_lock = asyncio.Lock()
 _browser = None
 _playwright = None
 _session_locks: dict[str, asyncio.Lock] = {}
+_challenge_cooldowns: dict[str, tuple[float, tuple[str, int | None] | None]] = {}
 
 
 async def _get_browser():
@@ -98,6 +99,9 @@ async def _get_browser():
             _playwright = await async_playwright().start()
             _browser = await _playwright.chromium.launch(
                 headless=True,
+                # The full Chromium build matches the operator's headed verifier;
+                # the default headless shell is a separate browser implementation.
+                channel=settings.BROWSER_CHANNEL,
                 chromium_sandbox=settings.BROWSER_SANDBOX,
                 args=[
                     "--disable-dev-shm-usage",
@@ -109,7 +113,7 @@ async def _get_browser():
                     "--disable-sync",
                 ],
             )
-            logger.info("Uruchomiono przeglądarkę Chromium w Playwright")
+            logger.info("Uruchomiono przeglądarkę Playwright: kanał=%s, wersja=%s", settings.BROWSER_CHANNEL, _browser.version)
         return _browser
 
 
@@ -183,18 +187,22 @@ class GoogleShoppingScraper:
             return await self._fetch_in_session(url, country_cfg)
 
     async def _fetch_in_session(self, url: str, country_cfg: CountryConfig) -> str:
-        """Fetch a URL using headless Chromium with stealth, returning fully rendered HTML."""
-        browser = await _get_browser()
+        """Fetch using the operator's saved session and native browser settings."""
         country = country_cfg.country_code or country_cfg.gl.upper()
         store = GoogleSessionStore(settings.BROWSER_STATE_DIR)
         profile = store.load(country)
-        ua = profile['user_agent'] if profile else get_random_ua()
-        if profile:
-            logger.debug('Przywrócono zapisaną sesję Google dla kraju %s.', country)
+        stamp = store.fingerprint(country)
+        blocked = _challenge_cooldowns.get(country)
+        if blocked and blocked[0] > time.monotonic() and blocked[1] == stamp:
+            raise CaptchaError('Google nadal wymaga potwierdzenia; aktywna przerwa przed kolejną próbą.')
+        browser = await _get_browser()
+        ua = profile['user_agent'] if profile else None
+        diagnostic = store.diagnostics(country)
+        logger.info('Sesja Google: kraj=%s, stan=%s, zapis=%s, nieprzeterminowane cookies=%s.',
+                    country, diagnostic['status'], diagnostic.get('saved_at'), diagnostic.get('unexpired_cookies_count', 0))
 
         context = await browser.new_context(
-            user_agent=ua,
-            locale=f"{country_cfg.hl}-{country}",
+            locale=country_cfg.hl if '-' in country_cfg.hl else f"{country_cfg.hl}-{country}",
             timezone_id=country_cfg.timezone,
             viewport={"width": 1920, "height": 1080},
             screen={"width": 1920, "height": 1080},
@@ -203,45 +211,27 @@ class GoogleShoppingScraper:
                 "DNT": "1",
             },
             java_script_enabled=True,
-            bypass_csp=True,
-            **({'storage_state': profile['storage_state']} if profile else {}),
+            **({'storage_state': profile['storage_state'], 'user_agent': ua} if profile else {}),
         )
 
         page = await context.new_page()
-
-        # Stealth: mask webdriver detection
-        await page.add_init_script("""
-            // Override navigator.webdriver
-            Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
-            // Override chrome.runtime
-            window.chrome = { runtime: {} };
-            // Override permissions
-            const originalQuery = window.navigator.permissions.query;
-            window.navigator.permissions.query = (parameters) =>
-                parameters.name === 'notifications'
-                    ? Promise.resolve({ state: Notification.permission })
-                    : originalQuery(parameters);
-            // Override plugins
-            Object.defineProperty(navigator, 'plugins', {
-                get: () => [1, 2, 3, 4, 5],
-            });
-            // Override languages
-            Object.defineProperty(navigator, 'languages', {
-                get: () => ['en-US', 'en'],
-            });
-        """)
 
         try:
             self._stats.total_requests += 1
             logger.info("Pobieranie strony przez Playwright: %s", url)
 
-            # First visit google.com to establish session
+            # Use the same country domain as the actual search.
             target = urlparse(url)
             await page.goto(f"{target.scheme}://{target.netloc}", wait_until="domcontentloaded", timeout=15000)
             await page.wait_for_timeout(random.randint(500, 1500))
 
             # Now navigate to shopping
             response = await page.goto(url, wait_until="domcontentloaded", timeout=self._timeout * 1000)
+
+            if urlparse(page.url).path.startswith('/sorry') or self._detect_captcha(await page.content()):
+                self._stats.captcha_blocked += 1
+                _challenge_cooldowns[country] = (time.monotonic() + settings.BROWSER_CHALLENGE_COOLDOWN_SECONDS, stamp)
+                raise CaptchaError('Google wymaga potwierdzenia CAPTCHA. Sprawdź zapisaną sesję i wyjście sieciowe usługi discovery.')
 
             if urlparse(page.url).hostname == 'consent.google.com':
                 raise VerificationRequiredError('Google wymaga wyboru ustawień prywatności w przeglądarce operatora.')
@@ -271,6 +261,7 @@ class GoogleShoppingScraper:
             html = await page.content()
 
             if self._detect_captcha(html):
+                _challenge_cooldowns[country] = (time.monotonic() + settings.BROWSER_CHALLENGE_COOLDOWN_SECONDS, stamp)
                 self._stats.captcha_blocked += 1
                 # Save HTML for debugging
                 logger.error("Wykryto CAPTCHA. Długość kodu HTML: %d", len(html))
@@ -279,8 +270,9 @@ class GoogleShoppingScraper:
                 )
 
             self._stats.successful += 1
+            _challenge_cooldowns.pop(country, None)
             try:
-                store.save(country, ua, await context.storage_state(indexed_db=True))
+                store.save(country, ua or await page.evaluate('navigator.userAgent'), await context.storage_state(indexed_db=True))
             except Exception as error:
                 logger.warning("Nie udało się zapisać sesji Google dla kraju %s (%s).", country, type(error).__name__)
             logger.info("Pobrano %d bajtów kodu HTML przez Playwright", len(html))

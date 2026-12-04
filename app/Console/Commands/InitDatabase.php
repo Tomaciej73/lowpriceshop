@@ -52,12 +52,6 @@ class InitDatabase extends Command
                 ->callSilent('migrate:fresh', ['--force' => true])
             );
 
-            // @pun-ignore-next-line analyse/laravel/no-env-outside-config
-            $storeCountry = env('DEFAULT_STORES_COUNTRY');
-            $this->components->task('Tworzenie sklepów dla kraju: '.$storeCountry, fn () => $this
-                ->callSilent(CreateStores::COMMAND, ['country' => $storeCountry])
-            );
-
         }
 
         // A previous start may have created tables before account details were supplied.

@@ -30,15 +30,17 @@ class SearchOfferVerifierTest extends TestCase
         return '<html><head><script type="application/ld+json">'.json_encode($data).'</script></head><body>'.$body.'</body></html>';
     }
 
-    public function test_comparison_social_and_listing_pages_are_excluded_before_any_fetch(): void
+    public function test_page_structure_rather_than_a_global_domain_or_path_blacklist_decides_if_it_is_an_offer(): void
     {
         $verifier = app(SearchOfferVerifier::class);
         foreach (['https://www.ceneo.pl/176494915', 'https://m.facebook.com/video/1', 'https://youtube.com/watch?v=1',
             'https://shop.example.test/lp/smartmi', 'https://shop.example.test/collections/brand', 'https://allegro.pl/listing?string=smartmi'] as $url) {
-            $this->assertFalse($verifier->verifyUrl($url)['verified_offer'], $url);
+            $this->assertTrue($verifier->permitsUrl($url), $url);
+            $this->assertFalse($verifier->inspect($url, '<script type="application/ld+json">{"@type":"CollectionPage"}</script>')['verified_offer'], $url);
         }
         Http::assertNothingSent();
         $this->assertTrue($verifier->permitsUrl('https://ceneo.pl.shop.example.test/product/1'));
+        $this->assertTrue($verifier->inspect('https://shop.example.test/lp/product/1', $this->page())['verified_offer']);
     }
 
     public function test_real_product_price_currency_and_explicit_stock_are_required(): void

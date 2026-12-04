@@ -39,6 +39,13 @@ class UrlResearch extends Model
         'product_identifiers' => 'array',
     ];
 
+    protected static function booted(): void
+    {
+        static::creating(function (self $research): void {
+            if (! array_key_exists('user_id', $research->getAttributes())) { $research->user_id = auth()->id(); }
+        });
+    }
+
     /**
      * Prune search results older than 1 month.
      */
@@ -61,6 +68,7 @@ class UrlResearch extends Model
 
     public function scopeSearchQuery(Builder $query, ?string $searchQuery, ?ProductSource $productSource = null): Builder
     {
+        $query->where('user_id', auth()->id());
         if (empty($searchQuery)) {
             return $query->whereRaw('1 = 0'); // Return no results
         }
@@ -76,11 +84,12 @@ class UrlResearch extends Model
         $urls = $service->getCachedResultUrls();
 
         $urls = array_values(array_filter($urls, fn ($url) => is_string($url) && app(SearchOfferVerifier::class)->permitsUrl($url)));
-        // Verification rows are shared across queries. A later scrape can change
+        // An account's verification rows are shared across its queries. A later scrape can change
         // a variant/title at the same URL, so re-check query identity on display.
-        $ids = static::query()->whereIn('url', $urls)->verifiedAvailable()
-            ->get(['id', 'title', 'product_identifiers'])
-            ->filter(fn (self $row): bool => app(SearchOfferVerifier::class)->matchesQuery($searchQuery, (string) $row->title, $row->product_identifiers ?? []))
+        $ids = static::query()->where('user_id', auth()->id())->whereIn('url', $urls)->verifiedAvailable()
+            ->get(['id', 'title', 'url', 'product_identifiers'])
+            ->filter(fn (self $row): bool => app(SearchOfferVerifier::class)->matchesQuery($service->getLookupQuery(), (string) $row->title, $row->product_identifiers ?? [])
+                && $service->preferences()->allowsResult((string) $row->title, $row->url))
             ->modelKeys();
 
         return $query->whereKey($ids)->verifiedAvailable();

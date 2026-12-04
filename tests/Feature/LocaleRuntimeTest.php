@@ -184,6 +184,27 @@ class LocaleRuntimeTest extends TestCase
         $this->assertSame('pl', app()->getLocale());
     }
 
+    public function test_polling_with_an_older_session_does_not_restore_the_previous_account_language(): void
+    {
+        $user = User::factory()->create(['ui_locale' => 'pl']);
+        $this->actingAs($user)->withSession(['ui_locale' => 'en']);
+        $this->get(\App\Filament\Resources\ProductResource::getUrl('index'))
+            ->assertOk()->assertSeeText('Dodaj produkt')->assertDontSeeText('Add product');
+
+        Livewire::test(LocaleSwitcher::class)->call('switchTo', 'en');
+        session()->put('ui_locale', 'pl');
+        \App\Services\Localization\UiLocale::applyPreference();
+        $this->assertSame('en', app()->getLocale());
+        $this->assertSame('en', $user->fresh()->ui_locale);
+    }
+
+    public function test_render_restores_the_account_language_after_an_inner_snapshot_changed_it(): void
+    {
+        $this->actingAs(User::factory()->create(['ui_locale' => 'pl']));
+        Livewire::test(NestedLocaleSnapshotFixture::class)->call('restoreNestedSnapshotLocale')
+            ->assertSee('Gdzie kupić')->assertDontSee('Where to buy');
+    }
+
     public function test_referenced_package_messages_have_native_polish_and_english_entries(): void
     {
         $keys = [];
@@ -200,5 +221,18 @@ class LocaleRuntimeTest extends TestCase
                 $this->assertTrue(Lang::hasForLocale($key, $locale), 'Missing '.$locale.' package translation: '.$key);
             }
         }
+    }
+}
+
+class NestedLocaleSnapshotFixture extends \Livewire\Component
+{
+    public function restoreNestedSnapshotLocale(): void
+    {
+        app()->setLocale('en');
+    }
+
+    public function render(): string
+    {
+        return '<div>{{ __("Where to buy") }}</div>';
     }
 }

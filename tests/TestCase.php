@@ -26,7 +26,9 @@ abstract class TestCase extends BaseTestCase
         {
             protected function resolveHostIps(string $host): array
             {
-                return str_ends_with($host, '.test') ? ['1.1.1.1'] : parent::resolveHostIps($host);
+                $fixtureHost = str_ends_with($host, '.test') || collect(['example.com', 'example.net', 'example.org'])
+                    ->contains(fn ($reserved) => $host === $reserved || str_ends_with($host, '.'.$reserved));
+                return $fixtureHost ? ['1.1.1.1'] : parent::resolveHostIps($host);
             }
         });
 

@@ -71,6 +71,7 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail, Has
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'settings' => 'array',
+            'search_preferences' => 'array',
             'role' => Role::class,
             'auth_version' => 'integer',
         ];

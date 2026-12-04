@@ -1,0 +1,273 @@
+<?php
+
+namespace Tests\Feature\Services;
+
+use App\Enums\Role;
+use App\Events\PriceCreatedEvent;
+use App\Filament\Resources\ProductResource\Pages\CreateProduct;
+use App\Jobs\DiscoverProductOffersJob;
+use App\Listeners\PriceCreatedListener;
+use App\Models\Product;
+use App\Models\Store;
+use App\Models\Url;
+use App\Models\User;
+use App\Notifications\LowerOfferNotification;
+use App\Notifications\PriceAlertNotification;
+use App\Notifications\StockAlertNotification;
+use App\Services\ProductOfferMonitor;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+/** URL and name are equivalent entry points; synchronization alone is not an alert. */
+class OfferEntryAndAlertTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const string TITLE = 'Smartmi Evaporative Humidifier 3 Lite';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->freezeTime();
+        Cache::flush();
+        Http::preventStrayRequests();
+        Notification::fake();
+        $this->actingAs(User::factory()->create(['role' => Role::Admin]));
+        config(['product_discovery.enabled' => true, 'product_discovery.default_enabled' => true,
+            'services.discovery.enabled' => false, 'services.searxng.enabled' => true,
+            'services.searxng.url' => 'https://searx.example.test/search']);
+    }
+
+    private function offerHtml(float $price, string $currency = 'GBP'): string
+    {
+        return '<meta property="og:title" content="'.self::TITLE.'">'
+            .'<meta property="og:price:amount" content="'.$price.'">'
+            .'<meta property="og:image" content="https://cdn.example.test/product.png">'
+            .'<script type="application/ld+json">'.json_encode([
+                '@type' => 'Product', 'name' => self::TITLE, 'offers' => ['@type' => 'Offer',
+                    'price' => $price, 'priceCurrency' => $currency, 'availability' => 'https://schema.org/InStock'],
+            ]).'</script>';
+    }
+
+    private function product(array $attributes = []): Product
+    {
+        return Product::factory()->create(array_merge([
+            'title' => self::TITLE, 'user_id' => auth()->id(), 'notify_price' => null,
+            'notify_percent' => null, 'notify_on_change' => false, 'auto_discovery_enabled' => true,
+        ], $attributes));
+    }
+
+    private function listing(Product $product, string $host = 'seed.example.test', string $currency = 'GBP'): Url
+    {
+        $store = Store::factory()->create(['name' => $host, 'domains' => [['domain' => $host]],
+            'settings' => ['locale_settings' => ['locale' => 'en_GB', 'currency' => $currency]]]);
+        $store->update(['scrape_strategy' => array_merge($store->scrape_strategy->toArray(), [
+            'availability' => ['type' => 'schema_org', 'value' => 'offers.availability'],
+        ])]);
+
+        return Url::factory()->for($store)->for($product)->create(['url' => 'https://'.$host.'/p/available']);
+    }
+
+    private function fakeSearch(array $prices, string $currency = 'GBP'): void
+    {
+        Http::fake(function ($request) use ($prices, $currency) {
+            if (parse_url($request->url(), PHP_URL_HOST) === 'searx.example.test') {
+                return Http::response(['results' => collect($prices)->map(fn ($price, $host) => [
+                    'url' => 'https://'.$host.'/p/available', 'title' => self::TITLE,
+                ])->values()->all()]);
+            }
+            $host = parse_url($request->url(), PHP_URL_HOST);
+            $this->assertArrayHasKey($host, $prices, 'Unexpected external request in an isolated test.');
+
+            return Http::response($this->offerHtml($prices[$host], $currency));
+        });
+    }
+
+    public function test_url_without_a_name_reads_source_details_and_starts_cross_store_discovery(): void
+    {
+        Queue::fake();
+        $store = Store::factory()->create(['domains' => [['domain' => 'seed.example.test']]]);
+        Http::fake(['seed.example.test/*' => Http::response($this->offerHtml(379))]);
+        Livewire::test(CreateProduct::class)->fillForm([
+            'url' => 'https://seed.example.test/p/available', 'title' => null,
+            'auto_discovery_enabled' => true, 'refresh_interval' => 7200,
+        ])->call('create')->assertHasNoFormErrors();
+
+        $product = Product::sole();
+        $source = $product->urls()->sole();
+        $this->assertSame(self::TITLE, $product->title);
+        $this->assertSame(auth()->id(), $product->user_id);
+        $this->assertSame('https://cdn.example.test/product.png', $product->image);
+        $this->assertSame('https://seed.example.test/p/available', $source->url);
+        $this->assertSame($store->id, $source->store_id);
+        $this->assertEquals(379, $source->prices()->sole()->price);
+        $this->assertTrue($product->auto_discovery_enabled);
+        $this->assertSame(7200, $product->refresh_interval);
+        Queue::assertPushed(DiscoverProductOffersJob::class, fn ($job) => $job->productId === $product->id);
+
+        $this->fakeSearch(['second.example.test' => 349]);
+        $result = app(ProductOfferMonitor::class)->run($product->fresh());
+        $this->assertSame(1, $result['added']);
+        $this->assertSame(2, $product->urls()->count());
+        Http::assertSent(fn ($request) => parse_url($request->url(), PHP_URL_HOST) === 'searx.example.test'
+            && str_contains(urldecode($request->url()), self::TITLE));
+        Notification::assertNothingSent();
+    }
+
+    public function test_a_name_or_a_url_is_required(): void
+    {
+        Queue::fake();
+        Livewire::test(CreateProduct::class)->fillForm(['url' => null, 'title' => null])
+            ->call('create')->assertHasFormErrors(['url', 'title']);
+        $this->assertSame(0, Product::count());
+        Queue::assertNothingPushed();
+        Http::assertNothingSent();
+    }
+
+    public function test_threshold_baseline_and_identical_checks_are_silent_but_real_drops_alert_once(): void
+    {
+        $url = $this->listing($this->product(['notify_price' => 500]));
+        $url->updatePrice(379);
+        $url->updatePrice(379);
+        $url->updatePrice(379);
+        Notification::assertNothingSent();
+
+        $changed = $url->updatePrice(349);
+        Notification::assertSentTo(auth()->user(), PriceAlertNotification::class, 1);
+        $this->assertTrue($changed->fresh()->notified);
+        $url->updatePrice(349);
+        app(PriceCreatedListener::class)->handle(new PriceCreatedEvent($changed));
+        Notification::assertSentTo(auth()->user(), PriceAlertNotification::class, 1);
+        $this->assertSame(5, $url->prices()->count(), 'Silent checks must still retain history.');
+
+        // Even when all checks share a timestamp, ordering by the reading ID is stable.
+        $url->updatePrice(329);
+        Notification::assertSentTo(auth()->user(), PriceAlertNotification::class, 2);
+    }
+
+    public function test_an_increase_below_a_target_is_silent_unless_any_change_is_enabled(): void
+    {
+        $url = $this->listing($this->product(['notify_price' => 500]));
+        $url->updatePrice(349);
+        $url->updatePrice(379);
+        Notification::assertNothingSent();
+        $url->product->update(['notify_on_change' => true]);
+        $url->updatePrice(399);
+        Notification::assertSentTo(auth()->user(), PriceAlertNotification::class, 1);
+    }
+
+    public function test_configuration_recalculation_without_a_shop_change_does_not_alert(): void
+    {
+        $url = $this->listing($this->product(['notify_price' => 500, 'notify_on_change' => true]));
+        $url->updatePrice(379);
+        $url->store->update(['settings' => array_merge($url->store->settings,
+            ['price_adjustments' => ['shipping_cost' => 10]])]);
+        $url->updatePrice(379);
+        $this->assertEquals(389, $url->prices()->latest('id')->first()->price);
+        Notification::assertNothingSent();
+    }
+
+    public function test_importing_initial_offers_is_silent_even_below_the_target(): void
+    {
+        $product = $this->product(['notify_price' => 500, 'notify_on_change' => true]);
+        $this->fakeSearch(['first.example.test' => 349, 'second.example.test' => 329]);
+        $result = app(ProductOfferMonitor::class)->run($product);
+        $this->assertSame(2, $result['added']);
+        $this->assertFalse($result['alert_sent']);
+        Notification::assertNothingSent();
+    }
+
+    public function test_multiple_new_stores_send_one_alert_only_for_the_new_best_offer(): void
+    {
+        $product = $this->product(['notify_price' => 500]);
+        $this->listing($product)->updatePrice(379);
+        $this->fakeSearch(['first.example.test' => 349, 'second.example.test' => 329, 'third.example.test' => 339]);
+        $result = app(ProductOfferMonitor::class)->run($product->fresh());
+        $this->assertSame(3, $result['added']);
+        $this->assertTrue($result['alert_sent']);
+        Notification::assertSentTo(auth()->user(), LowerOfferNotification::class, 1);
+        Notification::assertNotSentTo(auth()->user(), PriceAlertNotification::class);
+        Notification::assertSentTo(auth()->user(), LowerOfferNotification::class, function ($notification, $channels) {
+            $data = $notification->toArray(auth()->user());
+            $this->assertSame('Second.example.test', $data['storeName']);
+            $this->assertStringContainsString('seed.example.test', $data['summary']);
+            $this->assertStringContainsString('379.00', $data['summary']);
+            $this->assertStringContainsString('329.00', $data['summary']);
+            $this->assertStringContainsString('/products/', $data['productUrl']);
+            return true;
+        });
+        $again = app(ProductOfferMonitor::class)->run($product->fresh(), force: true);
+        $this->assertSame(0, $again['added']);
+        $this->assertFalse($again['alert_sent']);
+        Notification::assertCount(1);
+    }
+
+    public function test_new_equal_or_more_expensive_offers_do_not_alert(): void
+    {
+        $product = $this->product(['notify_on_change' => true]);
+        $this->listing($product)->updatePrice(329);
+        $this->fakeSearch(['first.example.test' => 349, 'second.example.test' => 329]);
+        $result = app(ProductOfferMonitor::class)->run($product->fresh());
+        $this->assertSame(2, $result['added']);
+        $this->assertFalse($result['alert_sent']);
+        Notification::assertNothingSent();
+    }
+
+    public function test_cheaper_discovery_respects_disabled_alerts(): void
+    {
+        $product = $this->product();
+        $this->listing($product)->updatePrice(379);
+        $this->fakeSearch(['first.example.test' => 349]);
+        $result = app(ProductOfferMonitor::class)->run($product->fresh());
+        $this->assertSame(1, $result['added']);
+        $this->assertFalse($result['alert_sent']);
+        Notification::assertNothingSent();
+    }
+
+    public function test_discovery_does_not_compare_prices_in_different_currencies_without_conversion(): void
+    {
+        $mixed = $this->product(['notify_on_change' => true]);
+        $this->listing($mixed, 'base.example.test')->updatePrice(379);
+        $this->fakeSearch(['euro.example.test' => 299], 'EUR');
+        $result = app(ProductOfferMonitor::class)->run($mixed->fresh());
+        $this->assertSame(1, $result['added']);
+        $this->assertFalse($result['alert_sent']);
+        Notification::assertNothingSent();
+    }
+
+    public function test_identical_stock_checks_are_silent_and_back_in_stock_alerts_once(): void
+    {
+        $url = $this->listing($this->product(['notify_in_stock' => true]));
+        $url->updatePrice(379, ['price' => 379, 'availability' => 'OutOfStock']);
+        $url->updatePrice(379, ['price' => 379, 'availability' => 'OutOfStock']);
+        Notification::assertNothingSent();
+        $url->updatePrice(379, ['price' => 379, 'availability' => 'InStock']);
+        $url->updatePrice(379, ['price' => 379, 'availability' => 'InStock']);
+        Notification::assertSentTo(auth()->user(), StockAlertNotification::class, 1);
+        Notification::assertNotSentTo(auth()->user(), PriceAlertNotification::class);
+    }
+
+    public function test_cheaper_offer_mail_is_localized_and_increase_mail_uses_the_correct_direction(): void
+    {
+        $url = $this->listing($this->product());
+        $price = $url->updatePrice(329);
+        app()->setLocale('pl');
+        $notification = new LowerOfferNotification($url, $price, '379,00 zł', 'Poprzedni sklep');
+        $html = (string) $notification->toMail(auth()->user())->render();
+        $this->assertStringContainsString('Znaleziono tańszą ofertę', $html);
+        $this->assertStringContainsString('Poprzedni sklep', $html);
+        $this->assertStringContainsString('379,00 zł', $html);
+        $this->assertStringContainsString('Poprzednia najtańsza oferta', json_encode($notification->toDiscord(auth()->user()), JSON_UNESCAPED_UNICODE));
+
+        app()->setLocale('en');
+        $increase = new PriceAlertNotification($url, 299, $price);
+        $html = (string) $increase->toMail(auth()->user())->render();
+        $this->assertStringContainsString('Price increase:', $html);
+        $this->assertStringNotContainsString('has had a price reduction', $html);
+    }
+}

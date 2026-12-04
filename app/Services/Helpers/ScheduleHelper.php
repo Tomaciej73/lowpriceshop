@@ -82,6 +82,9 @@ class ScheduleHelper
      */
     public static function registerSchedule(Schedule $schedule): void
     {
+        if (config('product_discovery.enabled')) {
+            $schedule->command(\App\Console\Commands\DiscoverDueOffers::COMMAND)->everyMinute()->withoutOverlapping(5);
+        }
         $mailDelivery = $schedule->command(DeliverAccountMessages::COMMAND)->everyMinute()->withoutOverlapping()->runInBackground();
         if (filled(config('diagnostics.schedule_output'))) {
             $mailDelivery->appendOutputTo(config('diagnostics.schedule_output'));

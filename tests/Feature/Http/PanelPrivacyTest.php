@@ -49,7 +49,7 @@ class PanelPrivacyTest extends TestCase
             ->assertOk()
             ->assertHeader('Referrer-Policy', 'no-referrer')
             ->assertHeader('X-Content-Type-Options', 'nosniff')
-            ->assertHeader('X-Frame-Options', 'SAMEORIGIN')
+            ->assertHeader('X-Frame-Options', 'DENY')
             ->assertSee(BrandAssets::url(config('cenowiec.login_background')), false)
             ->assertSee(BrandAssets::url('favicon.ico'), false)
             ->assertSee('type="image/svg+xml"', false)

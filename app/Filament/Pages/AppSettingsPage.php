@@ -733,11 +733,6 @@ class AppSettingsPage extends SettingsPage
                     ->placeholder('https://searxng.homelab.com/search')
                     ->hintIcon(Icons::Help->value, __('Url of your SearXng instance, including the search path'))
                     ->required(),
-                TextInput::make('search_prefix')
-                    ->label(__('Search prefix'))
-                    ->placeholder(__('Buy'))
-                    ->hintIcon(Icons::Help->value, __('Text to prepend to the product name when searching'))
-                    ->nullable(),
                 TextInput::make('max_priced_results')
                     ->label(__('Stop after this many priced results'))
                     ->hintIcon(Icons::Help->value, __('Search will stop once this many results with detected prices have been found'))

@@ -1,17 +1,41 @@
 import asyncio
 import os
 from unittest.mock import AsyncMock
+from types import SimpleNamespace
 
 import pytest
 from playwright.async_api import async_playwright
 
-from backend.config import settings
+from backend.config import settings, Settings
 from backend.google_session import GoogleSessionStore, google_search_ready, google_page_status, has_google_captcha
 from backend.scraper import google_shopping as scraper
 
 
 def state(value='private-session'):
     return {'cookies': [{'name': 'verification', 'value': value, 'domain': '.google.com', 'path': '/'}], 'origins': []}
+
+
+def test_worker_uses_the_configured_full_browser_and_keeps_the_sandbox(monkeypatch):
+    browser = SimpleNamespace(version='fixture-browser')
+    engine = SimpleNamespace(launch=AsyncMock(return_value=browser))
+    playwright = SimpleNamespace(chromium=engine)
+    monkeypatch.setattr('playwright.async_api.async_playwright',
+                        lambda: SimpleNamespace(start=AsyncMock(return_value=playwright)))
+    monkeypatch.setattr(scraper, '_browser', None)
+    monkeypatch.setattr(scraper, '_playwright', None)
+    monkeypatch.setattr(scraper, '_browser_lock', asyncio.Lock())
+    monkeypatch.setattr(settings, 'BROWSER_CHANNEL', 'chromium')
+    monkeypatch.setattr(settings, 'BROWSER_SANDBOX', True)
+    assert asyncio.run(scraper._get_browser()) is browser
+    options = engine.launch.call_args.kwargs
+    assert options['channel'] == 'chromium'
+    assert options['headless'] is True
+    assert options['chromium_sandbox'] is True
+    assert '--no-sandbox' not in options['args']
+
+
+def test_empty_browser_channel_from_older_env_uses_the_full_chromium_default():
+    assert Settings(_env_file=None, BROWSER_CHANNEL='').BROWSER_CHANNEL == 'chromium'
 
 
 def test_session_keeps_only_google_data_and_private_file_permissions(tmp_path):
@@ -177,11 +201,64 @@ def test_requests_for_one_country_do_not_race_session_updates(monkeypatch):
     assert maximum == 1
 
 
+def test_diagnostics_show_expiration_and_network_metadata_without_private_cookie_data(tmp_path):
+    store = GoogleSessionStore(tmp_path)
+    data = state('PRIVATE_COOKIE_VALUE')
+    data['cookies'][0]['expires'] = 1
+    store.save('PL', 'private-agent', data, network_mode='proxy', confirmed=True)
+    diagnostic = store.diagnostics('PL')
+    assert diagnostic['status'] == 'empty_or_expired'
+    assert diagnostic['cookies_count'] == 1
+    assert diagnostic['unexpired_cookies_count'] == 0
+    assert diagnostic['network_mode'] == 'proxy'
+    assert diagnostic['confirmed_at']
+    assert 'PRIVATE_COOKIE_VALUE' not in str(diagnostic)
+    assert 'private-agent' not in str(diagnostic)
+
+
+def test_worker_updates_keep_operator_confirmation_metadata(tmp_path):
+    store = GoogleSessionStore(tmp_path)
+    store.save('PL', 'agent', state(), network_mode='proxy', confirmed=True)
+    first = store.load('PL')['confirmed_at']
+    store.save('PL', 'agent', state('updated'))
+    assert store.load('PL')['confirmed_at'] == first
+    assert store.load('PL')['network_mode'] == 'proxy'
+
+
+def test_unconfirmed_browser_uses_its_native_user_agent(tmp_path, monkeypatch):
+    browser, context, page = fake_browser(monkeypatch, tmp_path, '<html>Wyniki wyszukiwania</html>')
+    page.evaluate.return_value = 'native-Chromium-agent'
+    worker = scraper.GoogleShoppingScraper()
+    asyncio.run(worker._fetch_with_playwright('https://google.pl/search?q=fixture', worker._get_country_config('PL')))
+    assert 'user_agent' not in browser.new_context.call_args.kwargs
+    assert GoogleSessionStore(tmp_path).load('PL')['user_agent'] == 'native-Chromium-agent'
+    page.add_init_script.assert_not_called()
+
+
+def test_captcha_cooldown_stops_repeated_google_requests_and_new_session_reenables_attempt(tmp_path, monkeypatch):
+    _, context, page = fake_browser(monkeypatch, tmp_path, '<form id="captcha-form" action="/sorry/index">Confirm</form>')
+    monkeypatch.setattr(scraper, '_challenge_cooldowns', {})
+    monkeypatch.setattr(settings, 'BROWSER_CHALLENGE_COOLDOWN_SECONDS', 900)
+    worker = scraper.GoogleShoppingScraper()
+    config = worker._get_country_config('PL')
+    with pytest.raises(scraper.CaptchaError):
+        asyncio.run(worker._fetch_with_playwright('https://google.pl/search?q=fixture', config))
+    count = page.goto.await_count
+    with pytest.raises(scraper.CaptchaError):
+        asyncio.run(worker._fetch_with_playwright('https://google.pl/search?q=fixture', config))
+    assert page.goto.await_count == count
+    GoogleSessionStore(tmp_path).save('PL', 'confirmed-agent', state(), network_mode='proxy', confirmed=True)
+    page.content.return_value = '<html>Wyniki wyszukiwania</html>'
+    assert 'Wyniki' in asyncio.run(worker._fetch_with_playwright('https://google.pl/search?q=fixture', config))
+    assert page.goto.await_count > count
+    page.add_init_script.assert_not_called()
+
+
 def test_real_chromium_reuses_cookies_and_local_storage_after_browser_restart(tmp_path):
     async def run():
         store = GoogleSessionStore(tmp_path)
         async with async_playwright() as pw:
-            browser = await pw.chromium.launch(args=['--no-sandbox', '--disable-background-networking'])
+            browser = await pw.chromium.launch(channel=settings.BROWSER_CHANNEL, args=['--no-sandbox', '--disable-background-networking'])
             context = await browser.new_context()
 
             async def fixture(route):
@@ -196,7 +273,7 @@ def test_real_chromium_reuses_cookies_and_local_storage_after_browser_restart(tm
             store.save('PL', ua, await context.storage_state(indexed_db=True))
             await browser.close()
 
-            browser = await pw.chromium.launch(args=['--no-sandbox', '--disable-background-networking'])
+            browser = await pw.chromium.launch(channel=settings.BROWSER_CHANNEL, args=['--no-sandbox', '--disable-background-networking'])
             profile = GoogleSessionStore(tmp_path).load('PL')
             context = await browser.new_context(user_agent=profile['user_agent'], storage_state=profile['storage_state'])
             await context.route('**/*', fixture)

@@ -6,6 +6,7 @@ use App\Filament\Pages\HomeDashboard;
 use App\Filament\Pages\Login;
 use App\Filament\Pages\Register;
 use App\Filament\Pages\StatusPage;
+use App\Filament\Pages\SearchPreferencesPage;
 use App\Filament\Pages\Auth\VerifyEmail;
 use App\Filament\Pages\Auth\ForgotPassword;
 use App\Filament\Pages\Auth\ResetPassword;
@@ -101,6 +102,10 @@ class AdminPanelProvider extends PanelProvider
                 ...$this->oidcPlugins(),
             ])
             ->userMenuItems([
+                MenuItem::make()
+                    ->label(fn (): string => __('Search preferences'))
+                    ->icon('heroicon-o-adjustments-horizontal')
+                    ->url(fn (): string => SearchPreferencesPage::getUrl()),
                 MenuItem::make()
                     ->label(fn (): string => __('Notifications'))
                     ->icon('heroicon-o-bell')

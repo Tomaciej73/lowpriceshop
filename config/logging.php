@@ -66,6 +66,7 @@ $logging = [
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
             'replace_placeholders' => true,
+            'permission' => octdec((string) env('LOG_FILE_PERMISSION', '0660')),
         ],
 
         'daily' => [
@@ -74,6 +75,7 @@ $logging = [
             'level' => env('LOG_LEVEL', 'debug'),
             'days' => env('LOG_DAILY_DAYS', 14),
             'replace_placeholders' => true,
+            'permission' => octdec((string) env('LOG_FILE_PERMISSION', '0660')),
         ],
 
         'db' => [

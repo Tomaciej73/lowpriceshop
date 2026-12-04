@@ -93,6 +93,10 @@ class Product extends Model
         'paused' => 'boolean',
         'ignore_price_below' => 'float',
         'ignore_price_above' => 'float',
+        'auto_discovery_enabled' => 'boolean',
+        'next_discovery_at' => 'datetime',
+        'last_discovery_at' => 'datetime',
+        'discovery_summary' => 'array',
     ];
 
     /**
@@ -119,6 +123,20 @@ class Product extends Model
         });
 
         static::saving(function (Product $product) {
+            if (! $product->exists) {
+                $product->auto_discovery_enabled ??= (bool) config('product_discovery.enabled')
+                    && (bool) \App\Services\SearchPreferences::forUser($product->user_id)->get('monitoring_enabled');
+            }
+            if ($product->auto_discovery_enabled) {
+                $product->refresh_interval ??= max((int) config('product_discovery.minimum_interval_seconds'),
+                    (int) \App\Services\SearchPreferences::forUser($product->user_id)->get('monitoring_interval'));
+                if ($product->isDirty(['auto_discovery_enabled', 'discovery_query', 'title', 'refresh_interval', 'paused', 'status']) || ! $product->next_discovery_at) {
+                    $product->next_discovery_at = now();
+                    $product->last_discovery_status = null;
+                }
+            } else {
+                $product->next_discovery_at = null;
+            }
             // Keep next_check_at in sync with the custom interval. Products without
             // a custom interval follow the global schedule (no next_check_at).
             if (is_null($product->refresh_interval)) {
@@ -1121,24 +1139,6 @@ class Product extends Model
      */
     public function shouldNotifyOnPriceChange(Price $price): bool
     {
-        if (! $this->notify_on_change) {
-            return false;
-        }
-
-        $previous = $price->url?->previousPrice($price);
-
-        if ($previous === null) {
-            return false;
-        }
-
-        // The page price and the shipping read from the page are the same, so the price
-        // only moved because the store's price adjustments were changed.
-        if ($previous->scraped_price !== null && $price->scraped_price !== null
-            && round((float) $previous->scraped_price, 2) === round((float) $price->scraped_price, 2)
-            && $previous->getPageShipping() === $price->getPageShipping()) {
-            return false;
-        }
-
-        return round((float) $previous->price, 2) !== round((float) $price->price, 2);
+        return $this->notify_on_change && ($price->url?->hasObservedPriceChange($price) ?? false);
     }
 }

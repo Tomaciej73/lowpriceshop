@@ -6,6 +6,7 @@ use App\Enums\Icons;
 use App\Models\UrlResearch;
 use App\Services\Helpers\IntegrationHelper;
 use App\Services\SearchService;
+use App\Services\Localization\UiMessage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -13,6 +14,23 @@ use Tests\TestCase;
 class SearchServiceTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_captcha_is_one_translatable_provider_warning_instead_of_an_empty_success(): void
+    {
+        config(['services.discovery' => ['enabled' => true, 'base_url' => 'https://discovery.example.test',
+            'api_key' => 'fixture-key', 'countries' => 'ALL']]);
+        Http::fake(['discovery.example.test/*' => Http::response(['countries' => [], 'total_results' => 0,
+            'providers' => [['country' => 'PL', 'status' => 'captcha'], ['country' => 'DE', 'status' => 'captcha']]])]);
+        $service = new SearchService('Fixture product');
+        $service->logReset()->getDiscoveryResults();
+        $entries = $service->getLog();
+        $this->assertCount(1, $entries);
+        $this->assertTrue($service->hasProviderFailure());
+        app()->setLocale('pl');
+        $this->assertStringContainsString('niedostępne (PL, DE)', UiMessage::render($entries[0]));
+        app()->setLocale('en');
+        $this->assertStringContainsString('unavailable (PL, DE)', UiMessage::render($entries[0]));
+    }
 
     public function test_stops_hydrating_after_the_configured_number_of_priced_results()
     {

@@ -119,15 +119,15 @@ class EditProductUrlsAndAlertsTest extends TestCase
      * The phone menu copies of the header actions have no shortcuts, so one
      * key press runs an action once.
      */
-    public function test_each_shortcut_is_bound_once(): void
+    public function test_text_selection_is_not_overridden_and_check_shortcut_is_bound_once(): void
     {
         $product = Product::factory()->create(['user_id' => $this->user->id]);
 
         $html = $this->get(ProductResource::getUrl('edit', ['record' => $product]))->getContent();
-        $this->assertSame(1, substr_count($html, 'mod-a'));
+        $this->assertSame(0, substr_count($html, 'mod-a'));
 
         $html = $this->get(ProductResource::getUrl('view', ['record' => $product]))->getContent();
-        $this->assertSame(1, substr_count($html, 'mod-a'));
+        $this->assertSame(0, substr_count($html, 'mod-a'));
         $this->assertSame(1, substr_count($html, 'mod-f'));
     }
 

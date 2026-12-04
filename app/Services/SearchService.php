@@ -41,6 +41,25 @@ class SearchService
     protected ?int $userId;
 
     protected bool $providerFailed = false;
+    public array $providerDiagnostics = [];
+    protected ?int $maxPricedResults = null;
+    protected ?int $candidateLimit = null;
+    protected ?SearchPreferences $searchPreferences = null;
+    protected ?string $lookupQuery = null;
+
+    public function hasProviderFailure(): bool { return $this->providerFailed; }
+
+    public function withMaxPricedResults(int $maximum): self
+    {
+        $this->maxPricedResults = max(1, $maximum);
+        return $this;
+    }
+
+    public function withCandidateLimit(int $maximum): self
+    {
+        $this->candidateLimit = max(1, $maximum);
+        return $this;
+    }
 
     protected array $ignoredExtensions = ['pdf', 'doc', 'xls', 'ppt', 'jpg', 'png', 'jpeg'];
 
@@ -66,7 +85,19 @@ class SearchService
     public function forUser(?int $userId): self
     {
         $this->userId = $userId;
+        $this->searchPreferences = null;
 
+        return $this;
+    }
+
+    public function preferences(): SearchPreferences
+    {
+        return $this->searchPreferences ??= SearchPreferences::forUser($this->userId);
+    }
+
+    public function usingPreferences(SearchPreferences $preferences): self
+    {
+        $this->searchPreferences = $preferences;
         return $this;
     }
 
@@ -75,6 +106,7 @@ class SearchService
         $this->searchQuery = $searchQuery;
         $this->results = collect();
         $this->providerFailed = false;
+        $this->providerDiagnostics = [];
         Cache::forget($this->getCacheKey('urls', $searchQuery));
         logger()->info('Rozpoczęto wyszukiwanie produktu.', ['event' => 'search.started', 'actor_id' => $this->userId, 'source_id' => $this->productSource?->id]);
 
@@ -82,6 +114,20 @@ class SearchService
         $this->log('Starting research for: :query', parameters: ['query' => $searchQuery]);
 
         try {
+            $this->lookupQuery = $searchQuery;
+            if (filter_var($searchQuery, FILTER_VALIDATE_URL)) {
+                $source = app(SearchOfferVerifier::class)->verifyUrl($searchQuery);
+                if (blank($source['title'] ?? null)) {
+                    $this->log('Product details could not be read from this URL. Try searching by name.', ['icon' => Icons::Warning->value]);
+                    throw new \RuntimeException('Nie udało się odczytać danych produktu z podanego linku.');
+                }
+                $this->lookupQuery = $source['title'];
+                if (! empty($source['verified_offer'])) {
+                    $this->results->push(['url' => $searchQuery, 'title' => $source['title'], 'thumbnail' => $source['image'] ?? null]);
+                }
+                $this->log('Product identified from the offer link: :product', parameters: ['product' => $this->lookupQuery]);
+            }
+            Cache::put($this->getCacheKey('lookup_query', $searchQuery), $this->lookupQuery, now()->addMinutes(self::CACHE_TTL_MINS));
             $builder = $this
                 ->setIsComplete(false)
                 ->setInProgress(true)
@@ -90,7 +136,7 @@ class SearchService
             // Only call getRawResults() if no specific product source is set
             if (! $this->productSource) {
                 $builder->getDiscoveryResults();
-                if (IntegrationHelper::isSearchEnabled()) {
+                if ($this->preferences()->uses('searxng') && IntegrationHelper::isSearchEnabled()) {
                     $builder->getRawResults();
                 }
             }
@@ -122,6 +168,11 @@ class SearchService
     public function getCachedResultUrls(): array
     {
         return Cache::get($this->getCacheKey('urls', (string) $this->searchQuery), []);
+    }
+
+    public function getLookupQuery(): string
+    {
+        return $this->lookupQuery ?? Cache::get($this->getCacheKey('lookup_query', (string) $this->searchQuery), (string) $this->searchQuery);
     }
 
     public function restart(): self
@@ -165,6 +216,9 @@ class SearchService
 
     public function getMaxPricedResults(): int
     {
+        if ($this->maxPricedResults !== null) {
+            return $this->maxPricedResults;
+        }
         return max(
             1,
             (int) data_get(self::getSettings(), 'max_priced_results', self::DEFAULT_MAX_PRICED_RESULTS)
@@ -173,6 +227,7 @@ class SearchService
 
     public function getProductSourceResults(): self
     {
+        if (! $this->preferences()->uses('product_sources')) { return $this; }
         // If a specific product source is set, use only that one
         if ($this->productSource) {
             if ($this->productSource->user_id !== $this->userId) {
@@ -188,7 +243,7 @@ class SearchService
         $sources->each(function ($source) {
             /** @var ProductSource $source */
             try {
-                $results = $source->search($this->searchQuery);
+                $results = $source->search($this->getLookupQuery());
                 $this->log('Found :count result via :source|Found :count results via :source', parameters: ['count' => $results->count(), 'source' => $source->name]);
                 $this->results = $this->results->merge($results);
             } catch (Throwable $e) {
@@ -206,20 +261,25 @@ class SearchService
 
     public function getDiscoveryResults(): self
     {
-        if (! ProductDiscoveryService::isEnabled()) {
+        if (! $this->preferences()->uses('discovery') || ! ProductDiscoveryService::isEnabled()) {
             return $this;
         }
 
         try {
             $discovery = resolve(ProductDiscoveryService::class);
-            $results = $discovery->search($this->searchQuery);
+            $results = $discovery->search($this->getLookupQuery(), $this->preferences());
             $this->results = $this->results->merge($results);
-            $this->log('Found :count result via Discovery|Found :count results via Discovery', parameters: ['count' => $results->count()]);
-            foreach ($discovery->diagnostics as $provider) {
-                if (($provider['status'] ?? 'ok') !== 'ok') {
-                    $this->providerFailed = true;
-                    $this->log('Offer search unavailable: :reason. Trying other sources.', ['icon' => Icons::Warning->value], ['reason' => ProductDiscoveryService::failureMessage($provider['status'])]);
-                }
+            $this->providerDiagnostics = $discovery->diagnostics;
+            $failures = collect($discovery->diagnostics)->filter(fn ($provider) => ($provider['status'] ?? 'ok') !== 'ok');
+            if ($results->isNotEmpty() || $failures->isEmpty()) {
+                $this->log('Found :count result via Discovery|Found :count results via Discovery', parameters: ['count' => $results->count()]);
+            }
+            foreach ($failures->groupBy('status') as $reason => $providers) {
+                $this->providerFailed = true;
+                $this->log('Offer search unavailable (:countries): :reason. Trying other sources.', ['icon' => Icons::Warning->value], [
+                    'countries' => $providers->pluck('country')->filter()->unique()->implode(', ') ?: implode(', ', $this->preferences()->get('countries')),
+                    'reason' => ProductDiscoveryService::failureMessage($reason),
+                ]);
             }
         } catch (Throwable $e) {
             $this->providerFailed = true;
@@ -268,9 +328,9 @@ class SearchService
                     $response = Http::timeout(max(1, (int) data_get($settings, 'timeout', 15)))
                         ->get($this->getSearchUrl(), [
                             'format' => 'json',
-                            'q' => $this->searchQuery,
+                            'q' => $this->getLookupQuery(),
                             'pageno' => $page,
-                            'language' => data_get($settings, 'language'),
+                            'language' => $this->preferences()->get('language'),
                         ])
                         ->throw();
 
@@ -336,7 +396,8 @@ class SearchService
         $this->results = $this->results->filter(function ($result) use (&$usedUrls) {
             $url = data_get($result, 'url');
 
-            if (! is_string($url) || ! app(SearchOfferVerifier::class)->permitsUrl($url)) {
+            if (! is_string($url) || ! app(SearchOfferVerifier::class)->permitsUrl($url)
+                || ! $this->preferences()->allowsResult((string) data_get($result, 'title', ''), $url)) {
                 return false;
             }
 
@@ -349,6 +410,10 @@ class SearchService
 
             return empty($extension) || ! in_array($extension, $this->ignoredExtensions);
         })->values();
+
+        if ($this->candidateLimit !== null) {
+            $this->results = $this->results->take($this->candidateLimit)->values();
+        }
 
         return $this;
     }
@@ -449,7 +514,8 @@ class SearchService
             $hydratedResults->push($result);
             $this->persistUrlResearchResult($result);
 
-            $matches = app(SearchOfferVerifier::class)->matchesQuery((string) $this->searchQuery, (string) ($result['title'] ?? ''), $result['product_identifiers'] ?? []);
+            $matches = app(SearchOfferVerifier::class)->matchesQuery($this->getLookupQuery(), (string) ($result['title'] ?? ''), $result['product_identifiers'] ?? [])
+                && $this->preferences()->allowsResult((string) ($result['title'] ?? ''), $result['url']);
             if (empty($result['verified_offer']) || ! $matches) {
                 $this->log('Rejected offer: :reason', ['icon' => Icons::Warning->value], [
                     'reason' => UiMessage::token(match ($matches ? ($result['verification_reason'] ?? 'unconfirmed') : 'different_product') {
@@ -502,7 +568,7 @@ class SearchService
                 }
             }
 
-            UrlResearch::updateOrCreate(['url' => $result['url']], $payload);
+            UrlResearch::updateOrCreate(['url' => $result['url'], 'user_id' => $this->userId], $payload);
         } catch (Throwable $e) {
             // Persistence failures must not abort the rest of the search job.
             logger()->warning('Nie udało się zapisać analizy adresu URL', [
@@ -550,6 +616,7 @@ class SearchService
     public function getUrlResearch(): Collection
     {
         return UrlResearch::query()
+            ->where('user_id', $this->userId)
             ->whereIn('url', $this->results->pluck('url'))
             ->get()
             ->keyBy('url');
@@ -557,7 +624,7 @@ class SearchService
 
     protected function getCacheKey(string $type, string $key): string
     {
-        return self::CACHE_KEY.'v3:'.$type.':'.($this->userId ?? 'public').':'.($this->productSource?->id ?? 'all').':'.md5($key);
+        return self::CACHE_KEY.'v4:'.$type.':'.($this->userId ?? 'public').':'.($this->productSource?->id ?? 'all').':'.$this->preferences()->fingerprint().':'.md5($key);
     }
 
     protected function getInProgressKey(): string

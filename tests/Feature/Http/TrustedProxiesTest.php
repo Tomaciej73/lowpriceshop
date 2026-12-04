@@ -21,7 +21,7 @@ class TrustedProxiesTest extends TestCase
         ]));
     }
 
-    public function test_forwarded_proto_https_from_trusted_proxy_generates_secure_urls(): void
+    public function test_forwarded_https_is_trusted_while_urls_follow_the_configured_origin(): void
     {
         $this->defineSchemeProbeRoute(['127.0.0.1']);
 
@@ -34,9 +34,9 @@ class TrustedProxiesTest extends TestCase
             'A request forwarded as HTTPS by a trusted proxy must be treated as secure.'
         );
         $this->assertStringStartsWith(
-            'https://',
+            rtrim(config('app.url'), '/').'/',
             $response->json('url'),
-            'Absolute URLs (e.g. the logout form action) must be generated over HTTPS behind the proxy.'
+            'Absolute URLs must use the configured canonical origin; production sets an HTTPS APP_URL.'
         );
     }
 

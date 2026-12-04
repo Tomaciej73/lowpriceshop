@@ -4,7 +4,6 @@ namespace App\Services;
 
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Str;
 
 class ProductDiscoveryService
 {
@@ -30,29 +29,35 @@ class ProductDiscoveryService
     {
         return (bool) config('services.discovery.enabled')
             && filled(config('services.discovery.base_url'))
-            && filled(config('services.discovery.api_key'))
-            && filled(config('services.discovery.countries'));
+            && filled(config('services.discovery.api_key'));
     }
 
-    public function search(string $query): Collection
+    public function search(string $query, ?SearchPreferences $preferences = null): Collection
     {
         $this->diagnostics = [];
         if (! self::isEnabled()) {
             return collect();
         }
 
-        $countries = array_values(array_filter(array_map(
-            fn ($country) => strtoupper(trim($country)),
-            explode(',', (string) config('services.discovery.countries'))
-        )));
+        $preferences ??= SearchPreferences::forUser(auth()->id());
+        $countries = $preferences->get('countries');
         if ($countries === []) {
             return collect();
         }
+        $countries = array_values(array_unique($countries));
+        $primary = strtoupper(trim((string) $preferences->get('primary_country')));
+        $scope = array_intersect(['ALL', '*'], $countries) ? 'wszystkie obsługiwane kraje' : implode(', ', $countries);
+        logger()->info('Rozpoczęto wyszukiwanie ofert przez Discovery. Kraje: '.$scope.'.'.($primary !== '' ? ' Pierwszy kraj: '.$primary.'.' : ''), [
+            'event' => 'search.provider_started', 'provider' => 'discovery', 'countries' => $countries, 'primary_country' => $primary,
+        ]);
 
         $payload = [
             'countries' => $countries,
             'max_results' => max(1, min(100, (int) config('services.discovery.max_results', 30))),
         ];
+        if ($primary !== '') {
+            $payload['primary_country'] = $primary;
+        }
         if (preg_match('/^\d{8}$|^\d{12,14}$/', trim($query))) {
             $payload['upc'] = trim($query);
         } else {
@@ -68,13 +73,33 @@ class ProductDiscoveryService
         $this->diagnostics = $response->json('providers', []);
         foreach ($this->diagnostics as $provider) {
             if (($provider['status'] ?? 'ok') !== 'ok') {
-                logger()->warning('Dostawca wyszukiwania ofert jest niedostępny: '.self::failureLabel($provider['status']).'.', ['event' => 'search.provider_failed', 'provider' => $provider['provider'] ?? 'discovery', 'reason' => $provider['status']]);
+                $country = $provider['country'] ?? implode(', ', $countries);
+                logger()->warning('Dostawca wyszukiwania ofert jest niedostępny ('.$country.'): '.self::failureLabel($provider['status']).'.', ['event' => 'search.provider_failed', 'provider' => $provider['provider'] ?? 'discovery', 'country' => $country, 'reason' => $provider['status']]);
             }
         }
-        logger()->info('Discovery zwrócił '.(int) $response->json('total_results', 0).' ofert.', ['event' => 'search.provider_completed', 'provider' => 'discovery', 'results' => $response->json('total_results', 0)]);
+        $total = (int) $response->json('total_results', 0);
+        $failed = collect($this->diagnostics)->contains(fn ($provider) => ($provider['status'] ?? 'ok') !== 'ok');
+        $context = ['event' => 'search.provider_completed', 'provider' => 'discovery', 'countries' => $countries,
+            'results' => $total, 'status' => $failed ? ($total > 0 ? 'partial' : 'unavailable') : 'ok'];
+        if ($failed && $total === 0) {
+            logger()->warning('Discovery nie mogło odczytać wyników. Nie oznacza to braku ofert produktu; korzystamy z pozostałych źródeł.', $context);
+        } else {
+            logger()->info('Discovery zwróciło '.$total.' ofert. Kraje: '.implode(', ', $countries).'.', $context);
+        }
 
-        return collect($response->json('countries', []))
-            ->flatMap(fn ($country) => data_get($country, 'results', []))
+        // Interleave regions before the verification budget is applied, so a
+        // single country's first page cannot hide every foreign result.
+        $groups = collect($response->json('countries', []))->values();
+        $offers = collect();
+        $maximum = $groups->max(fn ($country) => count(data_get($country, 'results', []))) ?? 0;
+        for ($index = 0; $index < $maximum; $index++) {
+            foreach ($groups as $country) {
+                if (isset($country['results'][$index])) {
+                    $offers->push($country['results'][$index]);
+                }
+            }
+        }
+        return $offers
             ->map(function ($offer) use ($query) {
                 $title = trim((string) data_get($offer, 'title'));
                 $url = $this->canonicalUrl((string) data_get($offer, 'url'));
@@ -102,33 +127,7 @@ class ProductDiscoveryService
             return true;
         }
 
-        $query = Str::lower($query);
-        $title = Str::lower($title);
-        preg_match_all('/\d+\s*(?:ml|kg|gb|tb|cm|mm|g|l)\b/u', $query, $variants);
-        foreach ($variants[0] as $variant) {
-            $pattern = '/'.preg_quote(preg_replace('/\s+/', '', $variant), '/').'/u';
-            if (! preg_match($pattern, preg_replace('/\s+/', '', $title))) {
-                return false;
-            }
-        }
-
-        foreach (['max', 'ultra', 'plus', 'mini', 'lite', 'elixir'] as $modifier) {
-            $queryHasModifier = preg_match('/\b'. $modifier .'\b/u', $query) === 1;
-            $titleHasModifier = preg_match('/\b'. $modifier .'\b/u', $title) === 1;
-            if ($queryHasModifier !== $titleHasModifier) {
-                return false;
-            }
-        }
-
-        preg_match_all('/[\p{L}\p{N}]{3,}/u', $query, $queryTokens);
-        $tokens = array_unique($queryTokens[0]);
-        if ($tokens === []) {
-            return true;
-        }
-
-        $matched = count(array_filter($tokens, fn ($token) => str_contains($title, $token)));
-
-        return $matched / count($tokens) >= 0.75;
+        return app(SearchOfferVerifier::class)->matchesQuery($query, $title);
     }
 
     protected function canonicalUrl(string $url): ?string

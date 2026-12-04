@@ -41,7 +41,7 @@ class AddSearchResultUrlBulkAction extends BulkAction
         $this->color('primary');
 
         $this->action(function (): void {
-            $searchQuery = $this->searchQuery;
+            $searchQuery = \App\Services\SearchService::new($this->searchQuery)->getLookupQuery();
             $product = $this->product;
             $succeeded = false;
 
@@ -62,7 +62,8 @@ class AddSearchResultUrlBulkAction extends BulkAction
                             'title', 'price', 'price_currency', 'availability', 'verified_offer',
                             'verified_at', 'verification_version', 'verification_reason', 'strategies', 'image', 'product_identifiers',
                         ]))->save();
-                        return $record->verified_offer && app(SearchOfferVerifier::class)->matchesQuery((string) $searchQuery, (string) $record->title, $record->product_identifiers ?? []);
+                        return $record->verified_offer && app(SearchOfferVerifier::class)->matchesQuery((string) $searchQuery, (string) $record->title, $record->product_identifiers ?? [])
+                            && \App\Services\SearchPreferences::forUser(auth()->id())->allowsResult((string) $record->title, $record->url);
                     } catch (\Throwable $error) {
                         $record->update(['verified_offer' => false, 'verification_reason' => 'recheck_failed']);
                         logger()->warning('Nie potwierdzono oferty przed dodaniem produktu.', ['event' => 'search.offer_recheck_failed', 'url_id' => $record->id, 'error_type' => $error::class]);

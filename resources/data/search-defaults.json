@@ -1,0 +1,11 @@
+{
+    "providers": ["discovery", "searxng", "product_sources"],
+    "countries": ["ALL"],
+    "primary_country": null,
+    "language": "all",
+    "excluded_terms": [],
+    "excluded_domains": [],
+    "monitoring_enabled": true,
+    "monitoring_interval": 3600,
+    "minimum_title_overlap": 0.6
+}

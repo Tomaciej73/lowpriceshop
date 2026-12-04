@@ -12,22 +12,20 @@ class Settings(BaseSettings):
 
     REQUEST_TIMEOUT: int = Field(default=20, gt=0)
     SEARCH_TIMEOUT: float = Field(default=40, gt=0)
+    COUNTRY_TIMEOUT: float = Field(default=30, gt=0)
     MAX_CONCURRENT_SCRAPES: int = Field(default=3, gt=0)
     SERPER_API_KEY: str | None = None
     SERPAPI_KEY: str | None = None
-    DEFAULT_COUNTRIES: str = ""
     API_KEY: str | None = None
     COUNTRIES_FILE: str | None = None
     STORES_FILE: str | None = None
     LOG_LEVEL: str = "INFO"
     BROWSER_STATE_DIR: str | None = None
     BROWSER_SANDBOX: bool = True
+    BROWSER_CHANNEL: str = "chromium"
+    BROWSER_CHALLENGE_COOLDOWN_SECONDS: int = Field(default=900, ge=0)
 
-    @property
-    def default_countries_list(self) -> list[str]:
-        return [code.strip().upper() for code in self.DEFAULT_COUNTRIES.split(",") if code.strip()]
-
-    @field_validator("REQUEST_TIMEOUT", "SEARCH_TIMEOUT", "MAX_CONCURRENT_SCRAPES", mode="before")
+    @field_validator("REQUEST_TIMEOUT", "SEARCH_TIMEOUT", "COUNTRY_TIMEOUT", "MAX_CONCURRENT_SCRAPES", "BROWSER_CHALLENGE_COOLDOWN_SECONDS", "BROWSER_CHANNEL", mode="before")
     @classmethod
     def empty_limit_uses_default(cls, value: object) -> object:
         # Compose passes an empty string when an older .env lacks a newly added key.

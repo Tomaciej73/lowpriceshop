@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\ProductSource;
 use App\Services\SearchService;
+use App\Services\SearchPreferences;
 use Exception;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
@@ -44,6 +45,7 @@ class CacheSearchResults implements ShouldQueue, ShouldBeUnique
     protected SearchService $searchService;
 
     public ?int $userId = null;
+    public array $searchPreferences = [];
 
     /**
      * Create a new job instance.
@@ -51,6 +53,7 @@ class CacheSearchResults implements ShouldQueue, ShouldBeUnique
     public function __construct(public string $searchQuery, public ?int $productSourceId = null)
     {
         $this->userId = auth()->id();
+        $this->searchPreferences = SearchPreferences::forUser($this->userId)->toArray();
     }
 
     /**
@@ -58,7 +61,8 @@ class CacheSearchResults implements ShouldQueue, ShouldBeUnique
      */
     public function handle(): void
     {
-        $this->searchService = SearchService::new($this->searchQuery)->forUser($this->userId);
+        $this->searchService = SearchService::new($this->searchQuery)->forUser($this->userId)
+            ->usingPreferences($this->searchPreferences !== [] ? new SearchPreferences($this->searchPreferences) : SearchPreferences::forUser($this->userId));
 
         try {
             // If a product source ID is provided, set it on the search service
@@ -90,6 +94,7 @@ class CacheSearchResults implements ShouldQueue, ShouldBeUnique
      */
     public function uniqueId(): string
     {
-        return ($this->userId ?? 'public').':'.($this->productSourceId ?? 'all').':'.hash('sha256', $this->searchQuery);
+        return ($this->userId ?? 'public').':'.($this->productSourceId ?? 'all').':'.hash('sha256', $this->searchQuery)
+            .':'.(new SearchPreferences($this->searchPreferences))->fingerprint();
     }
 }

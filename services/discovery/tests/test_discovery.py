@@ -1,8 +1,10 @@
 import asyncio
+import pytest
 
 from fastapi.testclient import TestClient
 
 from backend.config import Settings, settings
+from backend.countries import resolve_country_codes
 from backend.main import app, search_service
 from backend.scraper.parser import _parse_price
 from backend.scraper.google_shopping import CaptchaError
@@ -15,6 +17,135 @@ def test_polish_country_and_prices():
     assert _parse_price("129,99 zł", "PL") == (129.99, "PLN")
     assert _parse_price("1 299,99 zł", "PL") == (1299.99, "PLN")
     assert _parse_price("$129.99", "US") == (129.99, "USD")
+
+
+def test_all_supported_countries_expand_from_local_metadata_with_poland_first():
+    countries = resolve_country_codes(['ALL'], 'PL')
+    assert countries[0] == 'PL'
+    assert set(countries) == set(COUNTRY_INFO)
+    assert len(countries) == len(set(countries))
+    assert resolve_country_codes(['de', 'PL', 'DE'], 'PL') == ['PL', 'DE']
+    with pytest.raises(ValueError):
+        resolve_country_codes(['ALL', 'INVALID'], 'PL')
+
+
+def test_all_country_search_finishes_the_primary_country_before_foreign_requests(monkeypatch):
+    service = SearchService()
+    calls = []
+
+    async def country(_query, code, _limit):
+        calls.append(('start', code))
+        await asyncio.sleep(.001)
+        calls.append(('end', code))
+        return []
+
+    monkeypatch.setattr(service, '_search_country', country)
+    result = asyncio.run(service.search('Fixture', ['ALL'], primary_country='PL'))
+    assert calls[:2] == [('start', 'PL'), ('end', 'PL')]
+    assert set(result) == set(COUNTRY_INFO)
+    assert list(result)[0] == 'PL'
+    assert len([item for item in calls if item[0] == 'start']) == len(COUNTRY_INFO)
+
+
+def test_country_deadlines_apply_after_entering_the_concurrency_slot(monkeypatch):
+    monkeypatch.setattr(settings, 'COUNTRY_TIMEOUT', .02)
+    monkeypatch.setattr(settings, 'MAX_CONCURRENT_SCRAPES', 1)
+    service = SearchService()
+    service._backend = 'playwright'
+    started, cancelled = [], []
+
+    async def slow(_query, code, _limit):
+        started.append(code)
+        try:
+            await asyncio.sleep(10)
+        finally:
+            cancelled.append(code)
+
+    monkeypatch.setattr(service, '_search_playwright', slow)
+    diagnostics = []
+    result = asyncio.run(service.search('Fixture', ['PL', 'DE'], diagnostics=diagnostics))
+    assert set(started) == set(cancelled) == {'PL', 'DE'}
+    assert result == {'PL': [], 'DE': []}
+    assert [row['status'] for row in diagnostics] == ['timeout', 'timeout']
+
+
+def test_total_deadline_keeps_finished_countries_and_identifies_only_the_unfinished_country(monkeypatch):
+    monkeypatch.setattr(settings, 'API_KEY', 'test-key')
+    monkeypatch.setattr(settings, 'SEARCH_TIMEOUT', .05)
+    cancelled = []
+
+    async def country(_query, code, _limit):
+        if code == 'DE':
+            try:
+                await asyncio.sleep(10)
+            finally:
+                cancelled.append(code)
+        return [{'title': 'Fixture product', 'price': 100, 'store_link': 'https://'+code.lower()+'.example.test/p/1'}]
+
+    monkeypatch.setattr(search_service, '_search_country', country)
+    with TestClient(app) as client:
+        response = client.post('/api/v1/search', headers={'X-API-Key': 'test-key'},
+            json={'query': 'Fixture product', 'countries': ['DE', 'PL', 'GB'], 'primary_country': 'PL'})
+    result = response.json()
+    assert response.status_code == 200
+    assert result['status'] == 'partial'
+    assert result['total_results'] == 2
+    assert result['countries'][0]['country_code'] == 'PL'
+    assert [row['country'] for row in result['providers'] if row['status'] == 'timeout'] == ['DE']
+    assert cancelled == ['DE']
+
+
+def test_a_primary_country_captcha_does_not_prevent_searching_foreign_markets(monkeypatch):
+    monkeypatch.setattr(settings, 'API_KEY', 'test-key')
+
+    async def country(_query, code, _limit):
+        if code == 'PL':
+            raise CaptchaError('Fixture challenge')
+        return [{'title': 'Fixture product', 'price': 100, 'store_link': 'https://shop.example.test/p/1'}]
+
+    monkeypatch.setattr(search_service, '_search_country', country)
+    with TestClient(app) as client:
+        result = client.post('/api/v1/search', headers={'X-API-Key': 'test-key'},
+            json={'query': 'Fixture product', 'countries': ['GB', 'PL'], 'primary_country': 'PL'}).json()
+    assert result['status'] == 'partial'
+    assert result['total_results'] == 1
+    assert result['providers'][0]['country'] == 'PL'
+    assert result['providers'][0]['status'] == 'captcha'
+
+
+def test_api_accepts_all_countries_and_status_reports_the_expanded_scope(monkeypatch):
+    monkeypatch.setattr(settings, 'API_KEY', 'test-key')
+
+    async def country(*_args):
+        return []
+
+    monkeypatch.setattr(search_service, '_search_country', country)
+    with TestClient(app) as client:
+        response = client.post('/api/v1/search', headers={'X-API-Key': 'test-key'},
+            json={'query': 'Fixture', 'countries': ['ALL'], 'primary_country': 'PL'})
+        status = client.get('/api/v1/status', headers={'X-API-Key': 'test-key'}).json()
+    assert response.status_code == 200
+    assert len(response.json()['countries']) == len(COUNTRY_INFO)
+    assert response.json()['countries'][0]['country_code'] == 'PL'
+    assert set(status['countries']) == set(COUNTRY_INFO)
+    assert 'primary_country' not in status
+
+
+def test_structured_partial_results_remain_filtered_when_the_deadline_expires(monkeypatch):
+    monkeypatch.setattr(settings, 'API_KEY', 'test-key')
+    monkeypatch.setattr(settings, 'SEARCH_TIMEOUT', .04)
+
+    async def country(_query, code, _limit):
+        if code == 'DE':
+            await asyncio.sleep(10)
+        return [{'title': 'Different brand and model', 'price': 100, 'store_link': 'https://shop.example.test/p/1'}]
+
+    monkeypatch.setattr(search_service, '_search_country', country)
+    with TestClient(app) as client:
+        result = client.post('/api/v1/search', headers={'X-API-Key': 'test-key'},
+            json={'brand': 'Samsung', 'model': 'Galaxy S24', 'countries': ['PL', 'DE'], 'primary_country': 'PL'}).json()
+    assert result['status'] == 'unavailable'
+    assert result['total_results'] == 0
 
 
 def test_legacy_compose_env_with_empty_new_limits_still_starts():
@@ -122,3 +253,21 @@ def test_provider_status_is_authenticated_and_does_not_expose_keys(monkeypatch):
         assert response.status_code == 200
         assert response.json()["serper_configured"] is True
         assert "secret-serper" not in response.text
+
+
+def test_provider_status_includes_safe_google_session_diagnostics(tmp_path, monkeypatch):
+    from backend.google_session import GoogleSessionStore
+    monkeypatch.setattr(settings, "API_KEY", "test-key")
+    monkeypatch.setattr(settings, "BROWSER_STATE_DIR", str(tmp_path))
+    GoogleSessionStore(tmp_path).save('PL', 'private-agent', {
+        'cookies': [{'name': 'private-cookie', 'value': 'PRIVATE_COOKIE', 'domain': '.google.pl', 'path': '/'}], 'origins': [],
+    })
+    with TestClient(app) as client:
+        assert client.get('/api/v1/status').status_code == 401
+        response = client.get('/api/v1/status', headers={'X-API-Key': 'test-key'})
+        session = next(item for item in response.json()['google_sessions'] if item['country'] == 'PL')
+        assert session['status'] == 'loaded'
+        assert session['unexpired_cookies_count'] == 1
+        assert 'PRIVATE_COOKIE' not in response.text
+        assert 'private-cookie' not in response.text
+        assert 'private-agent' not in response.text

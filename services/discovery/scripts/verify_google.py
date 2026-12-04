@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from backend.google_session import GoogleSessionStore, google_page_status
+from backend.config import settings
 from playwright.async_api import async_playwright
 
 
@@ -19,9 +20,10 @@ async def verify(args):
     store = GoogleSessionStore(args.state_dir)
     profile = store.load(args.country)
     async with async_playwright() as pw:
-        browser = await pw.chromium.launch(headless=False, proxy={'server': args.proxy} if args.proxy else None)
+        browser = await pw.chromium.launch(headless=False, channel=args.browser_channel,
+                                          proxy={'server': args.proxy} if args.proxy else None)
         try:
-            options = {'locale': f"{country['hl']}-{args.country}",
+            options = {'locale': country['hl'] if '-' in country['hl'] else f"{country['hl']}-{args.country}",
                        'timezone_id': country.get('timezone', 'UTC'), 'viewport': {'width': 1920, 'height': 1080}}
             if profile:
                 options.update(user_agent=profile['user_agent'], storage_state=profile['storage_state'])
@@ -43,7 +45,7 @@ async def verify(args):
                            'search_results_required': 'Otwórz wyniki wyszukiwania Google lub Google Shopping.'}[status])
                     continue
                 ua = await page.evaluate('navigator.userAgent')
-                path = store.save(args.country, ua, await context.storage_state(indexed_db=True))
+                path = store.save(args.country, ua, await context.storage_state(indexed_db=True), network_mode='proxy' if args.proxy else 'direct', confirmed=True)
                 print(f'Zapisano sesję kraju {args.country}: {path}. Plik zawiera prywatne cookies - pozostaw go poza repozytorium.')
                 print('Google może ponownie zażądać potwierdzenia; zapis sesji nie wyłącza CAPTCHA.')
                 return 0
@@ -56,6 +58,8 @@ def main():
     parser = argparse.ArgumentParser(description='Ręczne potwierdzenie Google i zapis sesji do wykorzystania przez discovery.')
     parser.add_argument('--country', required=True, choices=sorted(countries))
     parser.add_argument('--state-dir', required=True, help='Prywatny katalog plików sesji, poza repozytorium i katalogiem publicznym')
+    parser.add_argument('--browser-channel', default=settings.BROWSER_CHANNEL,
+                        help='Kanał przeglądarki zgodny z usługą discovery, domyślnie pełne Chromium')
     network = parser.add_mutually_exclusive_group(required=True)
     network.add_argument('--proxy', help='Proxy prowadzące przez VPS, np. socks5://127.0.0.1:1080')
     network.add_argument('--direct', action='store_true', help='Jawnie użyj lokalnego łącza, bez proxy VPS')

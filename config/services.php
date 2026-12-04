@@ -48,7 +48,6 @@ return [
         'enabled' => env('DISCOVERY_ENABLED', false),
         'base_url' => env('DISCOVERY_BASE_URL'),
         'api_key' => env('DISCOVERY_API_KEY'),
-        'countries' => env('DISCOVERY_COUNTRIES'),
         'max_results' => env('DISCOVERY_MAX_RESULTS'),
         'timeout' => env('DISCOVERY_TIMEOUT'),
         'search_timeout' => env('DISCOVERY_SEARCH_TIMEOUT'),
@@ -58,7 +57,6 @@ return [
         'enabled' => (bool) env('SEARXNG_ENABLED', false),
         'url' => env('SEARXNG_URL'),
         'timeout' => (int) env('SEARXNG_TIMEOUT', 15),
-        'language' => env('SEARXNG_LANGUAGE'),
     ],
 
 ];

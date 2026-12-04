@@ -9,6 +9,7 @@ use App\Filament\Resources\ProductResource;
 use App\Models\Notification;
 use App\Models\Product;
 use App\Models\User;
+use App\Notifications\LowerOfferNotification;
 use App\Notifications\PriceAlertNotification;
 use App\Notifications\StockAlertNotification;
 use App\Services\Helpers\CurrencyHelper;
@@ -233,7 +234,7 @@ class DashboardSections
         return Notification::query()
             ->where('notifiable_type', $this->user->getMorphClass())
             ->where('notifiable_id', $this->user->getKey())
-            ->whereIn('type', [PriceAlertNotification::class, StockAlertNotification::class])
+            ->whereIn('type', [PriceAlertNotification::class, LowerOfferNotification::class, StockAlertNotification::class])
             ->where('created_at', '>=', now()->subDays($days))
             ->latest()
             ->limit(self::PANEL_LIMIT)
@@ -256,7 +257,7 @@ class DashboardSections
         return Notification::query()
             ->where('notifiable_type', $this->user->getMorphClass())
             ->where('notifiable_id', $this->user->getKey())
-            ->whereIn('type', [PriceAlertNotification::class, StockAlertNotification::class])
+            ->whereIn('type', [PriceAlertNotification::class, LowerOfferNotification::class, StockAlertNotification::class])
             ->where('created_at', '>=', now()->subDays($days))
             ->count();
     }

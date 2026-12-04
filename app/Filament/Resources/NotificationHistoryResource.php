@@ -7,6 +7,7 @@ use App\Filament\Traits\HasTranslatedLabels;
 use App\Models\Notification;
 use App\Models\User;
 use App\Notifications\AddUrlFailedNotification;
+use App\Notifications\LowerOfferNotification;
 use App\Notifications\PriceAlertNotification;
 use App\Notifications\ScrapeFailNotification;
 use App\Notifications\StockAlertNotification;
@@ -52,6 +53,7 @@ class NotificationHistoryResource extends Resource
     {
         return [
             PriceAlertNotification::class => ['label' => __('Price alert'), 'color' => 'success', 'icon' => 'heroicon-m-tag'],
+            LowerOfferNotification::class => ['label' => __('Cheaper offer'), 'color' => 'success', 'icon' => 'heroicon-m-tag'],
             StockAlertNotification::class => ['label' => __('Back in stock'), 'color' => 'success', 'icon' => 'heroicon-m-check-circle'],
             ScrapeFailNotification::class => ['label' => __('Scrape error'), 'color' => 'warning', 'icon' => 'heroicon-m-exclamation-triangle'],
             AddUrlFailedNotification::class => ['label' => __('URL not added'), 'color' => 'warning', 'icon' => 'heroicon-m-link'],

@@ -99,6 +99,41 @@ class GoogleSessionStore:
             raise ValueError("Nieprawidłowy kod kraju sesji Google")
         return self.directory / f"{country}.json" if self.directory else None
 
+    def fingerprint(self, country: str) -> tuple[str, int | None] | None:
+        path = self.path(country)
+        try:
+            return (str(path.resolve()), path.stat().st_mtime_ns) if path else None
+        except OSError:
+            return (str(path.absolute()), None) if path else None
+
+    def diagnostics(self, country: str) -> dict:
+        """Return operator metadata only, without cookie names, values or tokens."""
+        import time
+        path = self.path(country)
+        result = {'country': country, 'configured': path is not None, 'exists': False,
+                  'readable': False, 'valid': False, 'status': 'not_configured' if path is None else 'missing'}
+        if path is None:
+            return result
+        try:
+            path.stat()
+            result['exists'] = True
+            path.read_bytes()
+            result['readable'] = True
+        except FileNotFoundError:
+            return result
+        except PermissionError:
+            return result | {'status': 'permission_denied'}
+        except OSError:
+            return result | {'status': 'read_error'}
+        profile = self.load(country)
+        if profile is None:
+            return result | {'status': 'invalid_format'}
+        cookies = profile['storage_state']['cookies']
+        usable = [cookie for cookie in cookies if cookie.get('expires', -1) <= 0 or cookie['expires'] > time.time()]
+        return result | {'valid': True, 'status': 'loaded' if usable else 'empty_or_expired',
+                         'saved_at': profile.get('saved_at'), 'confirmed_at': profile.get('confirmed_at'), 'network_mode': profile.get('network_mode', 'unknown'),
+                         'cookies_count': len(cookies), 'unexpired_cookies_count': len(usable)}
+
     @staticmethod
     def _google_host(host: str) -> bool:
         host = host.lstrip('.').lower()
@@ -129,12 +164,19 @@ class GoogleSessionStore:
             logger.warning("Nie można odczytać zapisanej sesji Google dla kraju %s. Wymagane może być ponowne potwierdzenie.", country)
             return None
 
-    def save(self, country: str, user_agent: str, state: dict) -> Path | None:
+    def save(self, country: str, user_agent: str, state: dict, *, network_mode: str | None = None, confirmed: bool = False) -> Path | None:
         path = self.path(country)
         if path is None:
             return None
         profile = {'version': 1, 'country': country, 'user_agent': user_agent,
                    'saved_at': datetime.now(timezone.utc).isoformat(), 'storage_state': self._state(state)}
+        previous = self.load(country)
+        if network_mode is not None or previous and previous.get('network_mode'):
+            profile['network_mode'] = network_mode or previous['network_mode']
+        if confirmed:
+            profile['confirmed_at'] = profile['saved_at']
+        elif previous and previous.get('confirmed_at'):
+            profile['confirmed_at'] = previous['confirmed_at']
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         temporary = None
         try:

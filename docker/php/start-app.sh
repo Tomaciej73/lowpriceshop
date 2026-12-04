@@ -1,5 +1,8 @@
 #!/bin/bash
 
+# Web requests, queue workers and scheduled commands share runtime files.
+umask 0007
+
 # Setup the environment file if it doesn't exist
 if [ ! -f ".env" ] || ! grep -q . ".env" ; then
     cp .env.example .env
@@ -17,8 +20,7 @@ mkdir -p storage/framework/sessions \
     && mkdir -p storage/framework/views \
     && mkdir -p storage/framework/testing \
     && mkdir -p storage/logs \
-    && mkdir -p storage/app/public \
-    && chmod -R 777 storage
+    && mkdir -p storage/app/public
 
 # Setup storage and clear caches
 php artisan storage:link
@@ -42,6 +44,12 @@ php artisan config:cache
 php artisan route:cache
 php artisan event:cache
 php artisan cenowiec:regenerate-price-cache
+
+# Initialization runs as root. Hand its files to the web/worker account and
+# preserve the shared group on directories created later by root cron jobs.
+chown -R www-data:www-data storage bootstrap/cache
+find storage bootstrap/cache -type d -exec chmod 2770 {} +
+find storage bootstrap/cache -type f -exec chmod 0660 {} +
 
 # Install xdebug if running in Lando environment
 if [ ! -z "${LANDO_INFO}" ]; then

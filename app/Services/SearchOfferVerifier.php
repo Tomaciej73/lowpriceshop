@@ -24,19 +24,6 @@ class SearchOfferVerifier
             || empty($parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
             return false;
         }
-        $host = strtolower(rtrim($parts['host'], '.'));
-        foreach (config('search_offers.excluded_hosts', []) as $excluded) {
-            $excluded = strtolower(trim($excluded, '. '));
-            if ($excluded !== '' && ($host === $excluded || str_ends_with($host, '.'.$excluded))) {
-                return false;
-            }
-        }
-        $path = rawurldecode($parts['path'] ?? '/');
-        foreach (config('search_offers.excluded_paths', []) as $pattern) {
-            if (is_string($pattern) && @preg_match($pattern, $path) === 1) {
-                return false;
-            }
-        }
         return true;
     }
 
@@ -158,8 +145,17 @@ class SearchOfferVerifier
         if (preg_match('/^\d{8}$|^\d{12,14}$/', trim($query))) {
             return in_array(trim($query), $identifiers, true);
         }
-        $query = Str::lower(Str::ascii($query));
-        $title = Str::lower(Str::ascii($title));
+        // Model suffixes commonly omit a space (3Lite, 16Pro). They still
+        // describe the same variant as "3 Lite" or "16 Pro".
+        $normalize = static fn (string $text): string => Str::lower(preg_replace('/(?<=\d)(?=[a-zA-Z])|(?<=[a-zA-Z])(?=\d)/', ' ', Str::ascii($text)));
+        $query = $normalize($query);
+        $title = $normalize($title);
+        foreach ([['bialy', 'biala', 'biale', 'white'], ['czarny', 'czarna', 'czarne', 'black'],
+            ['szary', 'szara', 'grey', 'gray'], ['niebieski', 'niebieska', 'blue'], ['czerwony', 'czerwona', 'red'],
+            ['zielony', 'zielona', 'green'], ['srebrny', 'srebrna', 'silver'], ['zloty', 'zlota', 'gold']] as $colors) {
+            $pattern = '/\b(?:'.implode('|', $colors).')\b/';
+            if (preg_match($pattern, $query) && ! preg_match($pattern, $title)) { return false; }
+        }
         $gender = static function (string $text): ?string {
             if (preg_match('/\b(women|woman|femme|donna|damsk[a-z]*)\b/', $text)) { return 'women'; }
             if (preg_match('/\b(men|man|homme|uomo|herren|mesk[a-z]*)\b/', $text)) { return 'men'; }
@@ -188,7 +184,7 @@ class SearchOfferVerifier
             return true;
         }
         $matched = count(array_filter($tokens, fn ($token) => str_contains($title, $token)));
-        return $matched / count($tokens) >= (float) config('search_offers.minimum_title_overlap');
+        return $matched / count($tokens) >= (float) SearchPreferences::defaults()['minimum_title_overlap'];
     }
 
     private function rejected(string $reason): array

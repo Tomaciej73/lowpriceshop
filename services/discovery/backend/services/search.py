@@ -14,6 +14,7 @@ import re
 from typing import Any
 
 from backend.config import settings
+from backend.countries import resolve_country_codes
 from backend.stores.registry import (
     COUNTRY_INFO,
     is_reputable_store,
@@ -46,29 +47,28 @@ class SearchService:
         countries: list[str],
         max_results: int = 100,
         diagnostics: list[dict[str, Any]] | None = None,
+        primary_country: str | None = None,
+        partial_results: dict[str, list[dict[str, Any]]] | None = None,
     ) -> dict[str, list[dict[str, Any]]]:
         if not countries:
-            countries = settings.default_countries_list
+            countries = list(COUNTRY_INFO)
 
-        valid_countries = [
-            cc.upper() for cc in countries if cc.upper() in COUNTRY_INFO
-        ]
+        valid_countries = resolve_country_codes(countries, primary_country)
         if not valid_countries:
             logger.warning("Brak prawidłowych kodów krajów: %s", countries)
             return {}
 
         per_country = max(1, min(max_results, 100))
 
-        tasks = [
-            self._search_country(query, cc, per_country)
-            for cc in valid_countries
-        ]
-        results_list = await asyncio.gather(*tasks, return_exceptions=True)
+        grouped = partial_results if partial_results is not None else {}
 
-        grouped: dict[str, list[dict[str, Any]]] = {}
-        for cc, result in zip(valid_countries, results_list):
-            if isinstance(result, BaseException):
-                reason = self.failure_reason(result)
+        async def collect_country(cc: str) -> None:
+            try:
+                result = await self._search_country(query, cc, per_country)
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                reason = self.failure_reason(error)
                 logger.warning("Wyszukiwanie przez %s dla kraju %s nie powiodło się: %s", self._backend, cc, reason)
                 if diagnostics is not None:
                     diagnostics.append({"provider": self._backend, "country": cc, "status": reason, "results": 0})
@@ -78,7 +78,14 @@ class SearchService:
                 if diagnostics is not None:
                     diagnostics.append({"provider": self._backend, "country": cc, "status": "ok", "results": len(result)})
 
-        return grouped
+        # Finish the primary market before starting the bounded foreign batch.
+        remaining = list(valid_countries)
+        if primary_country and primary_country.strip().upper() in remaining:
+            first = primary_country.strip().upper()
+            remaining.remove(first)
+            await collect_country(first)
+        await asyncio.gather(*(collect_country(cc) for cc in remaining))
+        return {cc: grouped.get(cc, []) for cc in valid_countries}
 
     @staticmethod
     def failure_reason(error: BaseException) -> str:
@@ -103,7 +110,7 @@ class SearchService:
         max_results: int,
     ) -> list[dict[str, Any]]:
         """Search a single country using the configured backend."""
-        async with self._semaphore:
+        async with self._semaphore, asyncio.timeout(settings.COUNTRY_TIMEOUT):
             logger.info(
                 "Wyszukiwanie [%s]: zapytanie=%r, kraj=%s, limit=%d",
                 self._backend, query, country_code, max_results,
@@ -237,6 +244,8 @@ class SearchService:
         countries: list[str],
         max_results: int = 100,
         diagnostics: list[dict[str, Any]] | None = None,
+        primary_country: str | None = None,
+        partial_results: dict[str, list[dict[str, Any]]] | None = None,
     ) -> dict[str, list[dict[str, Any]]]:
         """Search with structured identifiers and cascading fallback.
 
@@ -257,9 +266,11 @@ class SearchService:
                 "Próba wyszukiwania %d/%d: zapytanie=%r",
                 i + 1, len(search_queries), q,
             )
+            if partial_results is not None:
+                partial_results.clear()
             grouped = await self.search(
                 query=q, countries=countries, max_results=max_results,
-                diagnostics=diagnostics,
+                diagnostics=diagnostics, primary_country=primary_country, partial_results=partial_results,
             )
 
             # Apply post-filters

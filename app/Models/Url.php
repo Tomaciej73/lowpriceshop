@@ -356,7 +356,7 @@ class Url extends Model
 
     public function scrape(): array
     {
-        return $this->url ? ScrapeUrl::new($this->url)->scrape(['variant' => $this->getVariantFilter()]) : [];
+        return $this->url ? ScrapeUrl::new($this->url)->scrape(['variant' => $this->getVariantFilter(), 'use_cache' => false]) : [];
     }
 
     public function getAvailabilityStatus(): ?StockStatus
@@ -971,20 +971,28 @@ class Url extends Model
      */
     public function shouldNotifyOnPrice(Price $price): bool
     {
-        /** @var ?Price $lastNotified */
-        $lastNotified = $this->lastNotifiedPrice();
-
-        if (! $lastNotified) {
-            return true;
+        if ($price->exists && $price->fresh()?->notified) {
+            return false;
         }
 
-        $pricesQuery = $this->prices()
-            ->orderBy('created_at')
-            ->where('created_at', '>=', (string) $lastNotified->created_at);
+        return $this->hasObservedPriceChange($price);
+    }
 
-        $all = $pricesQuery->count();
-        $samePrice = $pricesQuery->where('price', $price->price)->count();
+    /** Initial readings and unchanged synchronizations establish/update history only. */
+    public function hasObservedPriceChange(Price $price): bool
+    {
+        $previous = $this->previousPrice($price);
+        if (! $previous) {
+            return false;
+        }
 
-        return $all > $samePrice;
+        // Store configuration recalculation is not a change observed at the shop.
+        if ($previous->scraped_price !== null && $price->scraped_price !== null
+            && round((float) $previous->scraped_price, 2) === round((float) $price->scraped_price, 2)
+            && $previous->getPageShipping() === $price->getPageShipping()) {
+            return false;
+        }
+
+        return round((float) $previous->price, 2) !== round((float) $price->price, 2);
     }
 }
