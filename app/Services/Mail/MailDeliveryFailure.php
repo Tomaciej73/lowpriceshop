@@ -12,6 +12,7 @@ class MailDeliveryFailure
         $text = mb_strtolower($error->getMessage());
         $code = match (true) {
             $error instanceof MailConfigurationException => $error->reason,
+            str_contains($text, 'must have a "from"'), str_contains($text, 'must have a "sender"') => 'mail_sender_missing',
             str_contains($text, 'nie potwierdził wysyłki') => 'mail_not_sent',
             str_contains($text, 'authenticat'), preg_match('/\b53[04578]\b/', $text) === 1 => 'smtp_authentication',
             str_contains($text, 'certificate'), str_contains($text, 'peer name'), str_contains($text, 'cafile'), str_contains($text, 'certyfikat') => 'smtp_certificate',
@@ -27,7 +28,12 @@ class MailDeliveryFailure
         if (preg_match('/Content-Type:|Content-Transfer-Encoding:|-----BEGIN /i', $details)) {
             $details = self::reason($code);
         }
-        return ['error_code' => $code, 'error_type' => $error::class, 'reason' => self::reason($code), 'details' => mb_substr(preg_replace('/\s+/u', ' ', $details), 0, 700)];
+        $reply = (int) $error->getCode();
+        if (($reply < 400 || $reply > 599) && preg_match('/got code ["\x27]?([45]\d{2})|^\s*([45]\d{2})[ -]/im', $error->getMessage(), $match)) {
+            $reply = (int) (($match[1] ?? '') ?: ($match[2] ?? 0));
+        }
+        return ['error_code' => $code, 'error_type' => $error::class, 'reason' => self::reason($code), 'details' => mb_substr(preg_replace('/\s+/u', ' ', $details), 0, 700),
+            'smtp_reply' => $reply >= 400 && $reply <= 599 ? $reply : null];
     }
 
     public static function reason(string $code): string
@@ -35,6 +41,8 @@ class MailDeliveryFailure
         return match ($code) {
             'mail_disabled' => 'Wysyłka poczty jest wyłączona. Ustaw MAIL_MAILER=smtp i sprawdź konfigurację SMTP.',
             'smtp_host_missing' => 'Nie ustawiono serwera SMTP. Uzupełnij MAIL_HOST.',
+            'smtp_username_missing' => 'Ustawiono hasło SMTP, ale brakuje loginu. Uzupełnij login konta pocztowego w aktywnej konfiguracji poczty.',
+            'smtp_password_missing' => 'Ustawiono login SMTP, ale brakuje hasła. Uzupełnij hasło konta pocztowego w aktywnej konfiguracji poczty.',
             'mail_sender_missing' => 'Nie ustawiono adresu nadawcy. Uzupełnij MAIL_FROM_ADDRESS.',
             'mail_not_sent' => 'Transport pocztowy nie potwierdził wysyłki. Wiadomość nie została oznaczona jako wysłana.',
             'smtp_authentication' => 'Serwer SMTP odrzucił uwierzytelnianie. Sprawdź login, hasło i uprawnienia konta pocztowego.',

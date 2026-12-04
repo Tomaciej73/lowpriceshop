@@ -88,7 +88,7 @@ class UrlResearch extends Model
         // a variant/title at the same URL, so re-check query identity on display.
         $ids = static::query()->where('user_id', auth()->id())->whereIn('url', $urls)->verifiedAvailable()
             ->get(['id', 'title', 'url', 'product_identifiers'])
-            ->filter(fn (self $row): bool => app(SearchOfferVerifier::class)->matchesQuery($service->getLookupQuery(), (string) $row->title, $row->product_identifiers ?? [])
+            ->filter(fn (self $row): bool => $service->matchesIdentity((string) $row->title, $row->product_identifiers ?? [])
                 && $service->preferences()->allowsResult((string) $row->title, $row->url))
             ->modelKeys();
 

@@ -150,9 +150,11 @@ class GoogleSessionStore:
 
     def load(self, country: str) -> dict | None:
         path = self.path(country)
-        if path is None or not path.exists():
+        if path is None:
             return None
         try:
+            if not path.exists():
+                return None
             if path.is_symlink():
                 raise ValueError("Plik sesji nie może być dowiązaniem")
             profile = json.loads(path.read_text(encoding='utf-8'))

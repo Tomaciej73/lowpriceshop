@@ -32,6 +32,9 @@ class AccountMailOutbox
         if (config('mail.default') === 'smtp' && blank(config('mail.mailers.smtp.host'))) {
             throw new MailConfigurationException('smtp_host_missing');
         }
+        if (config('mail.default') === 'smtp') {
+            \App\Services\Mail\SmtpTransportFactory::assertCredentialsComplete(app(\App\Services\Mail\SmtpTransportFactory::class)->configuration());
+        }
         if (blank(config('mail.from.address'))) {
             throw new MailConfigurationException('mail_sender_missing');
         }

@@ -101,7 +101,7 @@ abstract class AbstractWebScraper implements WebScraperInterface
 
     public function getUrl(): string
     {
-        return $this->url;
+        return $this->url ?? '';
     }
 
     public function setCookies(string $cookies): self

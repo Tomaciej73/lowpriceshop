@@ -119,6 +119,17 @@ class DashboardContentTest extends TestCase
             ->assertSee('Fix');
     }
 
+    public function test_healthy_monitoring_is_not_presented_as_a_warning_or_an_empty_action(): void
+    {
+        $this->product('Healthy product', [100, 80], 'great', 9);
+        $widget = Livewire::test(ProductStats::class);
+        $panel = (new \Symfony\Component\DomCrawler\Crawler($widget->html()))->filter('[aria-labelledby="pb-attention"]');
+        $this->assertStringContainsString('Monitoring status', $panel->text());
+        $this->assertStringContainsString('Every listing checked fine', $panel->text());
+        $this->assertStringNotContainsString('Needs attention', $panel->text());
+        $this->assertCount(0, $panel->filter('button'));
+    }
+
     public function test_alerts_show_only_this_weeks_price_and_stock_alerts(): void
     {
         $this->user->notifications()->create([

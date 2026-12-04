@@ -220,4 +220,78 @@ class SmtpCertificateTest extends TestCase
         $this->assertSame('tls', NotificationsHelper::getSetting(NotificationMethods::Mail, 'encryption'));
         $this->assertNotNull(cache()->get('illuminate:queue:restart'));
     }
+
+    public function test_saved_settings_without_a_sender_do_not_replace_the_configured_sender_with_a_sample_address(): void
+    {
+        config(['mail.from.address' => 'configured-sender@example.test']);
+        NotificationsHelper::setSetting(NotificationMethods::Mail, value: ['enabled' => true]);
+        app()->getProvider(AppServiceProvider::class)->boot();
+        $this->assertSame('configured-sender@example.test', config('mail.from.address'));
+    }
+
+    public function test_admin_cannot_save_a_password_without_a_smtp_username(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        Livewire::test(AppSettingsPage::class)->fillForm([
+            'notification_services.mail.enabled' => true, 'notification_services.mail.smtp_host' => 'smtp.example.test',
+            'notification_services.mail.smtp_port' => 587, 'notification_services.mail.encryption' => 'tls',
+            'notification_services.mail.from_address' => 'sender@example.test',
+            'notification_services.mail.smtp_user' => '', 'notification_services.mail.smtp_password' => 'private-test-password',
+        ])->call('save')->assertHasFormErrors(['notification_services.mail.smtp_user' => 'required']);
+    }
+
+    public function test_mailer_rejects_an_incomplete_credentials_pair_before_connecting(): void
+    {
+        $this->expectException(\App\Services\Mail\MailConfigurationException::class);
+        $this->expectExceptionMessage('brakuje loginu');
+        app(\App\Services\Mail\SmtpTransportFactory::class)->create(['host' => 'smtp.example.test', 'port' => 587,
+            'username' => null, 'password' => 'private-test-password']);
+    }
+
+    public static function notificationDeliveryModes(): array
+    {
+        return [['deliver'], ['reject_sender']];
+    }
+
+    #[DataProvider('notificationDeliveryModes')]
+    public function test_product_notification_uses_tls_authentication_and_reports_smtp_acceptance_or_rejection(string $mode): void
+    {
+        $this->startServer($mode);
+        config(['mail.from.address' => 'sender@example.test']);
+        Mail::purge('smtp');
+        NotificationsHelper::setSetting(NotificationMethods::Mail, value: ['enabled' => true]);
+        $user = User::factory()->withNotificationSettings(['mail' => ['enabled' => true]])->create();
+        $product = \App\Models\Product::factory()->addUrlsAndPrices()->create(['user_id' => $user->id]);
+        $results = NotificationsHelper::sendTest($user, (new \App\Notifications\PriceAlertNotification($product->urls()->first()))->asTest());
+        Mail::mailer('smtp')->getSymfonyTransport()->stop();
+        $this->server->wait();
+        $commands = json_decode(File::get($this->directory.'/commands.json'), true);
+        $this->assertContains('STARTTLS', $commands);
+        $this->assertContains('AUTH PLAIN [test credentials omitted]', $commands);
+        $this->assertNotEmpty(array_filter($commands, fn ($command) => str_starts_with($command, 'MAIL FROM:')));
+        if ($mode === 'deliver') {
+            $this->assertNull($results['mail']);
+            $this->assertNotEmpty(array_filter($commands, fn ($command) => str_starts_with($command, 'MESSAGE_BYTES ')));
+        } else {
+            $this->assertStringContainsString('Serwer SMTP odrzucił', $results['mail']);
+            $this->assertNotContains('DATA', $commands);
+        }
+    }
+
+    public static function authenticationProbeModes(): array
+    {
+        return [['deliver', 'poprawny'], ['starttls', 'pominieto']];
+    }
+
+    #[DataProvider('authenticationProbeModes')]
+    public function test_authentication_probe_requires_a_real_auth_confirmation(string $mode, string $expected): void
+    {
+        $this->startServer($mode);
+        $report = app(\App\Services\Diagnostics\MailDiagnostics::class)->report(checkAuthentication: true);
+        $this->server->wait();
+        $commands = json_decode(File::get($this->directory.'/commands.json'), true);
+        $this->assertSame($expected, $report['logowanie_smtp']['wynik']);
+        $this->assertStringNotContainsString('MAIL FROM:', implode(' ', $commands));
+        $this->assertFalse($report['logowanie_smtp']['wiadomosc_wyslana']);
+    }
 }

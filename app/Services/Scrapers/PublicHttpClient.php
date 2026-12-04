@@ -13,6 +13,7 @@ use RuntimeException;
 /** Validate every destination and pin its DNS answer for the actual connection. */
 class PublicHttpClient
 {
+    public ?string $lastUrl = null;
     public function __construct(private PublicHttpUrl $rule) {}
 
     public function get(PendingRequest $request, string $url): Response
@@ -34,6 +35,7 @@ class PublicHttpClient
                 'curl' => [CURLOPT_RESOLVE => $resolve, CURLOPT_FRESH_CONNECT => true],
             ])->get($url);
             if (! in_array($response->status(), [301, 302, 303, 307, 308], true) || ! $response->header('Location')) {
+                $this->lastUrl = $url;
                 return $response;
             }
             $next = UriResolver::resolve($uri, new Uri($response->header('Location')));

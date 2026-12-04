@@ -28,13 +28,21 @@ class SearchLeadExtractor
         $links = [];
         $maximum = max(0, (int) config('search_offers.max_linked_candidates', 8));
         $dom = new Crawler($html);
+        $product = StructuredProductData::primary(StructuredProductData::fromHtml($html, $source), $source);
+        $relevantComparison = $product && StructuredProductData::hasType((array) ($product['offers'] ?? []), ['AggregateOffer'])
+            && app(SearchOfferVerifier::class)->matchesQuery($query, (string) ($product['name'] ?? ''));
         foreach ($dom->filter('a[href]') as $anchor) {
             if (count($links) >= $maximum) { break; }
+            if ($anchor->hasAttribute('download') || $anchor->getAttribute('itemprop') === 'image'
+                || str_starts_with($anchor->getAttribute('type'), 'image/')) { continue; }
             try {
                 $uri = UriResolver::resolve(new Uri($source), new Uri(trim($anchor->getAttribute('href'))))->withFragment('');
-                $url = (string) $uri;
+                $url = OfferUrl::normalize((string) $uri);
                 $host = strtolower($uri->getHost());
-                if (! app(SearchOfferVerifier::class)->permitsUrl($url) || $url === $source
+                foreach ($anchor->getElementsByTagName('img') as $image) {
+                    if ($url === OfferUrl::normalize($image->getAttribute('src'), $source)) { continue 2; }
+                }
+                if (! $url || ! app(SearchOfferVerifier::class)->permitsUrl($url) || $url === $source
                     || ! in_array($uri->getPort(), [null, 80, 443], true)
                     || ! str_contains($host, '.') || str_ends_with($host, '.local')
                     || (filter_var(trim($host, '[]'), FILTER_VALIDATE_IP)
@@ -51,7 +59,9 @@ class SearchLeadExtractor
                         break;
                     }
                 }
-                if (! app(SearchOfferVerifier::class)->matchesQuery($query, $context)
+                $merchantLink = $relevantComparison && (str_contains($anchor->getAttribute('class'), 'go-to-shop')
+                    || preg_match('~/(?:click|redirect)/offer/?~i', $uri->getPath()));
+                if ((! $merchantLink && ! app(SearchOfferVerifier::class)->matchesQuery($query, $context))
                     || ! $preferences->allowsResult($context, $url)) { continue; }
                 $links[$url] = ['url' => $url, 'title' => app(SearchOfferVerifier::class)->matchesQuery($query, $text) ? $text : $query,
                     'snippet' => null, 'thumbnail' => null, 'domain' => $host, 'store_id' => null,

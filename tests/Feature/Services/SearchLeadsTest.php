@@ -58,7 +58,7 @@ class SearchLeadsTest extends TestCase
         $this->assertSame(0, Product::count());
         $widget = Livewire::test(CreateViaSearchTable::class, ['searchQuery' => self::TITLE]);
         $dom = new Crawler($widget->html());
-        $this->assertSame(3, $dom->filter('[data-search-leads] > li')->count());
+        $this->assertSame(3, $dom->filter('[data-search-leads] li')->count());
         foreach ($dom->filter('[data-search-leads] a') as $link) {
             $this->assertSame('_blank', $link->getAttribute('target'));
             $this->assertStringContainsString('noopener', $link->getAttribute('rel'));

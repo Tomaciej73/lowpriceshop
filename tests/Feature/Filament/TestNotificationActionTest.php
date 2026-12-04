@@ -31,7 +31,7 @@ class TestNotificationActionTest extends TestCase
     {
         parent::setUp();
 
-        config(['mail.default' => 'array']);
+        config(['mail.default' => 'array', 'mail.from.address' => 'sender@example.test']);
 
         NotificationsHelper::setSetting(NotificationMethods::Mail, value: ['enabled' => true]);
         NotificationsHelper::setSetting(NotificationMethods::Gotify, value: [

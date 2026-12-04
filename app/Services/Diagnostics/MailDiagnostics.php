@@ -13,12 +13,13 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Throwable;
+use Yoeriboven\LaravelLogDb\Models\LogMessage;
 
 class MailDiagnostics
 {
     public function report(bool $checkTls = false, bool $checkAuthentication = false): array
     {
-        $smtp = config('mail.mailers.smtp');
+        $smtp = app(SmtpTransportFactory::class)->configuration();
         $ca = $smtp['ca_file'] ?? null;
         if (filled($ca) && ! preg_match('~^(?:[A-Za-z]:[\\\\/]|[\\\\/])~', $ca)) {
             $ca = base_path($ca);
@@ -47,6 +48,7 @@ class MailDiagnostics
         ];
         try {
             app(AccountMailOutbox::class)->ensureMailAvailable();
+            if (config('mail.default') === 'smtp') { SmtpTransportFactory::assertCredentialsComplete($smtp); }
         } catch (Throwable $e) {
             $report['ostrzezenia'][] = MailDeliveryFailure::describe($e)['reason'];
         }
@@ -60,6 +62,15 @@ class MailDiagnostics
             }
         } else {
             $report['ostrzezenia'][] = 'Brakuje tabeli skrzynki nadawczej. Sprawdź wykonanie migracji.';
+        }
+        $logModel = new LogMessage;
+        if (Schema::connection($logModel->getConnectionName())->hasTable($logModel->getTable())) {
+            $report['ostatnie_bledy_powiadomien'] = LogMessage::query()->where('context', 'like', '%notification.test_failed%')
+                ->latest('id')->limit(5)->get()->map(fn (LogMessage $entry) => [
+                    'id' => $entry->id, 'czas' => $entry->logged_at?->toIso8601String(), 'konto' => data_get($entry->context, 'actor_id'),
+                    'usluga' => data_get($entry->context, 'service'), 'przyczyna' => data_get($entry->context, 'reason'),
+                    'odpowiedz_smtp' => data_get($entry->context, 'smtp_reply'), 'szczegoly' => data_get($entry->context, 'details'),
+                ])->all();
         }
         if (config('queue.default') === 'database') {
             $connection = config('queue.connections.database.connection');
@@ -79,11 +90,23 @@ class MailDiagnostics
         if ($checkAuthentication) {
             $transport = null;
             try {
-                $factory = app(SmtpTransportFactory::class);
-                $transport = $factory->create($factory->configuration());
-                // Establishes TLS and AUTH only. No MAIL FROM, RCPT TO or DATA commands are sent.
-                $transport->start();
-                $report['logowanie_smtp'] = ['wynik' => 'poprawny', 'konto_ustawione' => filled($smtp['username'] ?? null), 'wiadomosc_wyslana' => false];
+                SmtpTransportFactory::assertCredentialsComplete($smtp);
+                if (blank($smtp['username'] ?? null)) {
+                    $report['logowanie_smtp'] = ['wynik' => 'pominieto', 'konto_ustawione' => false, 'wiadomosc_wyslana' => false,
+                        'powod' => 'Nie ustawiono loginu ani hasła SMTP. Połączenie anonimowe nie potwierdza uprawnień do wysyłania poczty.'];
+                } else {
+                    $transport = app(SmtpTransportFactory::class)->create($smtp);
+                    // Establishes TLS and AUTH only. No MAIL FROM, RCPT TO or DATA commands are sent.
+                    $transport->start();
+                    // A server without AUTH can accept a connection even when credentials are set.
+                    // Read only the fixed success reply; never export the debug transcript.
+                    $authenticated = preg_match('/(?:^|\n)[^\n]*<\s*235[ -]/', $transport->getStream()->getDebug()) === 1;
+                    $report['logowanie_smtp'] = ['wynik' => $authenticated ? 'poprawny' : 'pominieto', 'konto_ustawione' => true, 'wiadomosc_wyslana' => false];
+                    if (! $authenticated) {
+                        $report['logowanie_smtp']['powod'] = 'Serwer nie potwierdził logowania SMTP AUTH. Samo połączenie nie potwierdza uprawnień do wysyłania poczty.';
+                        $report['ostrzezenia'][] = $report['logowanie_smtp']['powod'];
+                    }
+                }
             } catch (Throwable $e) {
                 $report['logowanie_smtp'] = ['wynik' => 'blad', ...MailDeliveryFailure::describe($e)];
                 $report['ostrzezenia'][] = $report['logowanie_smtp']['reason'];
@@ -91,6 +114,7 @@ class MailDiagnostics
                 $transport?->stop();
             }
         }
+        $report['ostrzezenia'] = array_values(array_unique($report['ostrzezenia']));
         return app(RedactSensitiveData::class)->clean($report);
     }
 

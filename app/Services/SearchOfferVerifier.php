@@ -15,7 +15,7 @@ use Symfony\Component\Intl\Currencies;
 /** A number in arbitrary HTML is not evidence of a purchasable product. */
 class SearchOfferVerifier
 {
-    public const int VERSION = 1;
+    public const int VERSION = 2;
 
     public function permitsUrl(string $url): bool
     {
@@ -24,6 +24,7 @@ class SearchOfferVerifier
             || empty($parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
             return false;
         }
+        if (! OfferUrl::isPage($url)) { return false; }
         $host = strtolower(trim($parts['host'], '[]'));
         return $host !== 'localhost' && ! str_ends_with($host, '.localhost') && ! str_ends_with($host, '.local')
             && (! filter_var($host, FILTER_VALIDATE_IP)
@@ -31,7 +32,7 @@ class SearchOfferVerifier
     }
 
     /** Fetch fresh HTML, retaining the existing SSRF guards and store-specific rules. */
-    public function verifyUrl(string $url): array
+    public function verifyUrl(string $url, bool $canonicalHop = false): array
     {
         if (! $this->permitsUrl($url)) {
             return $this->rejected('excluded_url');
@@ -43,50 +44,68 @@ class SearchOfferVerifier
             $scraped = ScrapeUrl::new($url)->setMaxAttempts(1)->setLogErrors(false)
                 ->setSendUiNotifications(false)->setConnectTimeout($timeout)->setRequestTimeout($timeout)
                 ->scrape(['use_cache' => false]);
-            if (! empty($scraped['errors']) || ! empty($scraped[ScrapeUrl::SCRAPE_FAILED_KEY])
-                || ! empty($scraped[ScrapeUrl::NOT_FOUND_KEY])) {
+            if ((! empty($scraped['errors']) || ! empty($scraped[ScrapeUrl::SCRAPE_FAILED_KEY])
+                || ! empty($scraped[ScrapeUrl::NOT_FOUND_KEY])) && empty($scraped['body'])) {
                 return $this->rejected('fetch_failed');
             }
             $html = $scraped['body'] ?? '';
+            if (! empty($scraped[ScrapeUrl::SCRAPE_FAILED_KEY]) || ! empty($scraped[ScrapeUrl::NOT_FOUND_KEY])) {
+                return $this->rejected(! empty($scraped[ScrapeUrl::NOT_FOUND_KEY]) ? 'unavailable' : 'fetch_failed')
+                    + ['html' => $html, 'canonical_url' => OfferUrl::normalize($url) ?? $url];
+            }
         } else {
             $page = WebScraper::http()->from($url)->setUseCache(false)
                 ->setConnectTimeout($timeout)->setRequestTimeout($timeout)->get();
+            if ($page instanceof Utf8WebScraperHttp) { $url = $page->getResponseUrl() ?? $url; }
+            if ($page instanceof Utf8WebScraperHttp && preg_match('~^(?:image/|audio/|video/|application/pdf)~i', (string) $page->getResponseContentType())) {
+                return $this->rejected('excluded_url') + ['is_asset' => true];
+            }
             if ($page->getErrors() || ($page instanceof Utf8WebScraperHttp && $page->getResponseStatus() >= 400)) {
-                return $this->rejected('fetch_failed');
+                return $this->rejected('fetch_failed') + ['canonical_url' => OfferUrl::normalize($url) ?? $url];
             }
             $html = $page->getBody();
+            if ($page instanceof Utf8WebScraperHttp) { $url = $page->getResponseUrl() ?? $url; }
         }
-        return $this->inspect($url, $html, $store, $scraped);
+        $result = $this->inspect($url, $html, $store, $scraped);
+        $canonical = $result['canonical_url'] ?? $url;
+        if (! $canonicalHop && $canonical !== OfferUrl::normalize($url) && ! empty($result['verified_offer'])) {
+            $resolved = $this->verifyUrl($canonical, true);
+            $identifiersAgree = empty($result['product_identifiers']) || empty($resolved['product_identifiers'])
+                || array_intersect($result['product_identifiers'], $resolved['product_identifiers']) !== [];
+            if (! empty($resolved['verified_offer']) && $identifiersAgree && $this->matchesQuery((string) $result['title'], (string) $resolved['title'], $resolved['product_identifiers'] ?? [])) { return $resolved; }
+            $result['canonical_url'] = OfferUrl::normalize($url) ?? $url;
+        }
+        return $result;
     }
 
     /** Pure inspection, also used with offline regression fixtures. */
     public function inspect(string $url, string $html, ?Store $store = null, array $scraped = []): array
     {
-        $base = $this->rejected('unconfirmed_product') + ['html' => $html];
+        $base = $this->rejected('unconfirmed_product') + ['html' => $html, 'canonical_url' => OfferUrl::normalize($url) ?? $url];
         if (! $this->permitsUrl($url) || trim($html) === '') {
             return array_replace($base, ['verification_reason' => 'excluded_or_empty']);
         }
         $dom = new Crawler($html);
-        $nodes = [];
-        foreach ($dom->filter('script[type="application/ld+json"]') as $script) {
-            $this->collectNodes(json_decode($script->textContent, true), $nodes);
-        }
-        if (array_filter($nodes, fn ($node) => $this->hasType($node, ['Article', 'BlogPosting', 'NewsArticle', 'DiscussionForumPosting', 'QAPage', 'CollectionPage', 'SearchResultsPage', 'ItemList']))) {
+        $nodes = StructuredProductData::fromHtml($html, $url);
+        $base['canonical_url'] = OfferUrl::canonical($dom, $url);
+        $product = StructuredProductData::primary($nodes, $base['canonical_url']) ?? StructuredProductData::primary($nodes, $url);
+        $referencePage = array_filter($nodes, fn ($node) => $this->hasType($node, ['Article', 'BlogPosting', 'NewsArticle', 'DiscussionForumPosting', 'QAPage', 'CollectionPage', 'SearchResultsPage'])
+            && (empty($node['url']) || OfferUrl::normalize((string) $node['url'], $url) === OfferUrl::normalize($url)));
+        if (OfferUrl::isListing($url) || $referencePage || (! $product && array_filter($nodes, fn ($node) => $this->hasType($node, ['ItemList'])))) {
             return array_replace($base, ['verification_reason' => 'non_offer_page']);
         }
         $products = array_values(array_filter($nodes, fn ($node) => $this->hasType($node, ['Product'])));
-        if (count($products) > 1 && ! $store) {
+        if (count($products) > 1 && ! $product && ! $store) {
             return array_replace($base, ['verification_reason' => 'ambiguous_product']);
         }
-        $product = $this->primaryProduct($products, $url, $dom);
-        $offer = $this->offer($product['offers'] ?? [], $nodes);
+        $offer = $this->offer($product['offers'] ?? [], $nodes, $base['canonical_url']);
         if ($product && ! empty($product['offers']) && ! $offer) {
             return array_replace($base, ['verification_reason' => 'aggregate_or_multiple_offers']);
         }
 
         // A missing stock value must stay unknown. StockStatus's legacy default
         // InStock is useful for tracking, but is not proof for discovery results.
-        $availability = $offer['availability'] ?? null;
+        $availability = empty($offer['_ambiguous_availability']) ? ($offer['availability'] ?? null) : null;
         $price = $offer['price'] ?? data_get($offer, 'priceSpecification.price');
         $currency = $offer['priceCurrency'] ?? data_get($offer, 'priceSpecification.priceCurrency');
         $title = $product['name'] ?? null;
@@ -105,6 +124,8 @@ class SearchOfferVerifier
             $currency = SchemaOrgService::parseMicrodata($html, 'price_currency');
             $availability = SchemaOrgService::parseMicrodata($html, 'availability');
             $strategies = collect(['title', 'price', 'image', 'availability'])->mapWithKeys(fn ($key) => [$key => ['type' => 'schema_org', 'value' => null]])->all();
+        } elseif (! $product && ! $store) {
+            return array_replace($base, ['verification_reason' => 'non_offer_page']);
         }
         $currency = is_string($currency) ? strtoupper(trim($currency)) : '';
         $price = is_scalar($price) ? CurrencyHelper::toFloat($price, locale: $store?->locale, iso: $currency ?: null) : null;
@@ -118,6 +139,10 @@ class SearchOfferVerifier
                 ['gtin', 'gtin8', 'gtin12', 'gtin13', 'gtin14'],
             ))),
         ]);
+        foreach (['gtin', 'gtin8', 'gtin12', 'gtin13', 'gtin14'] as $key) {
+            if (is_scalar($offer[$key] ?? null) && filled($offer[$key])) { $base['product_identifiers'][] = trim((string) $offer[$key]); }
+        }
+        $base['product_identifiers'] = array_values(array_unique($base['product_identifiers']));
         if (empty($base['title']) || $price === null || $price <= 0 || ! Currencies::exists($currency)) {
             return array_replace($base, ['verification_reason' => 'unconfirmed_price']);
         }
@@ -222,17 +247,32 @@ class SearchOfferVerifier
         return null;
     }
 
-    private function offer(mixed $offers, array $nodes): ?array
+    private function offer(mixed $offers, array $nodes, ?string $page = null): ?array
     {
         if (! is_array($offers)) { return null; }
         if (isset($offers['@id']) && ! isset($offers['price'])) {
-            $offers = collect($nodes)->firstWhere('@id', $offers['@id']) ?? $offers;
+            $reference = collect($nodes)->firstWhere('@id', $offers['@id']);
+            if ($reference && $this->hasType($reference, ['Offer', 'AggregateOffer'])) { $offers = array_replace($reference, $offers); }
         }
         if (array_is_list($offers)) {
+            $offers = array_values(array_unique($offers, SORT_REGULAR));
             // Multiple variants/sellers need a concrete product URL, not a min price.
-            return count($offers) === 1 ? $this->offer($offers[0], $nodes) : null;
+            if (count($offers) === 1) { return $this->offer($offers[0], $nodes, $page); }
+            $selected = array_values(array_filter($offers, fn ($offer) => is_string($offer['url'] ?? null) && OfferUrl::normalize($offer['url'], $page) === $page));
+            return count($selected) === 1 ? $this->offer($selected[0], $nodes, $page) : null;
         }
-        return $this->hasType($offers, ['AggregateOffer']) ? null : $offers;
+        if (! empty($offers['_ambiguous_price'])) { return null; }
+        if ($this->hasType($offers, ['AggregateOffer'])) {
+            if ((int) ($offers['offerCount'] ?? 0) !== 1 || ! isset($offers['lowPrice'])
+                || (isset($offers['highPrice']) && (float) $offers['highPrice'] !== (float) $offers['lowPrice'])) { return null; }
+            $offers['price'] = $offers['lowPrice'];
+        }
+        if (! isset($offers['price']) && is_array($offers['priceSpecification'] ?? null)) {
+            $specifications = array_is_list($offers['priceSpecification']) ? $offers['priceSpecification'] : [$offers['priceSpecification']];
+            $current = array_values(array_filter($specifications, fn ($spec) => isset($spec['price']) && empty($spec['priceType']) && empty($spec['billingDuration'])));
+            if (count($current) === 1) { $offers['price'] = $current[0]['price']; $offers['priceCurrency'] ??= $current[0]['priceCurrency'] ?? null; }
+        }
+        return $offers;
     }
 
     private function image(mixed $value): ?string

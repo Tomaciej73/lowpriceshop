@@ -143,8 +143,8 @@ class CreateViaSearchTable extends BaseWidget
                     Tables\Columns\TextColumn::make('url')
                         ->label(__('Url'))
                         ->color('gray')
-                        ->formatStateUsing(fn (string $state): HtmlString => self::offerLink($state, Str::limit($state, 80))),
-                ])->extraAttributes(['class' => 'w-xl']),
+                        ->formatStateUsing(fn (string $state): HtmlString => self::offerLink($state, $state)),
+                ])->extraAttributes(['class' => 'min-w-0 w-full']),
 
                 Tables\Columns\Layout\Stack::make([
 
@@ -187,6 +187,6 @@ class CreateViaSearchTable extends BaseWidget
 
     private static function offerLink(string $url, string $label): HtmlString
     {
-        return new HtmlString('<a href="'.e($url).'" title="'.e($label).'" target="_blank" rel="noopener noreferrer">'.e($label).'</a>');
+        return new HtmlString('<a class="block min-w-0 break-all whitespace-normal" href="'.e($url).'" title="'.e($label).'" target="_blank" rel="noopener noreferrer">'.e($label).'</a>');
     }
 }

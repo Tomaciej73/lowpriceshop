@@ -61,6 +61,10 @@ class VerificationRequiredError(ScraperError):
     """Google requires the operator's privacy choices before searching."""
 
 
+class SessionStateError(ScraperError):
+    """The configured saved session cannot be read; do not make a blank request."""
+
+
 class RateLimitError(ScraperError):
     """Raised when retries are exhausted after repeated 429 responses."""
 
@@ -195,11 +199,13 @@ class GoogleShoppingScraper:
         blocked = _challenge_cooldowns.get(country)
         if blocked and blocked[0] > time.monotonic() and blocked[1] == stamp:
             raise CaptchaError('Google nadal wymaga potwierdzenia; aktywna przerwa przed kolejną próbą.')
-        browser = await _get_browser()
         ua = profile['user_agent'] if profile else None
         diagnostic = store.diagnostics(country)
         logger.info('Sesja Google: kraj=%s, stan=%s, zapis=%s, nieprzeterminowane cookies=%s.',
                     country, diagnostic['status'], diagnostic.get('saved_at'), diagnostic.get('unexpired_cookies_count', 0))
+        if diagnostic['status'] in ('permission_denied', 'read_error', 'invalid_format'):
+            raise SessionStateError('Nie można odczytać zapisanej sesji Google. Sprawdź uprawnienia i format profilu, zamiast ponawiać CAPTCHA.')
+        browser = await _get_browser()
 
         context = await browser.new_context(
             locale=country_cfg.hl if '-' in country_cfg.hl else f"{country_cfg.hl}-{country}",
@@ -298,7 +304,7 @@ class GoogleShoppingScraper:
 
                 return html
 
-            except CaptchaError:
+            except (CaptchaError, VerificationRequiredError, SessionStateError):
                 raise
             except RateLimitError:
                 wait = _BACKOFF_BASE * (2 ** attempt) + random.uniform(0, 2)

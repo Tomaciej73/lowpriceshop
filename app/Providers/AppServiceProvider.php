@@ -187,7 +187,7 @@ class AppServiceProvider extends ServiceProvider
                 'mail.mailers.smtp.username' => NotificationsHelper::getSetting($mail, 'smtp_user'),
                 'mail.mailers.smtp.password' => NotificationsHelper::getSetting($mail, 'smtp_password'),
                 'mail.mailers.smtp.require_tls' => $encryption === 'tls' || config('mail.mailers.smtp.require_tls'),
-                'mail.from.address' => NotificationsHelper::getSetting($mail, 'from_address', 'hello@example.com'),
+                'mail.from.address' => NotificationsHelper::getSetting($mail, 'from_address', config('mail.from.address')),
             ]);
         }
 

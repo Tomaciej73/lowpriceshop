@@ -553,9 +553,12 @@ class AppSettingsPage extends SettingsPage
                     ->default(config('mail.mailers.smtp.port')),
                 TextInput::make('smtp_user')
                     ->label(__('SMTP Username'))
+                    ->required(fn (Get $get): bool => filled($get('smtp_password')))
+                    ->helperText(__('For authenticated SMTP, provide both the username and password. Leave both empty only for a server that permits anonymous sending.'))
                     ->hintIcon(Icons::Help->value, __('The optional username for the SMTP server')),
                 TextInput::make('smtp_password')
                     ->password()
+                    ->required(fn (Get $get): bool => filled($get('smtp_user')))
                     ->label(__('SMTP Password'))
                     ->hintIcon(Icons::Help->value, __('The optional password for the SMTP server')),
                 TextInput::make('from_address')

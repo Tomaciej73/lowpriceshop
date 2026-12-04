@@ -1420,5 +1420,13 @@
     "Product mention or comparison": "Wzmianka o produkcie lub porównanie",
     "Price or availability unconfirmed": "Cena lub dostępność niepotwierdzona",
     "No available offers could be confirmed. See additional leads below, if any were found.": "Nie udało się potwierdzić dostępnych ofert. Jeśli znaleziono dodatkowe poszlaki, zobaczysz je poniżej.",
-    "Google Shopping is temporarily paused after a verification challenge": "Wyszukiwanie Google Shopping jest chwilowo wstrzymane po żądaniu weryfikacji"
+    "Google Shopping is temporarily paused after a verification challenge": "Wyszukiwanie Google Shopping jest chwilowo wstrzymane po żądaniu weryfikacji",
+    "Sources and product mentions": "Źródła i wzmianki o produkcie",
+    "These pages provide context or links to stores. They are not direct store offers.": "Te strony zawierają informacje o produkcie lub odnośniki do sklepów. Nie są bezpośrednimi ofertami sklepów.",
+    "Product data read \":title\" (:domain). Offer verification is required.": "Odczytano dane produktu „:title” (:domain). Oferta wymaga potwierdzenia.",
+    "The saved Google session cannot be read. Check file permissions and session format": "Nie można odczytać zapisanej sesji Google. Sprawdź uprawnienia plików i format profilu",
+    "Google Shopping is paused until its saved session can be read": "Wyszukiwanie Google Shopping jest wstrzymane do czasu przywrócenia dostępu do zapisanej sesji",
+    "Search details": "Szczegóły wyszukiwania",
+    "Monitoring status": "Stan monitorowania",
+    "For authenticated SMTP, provide both the username and password. Leave both empty only for a server that permits anonymous sending.": "Jeśli serwer SMTP wymaga logowania, podaj login i hasło. Pozostaw oba pola puste tylko wtedy, gdy serwer zezwala na wysyłanie bez logowania."
 }

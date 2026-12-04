@@ -15,31 +15,25 @@ class SchemaOrgService
      *
      * @type = Product. From there, extract out data for the field we want.
      */
-    public static function parseSchemaOrg(Collection $collection, string $field): ?string
+    public static function parseSchemaOrg(Collection $collection, string $field, ?string $pageUrl = null): ?string
     {
         // Some sites (e.g. Flipkart) wrap JSON-LD in nested list layers
         // ([[{...}]]) so the Product sits one level down. Unwrap only the
         // list-shaped wrappers; associative Product objects must not be
         // flattened or their fields would become the candidate items.
-        $flat = $collection->flatMap(fn ($item) => self::unwrapListWrappers($item));
+        $flat = StructuredProductData::nodes($collection->all(), $pageUrl);
 
         // Match the Product node case-insensitively, and tolerate an array @type
         // (e.g. ["Product", "Thing"]). Some sites use a lowercase "product" type.
-        $schema = $flat->first(function ($item): bool {
-            if (! is_array($item)) {
-                return false;
-            }
-
-            $types = array_map(
-                static fn ($type): string => strtolower((string) $type),
-                (array) data_get($item, '@type'),
-            );
-
-            return in_array('product', $types, true);
-        });
+        $schema = StructuredProductData::primary($flat, $pageUrl);
 
         if (! $schema) {
             return null;
+        }
+        $offers = $schema['offers'] ?? null;
+        if (is_array($offers) && isset($offers['@id']) && ! isset($offers['price'])) {
+            $reference = collect($flat)->firstWhere('@id', $offers['@id']);
+            if ($reference && StructuredProductData::hasType($reference, ['Offer', 'AggregateOffer'])) { $schema['offers'] = array_replace($reference, $offers); }
         }
 
         $value = match ($field) {

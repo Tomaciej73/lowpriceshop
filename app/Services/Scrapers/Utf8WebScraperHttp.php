@@ -19,6 +19,11 @@ use Jez500\WebScraperForLaravel\WebScraperHttp;
 class Utf8WebScraperHttp extends WebScraperHttp
 {
     protected ?int $responseStatus = null;
+    protected ?string $responseUrl = null;
+    protected ?string $responseContentType = null;
+
+    public function getResponseUrl(): ?string { return $this->responseUrl; }
+    public function getResponseContentType(): ?string { return $this->responseContentType; }
 
     public function getResponseStatus(): ?int
     {
@@ -35,8 +40,11 @@ class Utf8WebScraperHttp extends WebScraperHttp
     {
         $request = function (): ?string {
             try {
-                $response = app(PublicHttpClient::class)->get($this->getRequest(), $this->url);
+                $client = app(PublicHttpClient::class);
+                $response = $client->get($this->getRequest(), $this->url);
                 $this->responseStatus = $response->status();
+                $this->responseUrl = $client->lastUrl;
+                $this->responseContentType = $response->header('Content-Type');
 
                 if ($this->isFailedResponse($response)) {
                     $this->errors[] = [

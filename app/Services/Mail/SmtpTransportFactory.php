@@ -17,6 +17,7 @@ class SmtpTransportFactory
 
     public function create(array $config): EsmtpTransport
     {
+        self::assertCredentialsComplete($config);
         $transport = (new EsmtpTransportFactory)->create(new Dsn(
             ($config['scheme'] ?? null) ?: ($config['port'] == 465 ? 'smtps' : 'smtp'),
             $config['host'],
@@ -33,6 +34,16 @@ class SmtpTransportFactory
         }
 
         return $transport;
+    }
+
+    public static function assertCredentialsComplete(array $config): void
+    {
+        if (blank($config['username'] ?? null) && filled($config['password'] ?? null)) {
+            throw new MailConfigurationException('smtp_username_missing');
+        }
+        if (filled($config['username'] ?? null) && blank($config['password'] ?? null)) {
+            throw new MailConfigurationException('smtp_password_missing');
+        }
     }
 
     public function streamOptions(array $config): array

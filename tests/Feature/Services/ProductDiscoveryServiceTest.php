@@ -84,4 +84,17 @@ class ProductDiscoveryServiceTest extends TestCase
         Http::assertSent(fn ($request) => $request->hasHeader('X-API-Key', 'test-key')
             && $request['countries'] === ['PL']);
     }
+
+    public function test_discovery_preserves_product_parameters_and_rejects_image_urls(): void
+    {
+        config()->set('services.discovery', ['enabled' => true, 'base_url' => 'https://discovery.example.test',
+            'api_key' => 'fixture-key', 'max_results' => 10, 'timeout' => 5]);
+        $url = 'https://shop.example.test/p/Smartmi-3-Lite?ref=HU519001EU&color=white&utm_source=google';
+        Http::fake(['discovery.example.test/*' => Http::response(['countries' => [['country_code' => 'PL', 'results' => [
+            ['title' => 'Smartmi Humidifier 3 Lite', 'url' => $url],
+            ['title' => 'Smartmi Humidifier 3 Lite', 'url' => 'https://images.example.test/Smartmi-3-Lite.jpg'],
+        ]]]])]);
+        $results = resolve(ProductDiscoveryService::class)->search('Smartmi Humidifier 3 Lite', new SearchPreferences(['countries' => ['PL']]));
+        $this->assertSame(['https://shop.example.test/p/Smartmi-3-Lite?ref=HU519001EU&color=white'], $results->pluck('url')->all());
+    }
 }

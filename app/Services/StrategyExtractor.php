@@ -21,7 +21,8 @@ class StrategyExtractor
         $type = $slot->type;
 
         if ($type === ScraperStrategyType::SchemaOrg) {
-            return SchemaOrgService::parseSchemaOrg($scraper->getSchemaOrg(), $field)
+            return SchemaOrgService::parseSchemaOrg($scraper->getSchemaOrg(), $field,
+                method_exists($scraper, 'getResponseUrl') ? ($scraper->getResponseUrl() ?? $scraper->getUrl()) : $scraper->getUrl())
                 ?? SchemaOrgService::parseMicrodata($scraper->getBody(), $field);
         }
 

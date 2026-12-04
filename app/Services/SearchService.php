@@ -47,6 +47,7 @@ class SearchService
     protected ?int $candidateLimit = null;
     protected ?SearchPreferences $searchPreferences = null;
     protected ?string $lookupQuery = null;
+    protected ?array $referenceIdentifiers = null;
 
     public function hasProviderFailure(): bool { return $this->providerFailed; }
 
@@ -88,6 +89,8 @@ class SearchService
     {
         $this->userId = $userId;
         $this->searchPreferences = null;
+        $this->referenceIdentifiers = null;
+        $this->lookupQuery = null;
 
         return $this;
     }
@@ -110,6 +113,7 @@ class SearchService
         $this->leads = collect();
         $this->providerFailed = false;
         $this->providerDiagnostics = [];
+        $this->referenceIdentifiers = [];
         Cache::forget($this->getCacheKey('urls', $searchQuery));
         logger()->info('Rozpoczęto wyszukiwanie produktu.', ['event' => 'search.started', 'actor_id' => $this->userId, 'source_id' => $this->productSource?->id]);
 
@@ -136,6 +140,7 @@ class SearchService
                     $this->log('Product name estimated from the link: :product', parameters: ['product' => $estimated]);
                 }
                 $this->lookupQuery = $source['title'];
+                $this->referenceIdentifiers = $source['product_identifiers'] ?? [];
                 if (! empty($source['verified_offer'])) {
                     $this->results->push(['url' => $searchQuery, 'title' => $source['title'], 'thumbnail' => $source['image'] ?? null]);
                 } else {
@@ -144,6 +149,7 @@ class SearchService
                 $this->log('Product identified from the offer link: :product', parameters: ['product' => $this->lookupQuery]);
             }
             Cache::put($this->getCacheKey('lookup_query', $searchQuery), $this->lookupQuery, now()->addMinutes(self::CACHE_TTL_MINS));
+            Cache::put($this->getCacheKey('lookup_identifiers', $searchQuery), $this->referenceIdentifiers, now()->addMinutes(self::CACHE_TTL_MINS));
             $builder = $this
                 ->setIsComplete(false)
                 ->setInProgress(true)
@@ -196,21 +202,32 @@ class SearchService
     {
         $title = (string) ($result['title'] ?? '');
         $url = (string) ($result['url'] ?? '');
+        if (! empty($result['is_asset']) || in_array($result['verification_reason'] ?? '', ['excluded_url', 'excluded_or_empty'], true)) { return; }
+        $url = OfferUrl::normalize($url) ?? $url;
         if ($this->leads->count() >= max(0, (int) config('search_offers.max_leads', 30))
             || ! app(SearchOfferVerifier::class)->permitsUrl($url)
             || ! $this->preferences()->allowsResult($title, $url)
-            || ! app(SearchOfferVerifier::class)->matchesQuery($this->getLookupQuery(), $title.' '.($result['snippet'] ?? ''))) { return; }
+            || ! $this->matchesIdentity($title.' '.($result['snippet'] ?? ''), $result['product_identifiers'] ?? [])) { return; }
         $this->leads->put($url, [
             'url' => $url, 'title' => $title,
             'snippet' => \Illuminate\Support\Str::limit(strip_tags((string) ($result['snippet'] ?? '')), 400),
             'reason' => $result['verification_reason'] ?? 'unconfirmed',
             'source_url' => $result['source_url'] ?? null,
+            'kind' => OfferUrl::isListing($url) || preg_match('~/(?:click|redirect)/offer/?~i', (string) parse_url($url, PHP_URL_PATH))
+                || in_array($result['verification_reason'] ?? '', ['non_offer_page', 'aggregate_or_multiple_offers', 'ambiguous_product'], true) ? 'reference' : 'offer',
         ]);
     }
 
     public function getLookupQuery(): string
     {
         return $this->lookupQuery ?? Cache::get($this->getCacheKey('lookup_query', (string) $this->searchQuery), (string) $this->searchQuery);
+    }
+
+    public function matchesIdentity(string $title, array $identifiers = []): bool
+    {
+        $reference = $this->referenceIdentifiers ?? Cache::get($this->getCacheKey('lookup_identifiers', (string) $this->searchQuery), []);
+        if ($reference !== [] && $identifiers !== [] && array_intersect($reference, $identifiers) === []) { return false; }
+        return app(SearchOfferVerifier::class)->matchesQuery($this->getLookupQuery(), $title, $identifiers);
     }
 
     public function restart(): self
@@ -447,6 +464,7 @@ class SearchService
                 return false;
             }
 
+            $url = OfferUrl::normalize($url) ?? $url;
             if (in_array($url, $usedUrls)) {
                 return false;
             }
@@ -469,7 +487,7 @@ class SearchService
         $this->results = $this->results->map(function ($result, $idx) {
             return [
                 'title' => data_get($result, 'title'),
-                'url' => data_get($result, 'url'),
+                'url' => OfferUrl::normalize(data_get($result, 'url')) ?? data_get($result, 'url'),
                 'snippet' => data_get($result, 'content'),
                 'thumbnail' => data_get($result, 'thumbnail'),
                 'domain' => parse_url(data_get($result, 'url'), PHP_URL_HOST),
@@ -540,9 +558,18 @@ class SearchService
 
                 try {
                     $result = array_merge($result, $this->getHydratedResultData($result));
+                    $result['url'] = $result['canonical_url'] ?? $result['url'];
+                    $canonicalDomain = parse_url($result['url'], PHP_URL_HOST);
+                    if ($canonicalDomain !== ($result['domain'] ?? null)) {
+                        $result['store_id'] = Store::query()->domainFilter($canonicalDomain)->value('id');
+                        $result['domain'] = $canonicalDomain;
+                    }
+                    $logArgs = ['title' => $result['title'] ?? $originalTitle, 'url' => $result['url'], 'domain' => $canonicalDomain];
 
-                    if (! empty($result['verified_offer'])) {
-                        $this->replaceLastLogEntry('Price found ":title" (:domain)', ['icon' => Icons::Success->value], $logArgs);
+                    if (! empty($result['verified_offer']) && $this->matchesIdentity((string) ($result['title'] ?? ''), $result['product_identifiers'] ?? [])) {
+                        $this->replaceLastLogEntry('Price found ":title" (:domain)', ['icon' => Icons::Success->value, 'subtitle' => $result['url']], $logArgs);
+                    } elseif (filled($result['price'] ?? null)) {
+                        $this->replaceLastLogEntry('Product data read ":title" (:domain). Offer verification is required.', ['icon' => Icons::Warning->value], $logArgs);
                     } else {
                         $this->replaceLastLogEntry('No Price found ":title" (:domain)', ['icon' => Icons::Warning->value], $logArgs);
                     }
@@ -568,6 +595,7 @@ class SearchService
             // A blocked page or an article often has no structured product title.
             // Preserve the search engine's evidence without accepting its price.
             if (blank($result['title'] ?? null)) { $result['title'] = $originalTitle; }
+            $result['url'] = $result['canonical_url'] ?? $result['url'];
             if (empty($result['verified_offer']) && empty($result['from_mention']) && filled($result['html'] ?? null)) {
                 foreach (app(SearchLeadExtractor::class)->links($result['html'], $result['url'], $this->getLookupQuery(), $this->preferences()) as $candidate) {
                     if ($linked >= max(0, (int) config('search_offers.max_linked_candidates', 8))) { break; }
@@ -580,12 +608,12 @@ class SearchService
             $hydratedResults->push($result);
             $this->persistUrlResearchResult($result);
 
-            $matches = app(SearchOfferVerifier::class)->matchesQuery($this->getLookupQuery(), (string) ($result['title'] ?? ''), $result['product_identifiers'] ?? [])
+            $matches = $this->matchesIdentity((string) ($result['title'] ?? ''), $result['product_identifiers'] ?? [])
                 && $this->preferences()->allowsResult((string) ($result['title'] ?? ''), $result['url']);
             if (empty($result['verified_offer']) || ! $matches) {
                 $this->rememberLead($result);
-                $this->log('Rejected offer: :reason', ['icon' => Icons::Warning->value], [
-                    'reason' => UiMessage::token(match ($matches ? ($result['verification_reason'] ?? 'unconfirmed') : 'different_product') {
+                $this->log('Rejected offer: :reason', ['icon' => Icons::Warning->value, 'subtitle' => $result['url']], [
+                    'reason' => UiMessage::token(match (! empty($result['verified_offer']) && ! $matches ? 'different_product' : ($result['verification_reason'] ?? 'unconfirmed')) {
                         'unavailable' => 'The product is unavailable.',
                         'unknown_availability' => 'The store did not confirm availability.',
                         'different_product' => 'The product model or variant does not match.',
@@ -599,7 +627,7 @@ class SearchService
                 continue;
             }
 
-            $pricedResultsCount++;
+            if ($hydratedResults->where('url', $result['url'])->count() === 1) { $pricedResultsCount++; }
 
             if ($pricedResultsCount < $maxPricedResults) {
                 continue;
@@ -610,7 +638,7 @@ class SearchService
             break;
         }
 
-        $this->results = $hydratedResults;
+        $this->results = $hydratedResults->unique('url')->values();
 
         if ($this->leads->isNotEmpty()) {
             $this->log('Additional product leads found: :count', parameters: ['count' => $this->leads->count()]);
@@ -695,7 +723,7 @@ class SearchService
 
     protected function getCacheKey(string $type, string $key): string
     {
-        return self::CACHE_KEY.'v5:'.$type.':'.($this->userId ?? 'public').':'.($this->productSource?->id ?? 'all').':'.$this->preferences()->fingerprint().':'.md5($key);
+        return self::CACHE_KEY.'v6:'.$type.':'.($this->userId ?? 'public').':'.($this->productSource?->id ?? 'all').':'.$this->preferences()->fingerprint().':'.md5($key);
     }
 
     protected function getInProgressKey(): string

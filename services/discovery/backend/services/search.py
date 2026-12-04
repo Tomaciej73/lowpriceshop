@@ -54,6 +54,9 @@ class SearchService:
             self._browser_pause = None
             return {'paused': False, 'retry_after_seconds': 0}
         store = GoogleSessionStore(settings.BROWSER_STATE_DIR)
+        if pause['reason'] == 'session_unreadable' and any(store.diagnostics(cc)['valid'] for cc in pause['sessions']):
+            self._browser_pause = None
+            return {'paused': False, 'retry_after_seconds': 0}
         refreshed = False
         for cc, (stamp, confirmed_at) in pause['sessions'].items():
             if store.fingerprint(cc) != stamp:
@@ -77,6 +80,9 @@ class SearchService:
                                'reason': reason, 'country': country,
                                'sessions': {cc: (store.fingerprint(cc), (store.load(cc) or {}).get('confirmed_at')) for cc in COUNTRY_INFO}}
         logger.warning('Wstrzymano kolejne próby Google Shopping po blokadzie (%s, %s). Pozostałe źródła wyszukiwania pozostają dostępne.', country, reason)
+
+    def paused_status(self) -> str:
+        return 'session_paused' if self._browser_pause and self._browser_pause['reason'] == 'session_unreadable' else 'captcha_paused'
 
     async def search(
         self,
@@ -104,7 +110,7 @@ class SearchService:
             if pause['paused']:
                 grouped[cc] = []
                 if diagnostics is not None:
-                    diagnostics.append({'provider': self._backend, 'country': cc, 'status': 'captcha_paused',
+                    diagnostics.append({'provider': self._backend, 'country': cc, 'status': self.paused_status(),
                                         'results': 0, 'retry_after_seconds': pause['retry_after_seconds']})
                 return
             try:
@@ -116,10 +122,10 @@ class SearchService:
                 if reason == 'captcha_paused':
                     grouped[cc] = []
                     if diagnostics is not None:
-                        diagnostics.append({'provider': self._backend, 'country': cc, 'status': reason, 'results': 0,
+                        diagnostics.append({'provider': self._backend, 'country': cc, 'status': self.paused_status(), 'results': 0,
                                             'retry_after_seconds': self.browser_pause_status()['retry_after_seconds']})
                     return
-                if self._backend == 'playwright' and reason in ('captcha', 'verification_required', 'rate_limited'):
+                if self._backend == 'playwright' and reason in ('captcha', 'verification_required', 'rate_limited', 'session_unreadable'):
                     self.pause_browser(reason, cc)
                 logger.warning("Wyszukiwanie przez %s dla kraju %s nie powiodło się: %s", self._backend, cc, reason)
                 if diagnostics is not None:
@@ -141,15 +147,17 @@ class SearchService:
             # remove any requested market or override an explicit priority.
             from backend.google_session import GoogleSessionStore
             store = GoogleSessionStore(settings.BROWSER_STATE_DIR)
-            remaining.sort(key=lambda cc: not bool(store.load(cc)))
+            remaining.sort(key=lambda cc: (0 if store.load(cc) else 1 if store.diagnostics(cc)['status'] in ('permission_denied', 'invalid_format', 'read_error') else 2))
             await collect_country(remaining.pop(0))
         await asyncio.gather(*(collect_country(cc) for cc in remaining))
         return {cc: grouped.get(cc, []) for cc in valid_countries}
 
     @staticmethod
     def failure_reason(error: BaseException) -> str:
-        from backend.scraper.google_shopping import CaptchaError, RateLimitError, VerificationRequiredError
+        from backend.scraper.google_shopping import CaptchaError, RateLimitError, VerificationRequiredError, SessionStateError
         import httpx
+        if isinstance(error, SessionStateError):
+            return 'session_unreadable'
         if isinstance(error, BrowserPausedError):
             return 'captcha_paused'
         if isinstance(error, CaptchaError):

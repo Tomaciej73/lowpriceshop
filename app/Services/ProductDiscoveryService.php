@@ -20,6 +20,8 @@ class ProductDiscoveryService
             'captcha' => 'Google requires CAPTCHA verification',
             'captcha_paused' => 'Google Shopping is temporarily paused after a verification challenge',
             'verification_required' => 'Google requires confirmation in the operator browser',
+            'session_unreadable' => 'The saved Google session cannot be read. Check file permissions and session format',
+            'session_paused' => 'Google Shopping is paused until its saved session can be read',
             'timeout' => 'the search provider exceeded its time limit',
             'rate_limited' => 'the search provider is rate limiting requests',
             'provider_access_denied' => 'the search provider rejected its API key or permissions',
@@ -73,13 +75,13 @@ class ProductDiscoveryService
 
         $this->diagnostics = $response->json('providers', []);
         foreach ($this->diagnostics as $provider) {
-            if (($provider['status'] ?? '') === 'captcha_paused') { continue; }
+            if (in_array($provider['status'] ?? '', ['captcha_paused', 'session_paused'], true)) { continue; }
             if (($provider['status'] ?? 'ok') !== 'ok') {
                 $country = $provider['country'] ?? implode(', ', $countries);
                 logger()->warning('Dostawca wyszukiwania ofert jest niedostępny ('.$country.'): '.self::failureLabel($provider['status']).'.', ['event' => 'search.provider_failed', 'provider' => $provider['provider'] ?? 'discovery', 'country' => $country, 'reason' => $provider['status']]);
             }
         }
-        $paused = collect($this->diagnostics)->where('status', 'captcha_paused');
+        $paused = collect($this->diagnostics)->whereIn('status', ['captcha_paused', 'session_paused']);
         if ($paused->isNotEmpty()) {
             logger()->info('Wstrzymano kolejne próby Google Shopping dla '.$paused->count().' krajów po wykryciu blokady. Korzystamy z pozostałych źródeł.',
                 ['event' => 'search.provider_paused', 'provider' => 'discovery', 'countries' => $paused->pluck('country')->all(),
@@ -154,13 +156,6 @@ class ProductDiscoveryService
             return null;
         }
 
-        $path = $parts['path'] ?? '/';
-        parse_str($parts['query'] ?? '', $parameters);
-        $parameters = array_filter($parameters, fn ($key) => ! preg_match('/^(utm_|gclid$|fbclid$|gad_source$|ref$)/i', $key), ARRAY_FILTER_USE_KEY);
-        $query = http_build_query($parameters);
-
-        return strtolower($parts['scheme']).'://'.$host
-            .(isset($parts['port']) ? ':'.$parts['port'] : '')
-            .$path.($query !== '' ? '?'.$query : '');
+        return OfferUrl::isPage($url) ? OfferUrl::normalize($url) : null;
     }
 }

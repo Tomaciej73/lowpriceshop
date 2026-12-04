@@ -1,4 +1,5 @@
 <section class="pb-panel" aria-labelledby="pb-attention" wire:key="section-needs_attention">
+    @if ($count > 0)
     <button
         type="button"
         class="pb-dash-panel__head pb-dash-panel__toggle"
@@ -6,9 +7,12 @@
         aria-expanded="{{ $expanded ? 'true' : 'false' }}"
         aria-controls="pb-attention-rows"
     >
+    @else
+    <div class="pb-dash-panel__head">
+    @endif
         <span>
-            <span class="pb-dash-panel__eyebrow pb-dash-panel__eyebrow--health">
-                <x-filament::icon icon="heroicon-o-exclamation-triangle" class="h-4 w-4" />{{ __('Needs attention') }}
+            <span @class(['pb-dash-panel__eyebrow', 'pb-dash-panel__eyebrow--health' => $count > 0, 'pb-dash-panel__eyebrow--good' => $count === 0])>
+                <x-filament::icon :icon="$count > 0 ? 'heroicon-o-exclamation-triangle' : 'heroicon-o-check-circle'" class="h-4 w-4" />{{ $count > 0 ? __('Needs attention') : __('Monitoring status') }}
             </span>
             <span id="pb-attention" class="pb-dash-panel__title pb-dash-panel__title--sm">
                 @if ($count > 0)
@@ -21,8 +25,12 @@
         @if ($rows !== [])
             <x-filament::icon icon="heroicon-m-chevron-down" @class(['pb-dash-panel__chevron h-5 w-5', 'is-open' => $expanded]) />
         @endif
+    @if ($count > 0)
     </button>
-    @if ($expanded)
+    @else
+    </div>
+    @endif
+    @if ($expanded && $rows !== [])
         <div id="pb-attention-rows">
             @foreach ($rows as $index => $row)
                 <a href="{{ $row['url'] }}" class="pb-dash-row" wire:key="attention-{{ $index }}">

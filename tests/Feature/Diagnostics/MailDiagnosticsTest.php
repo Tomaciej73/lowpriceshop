@@ -219,15 +219,52 @@ class MailDiagnosticsTest extends TestCase
 
     public function test_smtp_authentication_probe_starts_and_stops_transport_without_sending_a_message(): void
     {
+        $smtp = ['username' => 'smtp-test-user', 'password' => 'smtp-test-password'];
         $transport = \Mockery::mock(\Symfony\Component\Mailer\Transport\Smtp\EsmtpTransport::class);
+        $stream = \Mockery::mock(\Symfony\Component\Mailer\Transport\Smtp\Stream\AbstractStream::class);
+        $stream->shouldReceive('getDebug')->once()->andReturn("[test] < 235 2.7.0 Authentication successful\r\n");
+        $transport->shouldReceive('getStream')->once()->andReturn($stream);
         $transport->shouldReceive('start')->once();
         $transport->shouldReceive('stop')->once();
         $factory = $this->mock(\App\Services\Mail\SmtpTransportFactory::class);
-        $factory->shouldReceive('configuration')->once()->andReturn([]);
-        $factory->shouldReceive('create')->once()->with([])->andReturn($transport);
+        $factory->shouldReceive('configuration')->once()->andReturn($smtp);
+        $factory->shouldReceive('create')->once()->with($smtp)->andReturn($transport);
         $report = app(MailDiagnostics::class)->report(checkAuthentication: true);
         $this->assertSame('poprawny', $report['logowanie_smtp']['wynik']);
         $this->assertFalse($report['logowanie_smtp']['wiadomosc_wyslana']);
         Mail::assertNothingSent();
+    }
+
+    public function test_password_without_username_is_a_configuration_error_before_any_authentication_attempt(): void
+    {
+        config(['mail.default' => 'smtp', 'mail.mailers.smtp.username' => null, 'mail.mailers.smtp.password' => 'private-test-password']);
+        $factory = $this->partialMock(\App\Services\Mail\SmtpTransportFactory::class);
+        $factory->shouldNotReceive('create');
+        $report = app(MailDiagnostics::class)->report(checkAuthentication: true);
+        $this->assertSame('blad', $report['logowanie_smtp']['wynik']);
+        $this->assertStringContainsString('brakuje loginu', implode(' ', $report['ostrzezenia']));
+        $this->assertStringNotContainsString('private-test-password', json_encode($report));
+        Mail::assertNothingSent();
+    }
+
+    public function test_anonymous_smtp_is_not_reported_as_successful_authentication(): void
+    {
+        config(['mail.mailers.smtp.username' => null, 'mail.mailers.smtp.password' => null]);
+        $this->partialMock(\App\Services\Mail\SmtpTransportFactory::class)->shouldNotReceive('create');
+        $report = app(MailDiagnostics::class)->report(checkAuthentication: true);
+        $this->assertSame('pominieto', $report['logowanie_smtp']['wynik']);
+        $this->assertFalse($report['logowanie_smtp']['konto_ustawione']);
+    }
+
+    public function test_report_includes_test_notification_failures_that_do_not_use_the_account_outbox(): void
+    {
+        \Yoeriboven\LaravelLogDb\Models\LogMessage::create(['level' => 400, 'level_name' => 'ERROR', 'message' => 'Test SMTP failed', 'logged_at' => now(),
+            'context' => ['event' => 'notification.test_failed', 'actor_id' => 7, 'service' => 'mail', 'reason' => 'Nadawca odrzucony',
+                'smtp_reply' => 550, 'details' => 'Sender not authorized: user@example.test password=private-test-password'], 'extra' => []]);
+        $report = app(MailDiagnostics::class)->report();
+        $this->assertSame(550, $report['ostatnie_bledy_powiadomien'][0]['odpowiedz_smtp']);
+        $this->assertSame('Nadawca odrzucony', $report['ostatnie_bledy_powiadomien'][0]['przyczyna']);
+        $this->assertStringNotContainsString('private-test-password', json_encode($report));
+        $this->assertStringNotContainsString('user@example.test', json_encode($report));
     }
 }

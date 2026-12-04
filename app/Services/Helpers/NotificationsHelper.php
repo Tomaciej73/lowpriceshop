@@ -102,7 +102,9 @@ class NotificationsHelper
                 \Illuminate\Support\Facades\Log::info('Przekazano testowe powiadomienie do wybranej usługi.', ['event' => 'notification.test_sent', 'actor_id' => $user->id, 'service' => $serviceName]);
             } catch (Throwable $e) {
                 $failure = $serviceName === NotificationMethods::Mail->value ? \App\Services\Mail\MailDeliveryFailure::describe($e) : ['error_type' => $e::class];
-                \Illuminate\Support\Facades\Log::error('Wysyłka testowego powiadomienia nie powiodła się.', ['event' => 'notification.test_failed', 'actor_id' => $user->id, 'service' => $serviceName, ...$failure]);
+                $reason = $failure['reason'] ?? 'Usługa powiadomień odrzuciła wiadomość.';
+                $smtp = isset($failure['smtp_reply']) ? ' Kod SMTP: '.$failure['smtp_reply'].'.' : '';
+                \Illuminate\Support\Facades\Log::error('Wysyłka testowego powiadomienia nie powiodła się ('.$serviceName.', konto #'.$user->id.'). '.$reason.$smtp, ['event' => 'notification.test_failed', 'actor_id' => $user->id, 'service' => $serviceName, ...$failure]);
                 $results[$serviceName] = $failure['reason'] ?? app(\App\Logging\RedactSensitiveData::class)->text($e->getMessage());
             }
         }
