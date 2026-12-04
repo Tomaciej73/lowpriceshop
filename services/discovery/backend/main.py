@@ -95,7 +95,7 @@ async def countries() -> list[dict[str, str | int]]:
 @app.get("/api/v1/status", dependencies=[Depends(require_api_key)])
 async def status() -> dict:
     countries = list(COUNTRY_INFO)
-    return {"backend": search_service._backend, "countries": countries,
+    return {"backend": search_service._backend, "countries": countries, "api_only": settings.API_ONLY,
             "browser_channel": settings.BROWSER_CHANNEL,
             "search_timeout_seconds": settings.SEARCH_TIMEOUT,
             "provider_timeout_seconds": settings.REQUEST_TIMEOUT,
@@ -103,7 +103,8 @@ async def status() -> dict:
             "concurrency": settings.MAX_CONCURRENT_SCRAPES,
             "browser_pause": search_service.browser_pause_status(),
             "serper_configured": bool(settings.SERPER_API_KEY), "serpapi_configured": bool(settings.SERPAPI_KEY),
-            "google_sessions": [GoogleSessionStore(settings.BROWSER_STATE_DIR).diagnostics(country) for country in countries]}
+            "google_sessions": [] if settings.API_ONLY else
+                [GoogleSessionStore(settings.BROWSER_STATE_DIR).diagnostics(country) for country in countries]}
 
 
 @app.get("/api/v1/stores/check", dependencies=[Depends(require_api_key)])

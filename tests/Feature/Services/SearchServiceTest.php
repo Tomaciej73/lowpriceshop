@@ -121,6 +121,10 @@ class SearchServiceTest extends TestCase
 
         $service = new SearchService('gateway max');
         $service->getRawResults();
+        $this->assertTrue($service->hasProviderFailure());
+        $this->assertSame([
+            ['provider' => 'searxng', 'status' => 'unavailable', 'results' => 0],
+        ], $service->providerDiagnostics);
 
         $messages = collect($service->getLog())->pluck('message');
 
@@ -130,6 +134,35 @@ class SearchServiceTest extends TestCase
                 && str_contains($message, 'duckduckgo: CAPTCHA')),
             'Expected the search log to surface the unresponsive engines. Got: '.$messages->implode(' | ')
         );
+    }
+
+    public function test_returns_partial_search_results_and_caches_only_a_healthy_response(): void
+    {
+        config(['services.searxng' => ['enabled' => true, 'url' => 'https://searxng.example.test/search']]);
+        $first = ['title' => 'Gateway Max', 'url' => 'https://shop.example.test/p/one'];
+        $second = ['title' => 'Gateway Max', 'url' => 'https://shop.example.test/p/two'];
+        Http::fake([
+            'searxng.example.test/*' => Http::sequence()
+                ->push(['results' => [], 'unresponsive_engines' => [['google', 'CAPTCHA']]])
+                ->push(['results' => [$first], 'unresponsive_engines' => [['google', 'CAPTCHA']]])
+                ->push(['results' => [$first, $second], 'unresponsive_engines' => []]),
+        ]);
+
+        $unavailable = (new SearchService('gateway max'))->getRawResults();
+        $this->assertSame([], $unavailable->getResults()->all());
+        $this->assertTrue($unavailable->hasProviderFailure());
+
+        $partial = (new SearchService('gateway max'))->getRawResults();
+        $this->assertSame([$first], $partial->getResults()->all());
+        $this->assertSame('partial', $partial->providerDiagnostics[0]['status']);
+
+        $healthy = (new SearchService('gateway max'))->getRawResults();
+        $this->assertSame([$first, $second], $healthy->getResults()->all());
+        $this->assertFalse($healthy->hasProviderFailure());
+
+        $cached = (new SearchService('gateway max'))->getRawResults();
+        $this->assertSame([$first, $second], $cached->getResults()->all());
+        Http::assertSentCount(3);
     }
 
     public function test_marks_fetch_errors_with_a_warning_icon()

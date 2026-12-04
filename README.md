@@ -73,6 +73,37 @@ Do pierwszego budowania potrzebny jest internet dla obrazów bazowych (PHP, Node
 
 SearXNG można skonfigurować w ustawieniach panelu. W sieci Compose jego adres to `http://searxng:8080/search`; ustawienia usługi znajdują się w `services/searxng/settings.yml`.
 
+### Wyszukiwanie przez API
+
+Ustaw `DISCOVERY_API_ONLY=true` w `.env`, aby Discovery korzystało z
+istniejącej integracji API. Z kluczem `SERPER_API_KEY` wybierze Serper, a z
+`SERPAPI_KEY` wybierze SerpAPI, gdy klucz Serper jest pusty. Przy obu pustych
+kluczach Discovery zwróci `provider_not_configured`, a aplikacja nadal
+może szukać w źródłach włączonych w preferencjach, takich jak SearXNG.
+Katalog sesji przeglądarki może w tym trybie być pusty.
+
+Oficjalne API Brave można podłączyć przez silnik `braveapi` w SearXNG.
+Skopiuj repozytoryjne `settings.yml` SearXNG do katalogu `.local/`.
+Wskaż kopię przez `SEARXNG_SETTINGS_FILE` w `.env`. W kopii zastąp
+`use_default_settings.engines.remove` poniższą listą `keep_only` i dodaj
+konfigurację silnika z własnym kluczem. Format `json` w `search.formats`
+jest wymagany do komunikacji z aplikacją.
+
+```yaml
+use_default_settings:
+  engines:
+    keep_only:
+      - braveapi
+engines:
+  - name: braveapi
+    engine: braveapi
+    inactive: false
+    api_key: 'KLUCZ_API_BRAVE'
+```
+
+Wyniki SearXNG są adresami do weryfikacji ofert. Zasięg `ALL` w Discovery
+wynika z listy obsługiwanych rynków w `services/discovery/countries.json`.
+
 ## Diagnostyka i rozwój
 
 ```sh

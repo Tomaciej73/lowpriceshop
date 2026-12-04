@@ -352,6 +352,7 @@ class SearchService
         $this->log('Fetching raw search results');
 
         $results = [];
+        $diagnosticsCount = count($this->providerDiagnostics);
 
         // For each page, get the results and merge them into the results array.
         for ($page = 1; $page <= $this->getMaxPages(); $page++) {
@@ -364,8 +365,16 @@ class SearchService
 
         $this->results = $this->results->merge($results);
 
-        $this->log('Found :count result via SearchXNG|Found :count results via SearchXNG', parameters: ['count' => count($results)]);
-        logger()->info('SearXNG zwrócił '.count($results).' wyników wyszukiwania.', ['event' => 'search.provider_completed', 'provider' => 'searxng', 'results' => count($results)]);
+        $degraded = count($this->providerDiagnostics) > $diagnosticsCount;
+        if (! $degraded || $results !== []) {
+            $this->log('Found :count result via SearchXNG|Found :count results via SearchXNG', parameters: ['count' => count($results)]);
+        }
+        logger()->info('Zakończono wyszukiwanie SearXNG.', [
+            'event' => 'search.provider_completed',
+            'provider' => 'searxng',
+            'results' => count($results),
+            'status' => $degraded ? ($results === [] ? 'unavailable' : 'partial') : 'ok',
+        ]);
 
         return $this;
     }
@@ -375,34 +384,47 @@ class SearchService
         if (blank($this->getSearchUrl())) {
             return [];
         }
+
         try {
-            return Cache::remember(
-                $this->getCacheKey('results', $this->searchQuery).':page-'.$page,
-                now()->addMinutes(self::CACHE_TTL_MINS),
-                function () use ($page) {
-                    $settings = self::getSettings();
-                    $request = Http::timeout(max(1, (int) data_get($settings, 'timeout', 15)));
-                    // This is a private backend call. Identify this container, never
-                    // forward a visitor-supplied header or fabricate a loopback IP.
-                    $address = gethostbyname(gethostname());
-                    if (filter_var($address, FILTER_VALIDATE_IP)) {
-                        $request->withHeaders(['X-Real-IP' => $address]);
-                    }
-                    $response = $request
-                        ->get($this->getSearchUrl(), [
-                            'format' => 'json',
-                            'q' => $this->getLookupQuery(),
-                            'pageno' => $page,
-                            'language' => $this->preferences()->get('language'),
-                        ])
-                        ->throw();
+            $key = $this->getRawResultsCacheKey($page);
+            $cached = Cache::get($key);
+            if (is_array($cached)) {
+                return $cached;
+            }
 
-                    $this->logUnresponsiveEngines($response->json('unresponsive_engines', []));
+            $settings = self::getSettings();
+            $request = Http::timeout(max(1, (int) data_get($settings, 'timeout', 15)));
+            // This is a private backend call. Identify this container, never
+            // forward a visitor-supplied header or fabricate a loopback IP.
+            $address = gethostbyname(gethostname());
+            if (filter_var($address, FILTER_VALIDATE_IP)) {
+                $request->withHeaders(['X-Real-IP' => $address]);
+            }
+            $response = $request
+                ->get($this->getSearchUrl(), [
+                    'format' => 'json',
+                    'q' => $this->getLookupQuery(),
+                    'pageno' => $page,
+                    'language' => $this->preferences()->get('language'),
+                ])
+                ->throw();
 
-                    return $response->json('results', []);
-                });
+            $results = $response->json('results');
+            $unresponsiveEngines = $response->json('unresponsive_engines', []);
+            if (! is_array($results) || ! is_array($unresponsiveEngines)) {
+                throw new \UnexpectedValueException('Nieprawidłowa odpowiedź SearXNG.');
+            }
+
+            if ($unresponsiveEngines === []) {
+                Cache::put($key, $results, now()->addMinutes(self::CACHE_TTL_MINS));
+            } else {
+                $this->recordSearxngFailure(count($results));
+                $this->logUnresponsiveEngines($unresponsiveEngines);
+            }
+
+            return $results;
         } catch (Throwable $e) {
-            $this->providerFailed = true;
+            $this->recordSearxngFailure();
             logger()->warning('Nie udało się pobrać wyników z SearXNG.', ['event' => 'search.provider_failed', 'provider' => 'searxng', 'error_type' => $e::class]);
             $this->log(
                 'Error fetching results via SearchXNG: :error',
@@ -411,6 +433,16 @@ class SearchService
         }
 
         return [];
+    }
+
+    private function recordSearxngFailure(int $results = 0): void
+    {
+        $this->providerFailed = true;
+        $this->providerDiagnostics[] = [
+            'provider' => 'searxng',
+            'status' => $results > 0 ? 'partial' : 'unavailable',
+            'results' => $results,
+        ];
     }
 
     /**
@@ -445,10 +477,14 @@ class SearchService
 
     public function flushRawResultsCache(int $page = 1): self
     {
-        $key = $this->getCacheKey('results', $this->searchQuery).':page-'.$page;
-        Cache::forget($key);
+        Cache::forget($this->getRawResultsCacheKey($page));
 
         return $this;
+    }
+
+    private function getRawResultsCacheKey(int $page): string
+    {
+        return $this->getCacheKey('searxng-results', $this->searchQuery).':page-'.$page;
     }
 
     public function filterResults(): self

@@ -25,6 +25,7 @@ class ProductDiscoveryService
             'timeout' => 'the search provider exceeded its time limit',
             'rate_limited' => 'the search provider is rate limiting requests',
             'provider_access_denied' => 'the search provider rejected its API key or permissions',
+            'provider_not_configured' => 'the offer search API is not configured',
             default => 'the search provider is unavailable',
         });
     }

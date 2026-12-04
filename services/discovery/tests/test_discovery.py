@@ -261,6 +261,46 @@ def test_provider_status_is_authenticated_and_does_not_expose_keys(monkeypatch):
         assert "secret-serper" not in response.text
 
 
+def test_api_only_reports_missing_provider_without_opening_a_browser(monkeypatch):
+    from backend.google_session import GoogleSessionStore
+
+    monkeypatch.setattr(settings, "API_ONLY", True)
+    monkeypatch.setattr(settings, "SERPER_API_KEY", None)
+    monkeypatch.setattr(settings, "SERPAPI_KEY", None)
+    monkeypatch.setattr(settings, "API_KEY", "test-key")
+    monkeypatch.setattr(search_service, "_backend", SearchService()._backend)
+
+    def unexpected_call(*args, **kwargs):
+        pytest.fail("API-only mode accessed saved browser state or started a search")
+
+    monkeypatch.setattr(GoogleSessionStore, "diagnostics", unexpected_call)
+    monkeypatch.setattr(search_service, "_search_country", unexpected_call)
+    with TestClient(app) as client:
+        headers = {"X-API-Key": "test-key"}
+        status = client.get("/api/v1/status", headers=headers).json()
+        assert status["backend"] == "unavailable"
+        assert status["api_only"] is True
+        assert status["google_sessions"] == []
+
+        response = client.post("/api/v1/search", headers=headers,
+                               json={"brand": "Fixture", "model": "ABC", "upc": "1234567890123", "countries": ["ALL"]})
+        assert response.status_code == 200
+        result = response.json()
+        assert result["status"] == "unavailable"
+        assert {country["country_code"] for country in result["countries"]} == set(COUNTRY_INFO)
+        assert result["providers"] == [{"provider": "discovery", "status": "provider_not_configured", "results": 0}]
+
+
+def test_api_only_selects_a_configured_provider(monkeypatch):
+    monkeypatch.setattr(settings, "API_ONLY", True)
+    monkeypatch.setattr(settings, "SERPER_API_KEY", None)
+    monkeypatch.setattr(settings, "SERPAPI_KEY", "test-serpapi")
+    assert SearchService()._backend == "serpapi"
+
+    monkeypatch.setattr(settings, "SERPER_API_KEY", "test-serper")
+    assert SearchService()._backend == "serper"
+
+
 def test_provider_status_includes_safe_google_session_diagnostics(tmp_path, monkeypatch):
     from backend.google_session import GoogleSessionStore
     monkeypatch.setattr(settings, "API_KEY", "test-key")

@@ -1256,6 +1256,7 @@
     "the search provider exceeded its time limit": "dostawca wyszukiwania przekroczył limit czasu",
     "the search provider is rate limiting requests": "dostawca wyszukiwania ograniczył liczbę zapytań",
     "the search provider rejected its API key or permissions": "dostawca wyszukiwania odrzucił klucz API lub uprawnienia",
+    "the offer search API is not configured": "nie skonfigurowano API wyszukiwania ofert",
     "the search provider is unavailable": "dostawca wyszukiwania jest niedostępny",
     "The service did not respond in time.": "Usługa nie odpowiedziała w wyznaczonym czasie.",
     "The service address could not be resolved.": "Nie udało się rozpoznać adresu usługi.",

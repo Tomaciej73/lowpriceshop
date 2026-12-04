@@ -45,7 +45,7 @@ class SearchService:
             return "serper"
         if settings.SERPAPI_KEY:
             return "serpapi"
-        return "playwright"
+        return "unavailable" if settings.API_ONLY else "playwright"
 
     def browser_pause_status(self) -> dict[str, Any]:
         from backend.google_session import GoogleSessionStore
@@ -100,6 +100,11 @@ class SearchService:
         if not valid_countries:
             logger.warning("Brak prawidłowych kodów krajów: %s", countries)
             return {}
+
+        if self._backend == "unavailable":
+            if diagnostics is not None:
+                diagnostics.append({"provider": "discovery", "status": "provider_not_configured", "results": 0})
+            return {country: [] for country in valid_countries}
 
         per_country = max(1, min(max_results, 100))
 
@@ -343,6 +348,8 @@ class SearchService:
                 query=q, countries=countries, max_results=max_results,
                 diagnostics=diagnostics, primary_country=primary_country, partial_results=partial_results,
             )
+            if self._backend == "unavailable":
+                return grouped
 
             # Apply post-filters
             filtered_grouped: dict[str, list[dict[str, Any]]] = {}

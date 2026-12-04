@@ -115,6 +115,7 @@ services:
         PYTHON_IMAGE: ${PYTHON_IMAGE}
     environment:
       API_KEY: ${DISCOVERY_API_KEY}
+      API_ONLY: ${DISCOVERY_API_ONLY:-false}
       SERPER_API_KEY: ${SERPER_API_KEY}
       SERPAPI_KEY: ${SERPAPI_KEY}
       REQUEST_TIMEOUT: ${DISCOVERY_PROVIDER_TIMEOUT}
@@ -150,7 +151,12 @@ services:
       GRANIAN_HOST: ${SEARXNG_BIND_ADDRESS}
       SEARXNG_CONTACT_URL: ${SEARXNG_CONTACT_URL}
     volumes:
-      - ./services/searxng/settings.yml:/etc/searxng/settings.yml:ro
+      - type: bind
+        source: ${SEARXNG_SETTINGS_FILE:-./services/searxng/settings.yml}
+        target: /etc/searxng/settings.yml
+        read_only: true
+        bind:
+          create_host_path: false
       - ./services/searxng/limiter.toml:/etc/searxng/limiter.toml:ro
     ports:
       - "${APP_BIND_HOST}:${SEARXNG_PORT}:8080"

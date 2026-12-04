@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     SERPER_API_KEY: str | None = None
     SERPAPI_KEY: str | None = None
     API_KEY: str | None = None
+    API_ONLY: bool = False
     COUNTRIES_FILE: str | None = None
     STORES_FILE: str | None = None
     LOG_LEVEL: str = "INFO"
@@ -25,9 +26,9 @@ class Settings(BaseSettings):
     BROWSER_CHANNEL: str = "chromium"
     BROWSER_CHALLENGE_COOLDOWN_SECONDS: int = Field(default=900, ge=0)
 
-    @field_validator("REQUEST_TIMEOUT", "SEARCH_TIMEOUT", "COUNTRY_TIMEOUT", "MAX_CONCURRENT_SCRAPES", "BROWSER_CHALLENGE_COOLDOWN_SECONDS", "BROWSER_CHANNEL", mode="before")
+    @field_validator("REQUEST_TIMEOUT", "SEARCH_TIMEOUT", "COUNTRY_TIMEOUT", "MAX_CONCURRENT_SCRAPES", "BROWSER_CHALLENGE_COOLDOWN_SECONDS", "BROWSER_CHANNEL", "API_ONLY", mode="before")
     @classmethod
-    def empty_limit_uses_default(cls, value: object) -> object:
+    def empty_value_uses_default(cls, value: object) -> object:
         # Compose passes an empty string when an older .env lacks a newly added key.
         if isinstance(value, str) and not value.strip():
             raise PydanticUseDefault()
