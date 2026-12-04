@@ -17,6 +17,10 @@ services:
         PHP_IMAGE: ${PHP_IMAGE}
         NODE_IMAGE: ${NODE_IMAGE}
         COMPOSER_IMAGE: ${COMPOSER_IMAGE}
+    networks:
+      - default
+      - database_internal
+      - scraper_control
     ports:
       - "${APP_BIND_HOST}:${APP_PORT}:80"
     volumes:
@@ -57,6 +61,8 @@ services:
         MYSQL_IMAGE: ${MYSQL_IMAGE}
     restart: ${RESTART_POLICY}
     command: --skip-log-bin
+    networks:
+      - database_internal
     environment:
       MYSQL_DATABASE: ${DB_DATABASE}
       MYSQL_USER: ${DB_USERNAME}
@@ -82,6 +88,9 @@ services:
         PYTHON_IMAGE: ${PYTHON_IMAGE}
         API_VERSION: ${APP_VERSION}
         TZ: ${APP_TIMEZONE}
+    networks:
+      - scraper_control
+      - scraper_egress
     environment:
       API_TOKEN: ${SCRAPER_API_TOKEN:?Ustaw SCRAPER_API_TOKEN w pliku .env}
       API_HOST: ${SCRAPER_BIND_ADDRESS}
@@ -145,6 +154,13 @@ services:
       - ./services/searxng/limiter.toml:/etc/searxng/limiter.toml:ro
     ports:
       - "${APP_BIND_HOST}:${SEARXNG_PORT}:8080"
+
+networks:
+  database_internal:
+    internal: true
+  scraper_control:
+    internal: true
+  scraper_egress: {}
 
 volumes:
   storage:
