@@ -39,7 +39,7 @@ enum ScraperService: string implements HasColor, HasDescription, HasLabel
     {
         return match ($this) {
             self::Http => Color::Blue,
-            self::Api => Color::Pink,
+            self::Api => Color::Violet,
         };
     }
 }

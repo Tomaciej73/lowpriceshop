@@ -265,12 +265,13 @@ class SearchResearchTest extends TestCase
 
     public function getPageHtml(string $domain): string
     {
-        return match ($domain) {
-            'www.apple.com' => $this->getFixture('AutoCreateStore/basic-meta.html'),
-            'www.amazon.com' => $this->getFixture('AutoCreateStore/unstructured-regex-1.html'),
-            'www.walmart.com' => $this->getFixture('AutoCreateStore/unstructured-selector-1.html'),
-            default => '<html><body>foo</body></html>',
-        };
+        if (! in_array($domain, ['www.apple.com', 'www.amazon.com', 'www.walmart.com'], true)) {
+            return '<html><body>foo</body></html>';
+        }
+        return '<html><script type="application/ld+json">'.json_encode([
+            '@type' => 'Product', 'name' => 'AirPods', 'image' => 'https://'.$domain.'/image.jpg',
+            'offers' => ['@type' => 'Offer', 'price' => '35.00', 'priceCurrency' => 'USD', 'availability' => 'https://schema.org/InStock'],
+        ]).'</script></html>';
     }
 
     protected function getSearchService(): SearchService

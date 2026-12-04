@@ -274,6 +274,7 @@ class ProductUrlStats extends BaseWidget implements HasActions, HasForms
             ->color('gray')
             ->icon('heroicon-o-shopping-bag')
             ->outlined(false)
-            ->url(fn ($arguments) => $arguments['url']);
+            ->url(fn ($arguments) => $arguments['url'])
+            ->openUrlInNewTab();
     }
 }

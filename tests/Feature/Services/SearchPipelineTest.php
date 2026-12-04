@@ -30,7 +30,9 @@ class SearchPipelineTest extends TestCase
         $this->app->bind(SearchService::class, fn ($app, $args) => new class($args['query'] ?? null) extends SearchService {
             protected function getHydratedResultData(array $result): array
             {
-                return ['price' => 129.99, 'image' => null, 'strategies' => [], 'html' => '<html>test product</html>'];
+                return ['price' => 129.99, 'title' => $this->searchQuery, 'image' => null, 'strategies' => [], 'html' => '<html>test product</html>',
+                    'verified_offer' => true, 'availability' => 'in_stock', 'price_currency' => 'PLN', 'verified_at' => now(),
+                    'verification_version' => \App\Services\SearchOfferVerifier::VERSION];
             }
         });
     }

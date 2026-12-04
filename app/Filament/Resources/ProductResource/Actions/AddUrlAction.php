@@ -70,7 +70,7 @@ class AddUrlAction extends Action
 
         $this->color('gray');
 
-        $this->keyBindings(['mod+a']);
+        // Ctrl+A belongs to text selection, including inside the edit form.
 
         $this->action(function (array $data): void {
 

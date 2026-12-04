@@ -134,9 +134,28 @@ html:not(.dark) input:checked + label.fi-btn-color-primary {
 
 @media screen and (max-width: 639.98px) {
     .fi-main {
-        padding-bottom: 3rem;
+        padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+    }
+
+    // Keep a single visible submit action, while retaining the footer shortcut.
+    .fi-page:has(.fi-header .pb-phone-only) > section > .fi-page-content > form > .fi-form-actions,
+    .fi-page:has(.fi-header .pb-phone-only) form#form > .fi-form-actions {
+        display: none;
     }
 }
+
+// A 16px remove icon can retain its drawing while the touch target is larger.
+.choices .choices__list--single .choices__button,
+.choices .choices__list--multiple .choices__button {
+    min-width: 28px;
+    min-height: 28px;
+    background-size: 10px;
+}
+
+html:not(.dark) .fi-badge.fi-color-success {
+    color: rgb(var(--success-700));
+}
+
 
 
 

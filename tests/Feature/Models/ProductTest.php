@@ -372,7 +372,7 @@ class ProductTest extends TestCase
         $this->assertEquals(2.0, $updatedHistory[$url->id]->last());
     }
 
-    public function test_price_history_with_single_price_extended_back_one_day()
+    public function test_single_observation_keeps_its_real_date_without_an_invented_previous_day()
     {
         $product = $this->createOneProductWithUrlAndPrices(prices: [20]);
         $url = $product->urls->first();
@@ -380,7 +380,8 @@ class ProductTest extends TestCase
         $history = $product->getPriceHistory();
         $this->assertCount(1, $history);
         $this->assertArrayHasKey($url->id, $history);
-        $this->assertCount(2, $history[$url->id]);
+        $this->assertCount(1, $history[$url->id]);
+        $this->assertEquals($url->prices()->first()->created_at->toDateString(), $history[$url->id]->keys()->first());
         $this->assertEquals(20.0, $history[$url->id]->first());
     }
 

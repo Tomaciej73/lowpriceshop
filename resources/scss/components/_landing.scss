@@ -55,11 +55,11 @@
 .landing-feature-icon--green { color: #047857; background: #ecfdf5; }
 .landing-feature-icon--violet { color: #6d28d9; background: #f5f3ff; }
 .landing-feature-grid h3, .landing-steps h3 { margin: 0 0 10px; font-size: 17px; font-weight: 700; line-height: 1.4; letter-spacing: -.015em; }
-.landing-feature-grid p, .landing-steps p { margin: 0; color: #64748b; font-size: 14px; line-height: 1.8; }
+.landing-feature-grid p, .landing-steps p { margin: 0; color: #475569; font-size: 14px; line-height: 1.8; }
 .landing-how { padding-block: 64px; border-block: 1px solid #e7edf5; background: #f2f6fc; scroll-margin-top: 24px; }
 .landing-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 35px; margin: 34px 0 0; padding: 0; list-style: none; }
 .landing-steps li { display: flex; gap: 17px; }
-.landing-step-number { padding-top: 1px; color: #94a3b8; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.landing-step-number { padding-top: 1px; color: #475569; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .landing-bottom { display: flex; align-items: center; justify-content: space-between; gap: 32px; padding-block: 76px; }
 .landing-bottom h2 { font-size: clamp(25px, 2.5vw, 32px); }
 .landing-bottom p { margin: 14px 0 0; color: #64748b; font-size: 14px; line-height: 1.7; }

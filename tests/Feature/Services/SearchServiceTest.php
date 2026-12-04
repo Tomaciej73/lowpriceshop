@@ -34,6 +34,9 @@ class SearchServiceTest extends TestCase
 
                 return [
                     'price' => $price,
+                    'title' => 'Laptop',
+                    'verified_offer' => $price !== null, 'availability' => 'in_stock', 'price_currency' => 'PLN',
+                    'verified_at' => now(), 'verification_version' => \App\Services\SearchOfferVerifier::VERSION,
                     'image' => null,
                     'strategies' => [],
                     'is_product_page' => null,
@@ -65,7 +68,6 @@ class SearchServiceTest extends TestCase
 
         $this->assertSame([
             'https://example.com/priced-1',
-            'https://example.com/no-price',
             'https://example.com/priced-2',
         ], $service->results->pluck('url')->all());
 
@@ -154,7 +156,7 @@ class SearchServiceTest extends TestCase
         // The final log entry becomes the collapsed-log headline the user sees.
         $headline = collect($service->getLog())->last();
 
-        $this->assertStringContainsString('No results', $headline['message']);
+        $this->assertStringContainsString('No verified available offers', $headline['message']);
         $this->assertSame(Icons::Warning->value, data_get($headline, 'data.icon'));
     }
 
@@ -176,6 +178,8 @@ class SearchServiceTest extends TestCase
             {
                 return [
                     'price' => 100.0,
+                    'title' => 'Laptop', 'verified_offer' => true, 'availability' => 'in_stock', 'price_currency' => 'PLN',
+                    'verified_at' => now(), 'verification_version' => \App\Services\SearchOfferVerifier::VERSION,
                     'image' => null,
                     'strategies' => [],
                     'is_product_page' => null,

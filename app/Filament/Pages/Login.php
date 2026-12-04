@@ -20,12 +20,13 @@ class Login extends BaseLogin
 
     protected function getEmailFormComponent(): Component
     {
-        return parent::getEmailFormComponent()->maxLength(config('account_security.email_max'))->rules(AccountRules::emailRules());
+        return parent::getEmailFormComponent()->extraInputAttributes(['tabindex' => 0])
+            ->maxLength(config('account_security.email_max'))->rules(AccountRules::emailRules());
     }
 
     protected function getPasswordFormComponent(): Component
     {
-        return parent::getPasswordFormComponent()->maxLength(config('account_security.password_max'))
+        return parent::getPasswordFormComponent()->extraInputAttributes(['tabindex' => 0])->maxLength(config('account_security.password_max'))
             ->hint(new HtmlString(view('filament.pages.auth.password-reset-link')->render()));
     }
 

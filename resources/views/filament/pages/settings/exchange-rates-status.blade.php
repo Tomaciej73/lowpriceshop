@@ -22,7 +22,7 @@
         <p class="mb-3 text-gray-500 dark:text-gray-400">
             {{ __('Currencies come from your saved store settings, including stores without products. Prices are converted to :currency.', ['currency' => $target]) }}
         </p>
-        <div class="overflow-x-auto">
+        <div class="overflow-x-auto" tabindex="0" role="region" aria-label="{{ __('Exchange rates in use') }}">
         <table class="w-full text-left">
             <thead class="text-gray-500 dark:text-gray-400">
                 <tr>

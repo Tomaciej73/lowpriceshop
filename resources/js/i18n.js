@@ -15,6 +15,8 @@ export function localizeSelect(select) {
         const itemTemplate = select._templates.item;
         select._templates.item = (...args) => {
             const item = itemTemplate(...args);
+            // Selected chips are values, not options in the popup listbox.
+            if (item.getAttribute('role') !== 'option') item.removeAttribute('aria-selected');
             const button = item.querySelector('button[data-button]');
             if (button) {
                 const label = Array.from(item.childNodes)
@@ -28,4 +30,9 @@ export function localizeSelect(select) {
         localizedSelects.add(select);
     }
     select._renderItems();
+    const input = select.input?.element;
+    if (input?.type === 'search' && input.getAttribute('role') === 'textbox') {
+        input.removeAttribute('role');
+        input.removeAttribute('aria-autocomplete');
+    }
 }

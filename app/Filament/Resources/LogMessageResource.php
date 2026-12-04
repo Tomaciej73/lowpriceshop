@@ -75,8 +75,8 @@ class LogMessageResource extends Resource
                     ->formatStateUsing(fn ($state): string => app(\App\Services\Diagnostics\AuditPresentation::class)->statusLabel($state))
                     ->color(fn ($state): string => match ($state) { 'succeeded' => 'success', 'failed' => 'danger', 'rejected', 'blocked' => 'warning', default => 'gray' })
                     ->toggleable(),
-                TextColumn::make('context.delivery_id')->label(__('Delivery reference'))->toggleable(),
-                TextColumn::make('context.request_id')->label(__('Request reference'))->limit(14)->copyable()->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('context.delivery_id')->label(__('Delivery reference'))->placeholder('-')->toggleable(),
+                TextColumn::make('context.request_id')->label(__('Request reference'))->placeholder('-')->limit(14)->copyable()->toggleable(isToggledHiddenByDefault: true),
             ])
             ->paginated(AdminPanelProvider::DEFAULT_PAGINATION)
             ->filters([

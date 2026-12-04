@@ -134,7 +134,7 @@ class ProductStats extends Widget
     public static function categoryHeading(\Illuminate\Support\Collection $tags): string
     {
         return $tags->isEmpty()
-            ? 'Uncategorized'
+            ? __('Uncategorized')
             : $tags->sortBy('name')->pluck('name')->implode(', ');
     }
 

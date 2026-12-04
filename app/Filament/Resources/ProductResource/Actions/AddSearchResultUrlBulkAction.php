@@ -3,10 +3,15 @@
 namespace App\Filament\Resources\ProductResource\Actions;
 
 use App\Actions\CreateProductAction;
+use App\Actions\CreateStoreAction;
 use App\Enums\Icons;
 use App\Models\Product;
 use App\Models\Url;
 use App\Models\UrlResearch;
+use App\Models\Store;
+use App\Services\AutoCreateStore;
+use App\Services\SearchOfferVerifier;
+use Filament\Notifications\Notification;
 use Exception;
 use Filament\Actions\Concerns\CanCustomizeProcess;
 use Filament\Tables\Actions\BulkAction;
@@ -38,11 +43,34 @@ class AddSearchResultUrlBulkAction extends BulkAction
         $this->action(function (): void {
             $searchQuery = $this->searchQuery;
             $product = $this->product;
+            $succeeded = false;
 
-            $this->process(static function (Collection $records) use ($searchQuery, &$product) {
+            $this->process(static function (Collection $records) use ($searchQuery, &$product, &$succeeded) {
                 $image = null;
+                $createdProduct = false;
 
                 if ($records->isEmpty()) {
+                    return;
+                }
+
+                // Stock can change while the result table is open. Do not trust a
+                // checked checkbox or a previous cached price at the point of adding.
+                $records = $records->filter(function (UrlResearch $record) use ($searchQuery): bool {
+                    try {
+                        $verified = app(SearchOfferVerifier::class)->verifyUrl($record->url);
+                        $record->fill(\Illuminate\Support\Arr::only($verified, [
+                            'title', 'price', 'price_currency', 'availability', 'verified_offer',
+                            'verified_at', 'verification_version', 'verification_reason', 'strategies', 'image', 'product_identifiers',
+                        ]))->save();
+                        return $record->verified_offer && app(SearchOfferVerifier::class)->matchesQuery((string) $searchQuery, (string) $record->title, $record->product_identifiers ?? []);
+                    } catch (\Throwable $error) {
+                        $record->update(['verified_offer' => false, 'verification_reason' => 'recheck_failed']);
+                        logger()->warning('Nie potwierdzono oferty przed dodaniem produktu.', ['event' => 'search.offer_recheck_failed', 'url_id' => $record->id, 'error_type' => $error::class]);
+                        return false;
+                    }
+                });
+                if ($records->isEmpty()) {
+                    Notification::make()->title(__('No available offers could be confirmed. Please search again.'))->warning()->send();
                     return;
                 }
 
@@ -52,6 +80,7 @@ class AddSearchResultUrlBulkAction extends BulkAction
                         $product = call_user_func(new CreateProductAction, [
                             'title' => $searchQuery,
                         ]);
+                        $createdProduct = true;
                     } catch (Exception $e) {
                         logger()->error('Nie udało się utworzyć produktu z wyszukiwania: '.$e->getMessage(), [
                             'search_query' => $searchQuery,
@@ -62,12 +91,18 @@ class AddSearchResultUrlBulkAction extends BulkAction
                 }
 
                 /** @pun-ignore-next-line analyse/types/argument */
-                $records->each(function (UrlResearch $result) use ($product, &$image) {
+                $records->each(function (UrlResearch $result) use ($product, &$image, &$succeeded) {
                     try {
+                        if (! Store::query()->domainFilter((string) parse_url($result->url, PHP_URL_HOST))->exists()) {
+                            $attributes = AutoCreateStore::buildAttributes($result->url, $result->strategies, auth()->id());
+                            data_set($attributes, 'settings.locale_settings.currency', $result->price_currency);
+                            (new CreateStoreAction)($attributes);
+                        }
                         // Create url and pass the product id and user id.
                         $url = Url::createFromUrl($result->url, $product->getKey(), auth()->id(), true);
 
                         if ($url) {
+                            $succeeded = true;
                             // Set the product image to the first url that has an image.
                             $resultImage = data_get($result->toArray(), 'image');
                             if (! empty($resultImage) && empty($image)) {
@@ -82,16 +117,27 @@ class AddSearchResultUrlBulkAction extends BulkAction
                     }
                 });
 
+                if (! $succeeded) {
+                    if ($createdProduct) {
+                        $product->delete();
+                        $product = null;
+                    }
+                    Notification::make()->title(__('The offers could not be added. Please try again.'))->danger()->send();
+                    return;
+                }
+
                 if ($image && empty($product->image)) {
                     $product->update(['image' => $image]);
                 }
             });
 
-            if ($product) {
+            if ($product && $succeeded) {
                 $this->redirect($product->view_url);
             }
 
-            $this->success();
+            if ($product && $succeeded) {
+                $this->success();
+            }
         });
 
         $this->deselectRecordsAfterCompletion();

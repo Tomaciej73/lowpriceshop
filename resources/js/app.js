@@ -1,7 +1,24 @@
 import pbChart from "./pbChart.js";
 import { translate, localizeSelect } from './i18n.js';
+import { labelTableHeaders } from './tableAccessibility.js';
 window.pbChart = pbChart;
 window.localizeSelect = localizeSelect;
+
+const globalSearchPlaceholders = new WeakMap();
+const narrowSearch = window.matchMedia('(max-width: 639px)');
+function adaptGlobalSearch() {
+    for (const input of document.querySelectorAll('.fi-global-search-field input')) {
+        const locale = document.documentElement.lang;
+        const full = globalSearchPlaceholders.get(input) ?? {};
+        if (input.placeholder !== translate('Search…')) full[locale] = input.placeholder;
+        globalSearchPlaceholders.set(input, full);
+        if (!input.hasAttribute('aria-label') && full[locale]) input.setAttribute('aria-label', full[locale]);
+        input.placeholder = narrowSearch.matches ? translate('Search…') : (full[locale] ?? input.placeholder);
+    }
+}
+narrowSearch.addEventListener('change', adaptGlobalSearch);
+document.addEventListener('DOMContentLoaded', adaptGlobalSearch);
+document.addEventListener('ui-locale-updated', adaptGlobalSearch);
 
 window.accountEmailChallenge = (seconds) => ({
     remaining: Number(seconds) || 0,
@@ -81,7 +98,21 @@ function delaySortableTouchDrags() {
 delaySortableTouchDrags();
 document.addEventListener('alpine:init', delaySortableTouchDrags);
 
+// A new phone session should show the page, with navigation available on demand.
+// Do this once per full page load; locale commits preserve the user's menu state.
+document.addEventListener('alpine:initialized', () => {
+    labelTableHeaders();
+    if (window.matchMedia('(max-width: 1023px)').matches) window.Alpine.store('sidebar')?.close();
+});
+document.addEventListener('DOMContentLoaded', () => labelTableHeaders());
+
 document.addEventListener('livewire:init', () => {
+    let headerLabelsPending = false;
+    Livewire.hook('morph.updated', () => {
+        if (headerLabelsPending) return;
+        headerLabelsPending = true;
+        requestAnimationFrame(() => { headerLabelsPending = false; labelTableHeaders(); adaptGlobalSearch(); });
+    });
     let refreshingExpiredSession = false;
     Livewire.on('ui-locale-changed', async ({ locale }) => {
         if (! ['pl', 'en'].includes(locale)) return;

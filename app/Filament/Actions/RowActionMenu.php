@@ -18,6 +18,9 @@ class RowActionMenu
     {
         return ActionGroup::make($actions)
             ->label(__('Actions'))
+            ->extraAttributes(fn ($record): array => ['aria-label' => __('Actions for :name', [
+                'name' => $record?->getAttribute('name') ?? $record?->getAttribute('title') ?? '#'.$record?->getKey(),
+            ])])
             ->icon('heroicon-m-ellipsis-horizontal')
             ->color('gray');
     }

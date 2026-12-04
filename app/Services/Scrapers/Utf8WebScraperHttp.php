@@ -18,6 +18,13 @@ use Jez500\WebScraperForLaravel\WebScraperHttp;
  */
 class Utf8WebScraperHttp extends WebScraperHttp
 {
+    protected ?int $responseStatus = null;
+
+    public function getResponseStatus(): ?int
+    {
+        return $this->responseStatus;
+    }
+
     /**
      * Error statuses whose page is still parsed: a removed product's page is how the
      * soft 404 check marks it discontinued.
@@ -29,6 +36,7 @@ class Utf8WebScraperHttp extends WebScraperHttp
         $request = function (): ?string {
             try {
                 $response = app(PublicHttpClient::class)->get($this->getRequest(), $this->url);
+                $this->responseStatus = $response->status();
 
                 if ($this->isFailedResponse($response)) {
                     $this->errors[] = [

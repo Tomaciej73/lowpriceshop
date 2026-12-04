@@ -1062,24 +1062,8 @@ class Product extends Model
                     // A price saved without a unit price is its own unit price.
                     ->map(fn (Collection $day): mixed => $day->last()->{$priceColumn} ?? $day->last()->price);
 
-                // If only one price, extend back one day.
-                if ($storeHistory->count() === 1) {
-                    $storeHistory = $this->extendSinglePriceHistory($storeHistory);
-                }
-
                 return [$storeId => $storeHistory->sortKeys()];
             });
-    }
-
-    /**
-     * If we only have one price history, extend it back one day.
-     */
-    protected function extendSinglePriceHistory(Collection $history): Collection
-    {
-        return $history->put(
-            Carbon::parse($history->keys()->first())->subDay()->toDateString(),
-            $history->values()->first()
-        );
     }
 
     /**

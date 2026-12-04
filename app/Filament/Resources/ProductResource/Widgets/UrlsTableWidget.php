@@ -62,8 +62,9 @@ class UrlsTableWidget extends BaseWidget
                         Tables\Columns\TextColumn::make('url')
                             ->label(__('URL'))
                             ->color('gray')
-                            ->formatStateUsing(fn (string $state): HtmlString => new HtmlString('<a href="'.$state.'" title="'.$state.'" target="_blank">'.Str::limit($state, 80).'</a>')
-                            ),
+                            ->url(fn (Url $record) => $record->url)
+                            ->openUrlInNewTab()
+                            ->limit(80),
                     ]),
                     Tables\Columns\TextColumn::make('variant_label')
                         ->label(__('Variant'))

@@ -95,7 +95,7 @@ class Register extends BaseRegister
     protected function getPasswordFormComponent(): Component
     {
         return TextInput::make('password')->label(__('Password'))->password()->revealable()->required()
-            ->rules(AccountRules::passwordRules())->same('passwordConfirmation')
+            ->rules(AccountRules::passwordRules())->same('passwordConfirmation')->validationMessages(['same' => __('The password confirmation does not match.')])
             ->helperText(__('Use :min to :max characters. A longer, unique password is recommended.', ['min' => config('account_security.password_min'), 'max' => config('account_security.password_max')]))
             ->dehydrateStateUsing(fn ($state): string => \Illuminate\Support\Facades\Hash::make($state));
     }
@@ -103,7 +103,7 @@ class Register extends BaseRegister
     protected function getPasswordConfirmationFormComponent(): Component
     {
         return TextInput::make('passwordConfirmation')->label(__('filament-panels::pages/auth/register.form.password_confirmation.label'))->password()->revealable()
-            ->required()->same('password')->dehydrated(false);
+            ->required()->same('password')->validationMessages(['same' => __('The password confirmation does not match.')])->dehydrated(false);
     }
 
     protected function handleRegistration(#[SensitiveParameter] array $data): Model

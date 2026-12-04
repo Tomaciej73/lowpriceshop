@@ -10,6 +10,7 @@ use App\Models\UrlResearch;
 use App\Providers\Filament\AdminPanelProvider;
 use App\Services\Helpers\CurrencyHelper;
 use App\Services\Helpers\IntegrationHelper;
+use App\Services\SearchOfferVerifier;
 use Filament\Forms\Components\TextInput;
 use Filament\Support\Enums\FontWeight;
 use Filament\Tables;
@@ -65,9 +66,9 @@ class CreateViaSearchTable extends BaseWidget
 
         return $table
             ->heading(__('Search results for ":query"', ['query' => e(($prefix ? $prefix.' ' : '').$this->searchQuery)]))
-            ->description($this->product
+            ->description(($this->product
                 ? __('Select the results you want to add to ":title"', ['title' => $this->product->title])
-                : __('Select the results you want to add to a new product'))
+                : __('Select the results you want to add to a new product')).' '.__('Only verified, currently available store offers are shown.'))
             ->query($query)
             ->columns(self::tableColumns())
             ->recordClasses(fn (UrlResearch $record) => empty($record->price) ? 'opacity-50' : '')
@@ -96,8 +97,9 @@ class CreateViaSearchTable extends BaseWidget
                     ->withProduct($this->product),
             ])
             ->emptyStateHeading(fn () => __('No results found for ":query"', ['query' => $this->searchQuery]))
-            ->emptyStateDescription(fn () => __('Unable to parse any prices from results'))
-            ->checkIfRecordIsSelectableUsing(fn (UrlResearch $record): bool => ! empty($record->price));
+            ->emptyStateDescription(fn () => __('No matching store offers with confirmed availability were found. Comparison sites, articles and unverified pages are omitted.'))
+            ->checkIfRecordIsSelectableUsing(fn (UrlResearch $record): bool => $record->verified_offer
+                && $record->availability === 'in_stock' && filled($record->price));
     }
 
     public function reRenderTable(?string $searchQuery): void
@@ -123,12 +125,11 @@ class CreateViaSearchTable extends BaseWidget
                     Tables\Columns\TextColumn::make('title')
                         ->label(__('Title'))
                         ->weight(FontWeight::Bold)
-                        ->url(fn (UrlResearch $record) => $record->url),
+                        ->formatStateUsing(fn (string $state, UrlResearch $record): HtmlString => self::offerLink($record->url, $state)),
                     Tables\Columns\TextColumn::make('url')
                         ->label(__('Url'))
                         ->color('gray')
-                        ->formatStateUsing(fn (string $state): HtmlString => new HtmlString('<a href="'.$state.'" title="'.$state.'" target="_blank">'.Str::limit($state, 80).'</a>')
-                        ),
+                        ->formatStateUsing(fn (string $state): HtmlString => self::offerLink($state, Str::limit($state, 80))),
                 ])->extraAttributes(['class' => 'w-xl']),
 
                 Tables\Columns\Layout\Stack::make([
@@ -137,15 +138,23 @@ class CreateViaSearchTable extends BaseWidget
                         ->label(__('Price'))
                         ->weight(FontWeight::Bold)
                         ->formatStateUsing(fn (?float $state, UrlResearch $record): HtmlString => new HtmlString(
-                            empty($state) ? e(__('No price')) : CurrencyHelper::toString($state, locale: $record->store?->locale, iso: $record->store?->currency)
+                            empty($state) ? e(__('No price')) : CurrencyHelper::toString($state, locale: $record->store?->locale, iso: $record->price_currency ?? $record->store?->currency)
                         ))
                         ->extraAttributes(['class' => 'md:text-right md:justify-end']),
+
+                    Tables\Columns\TextColumn::make('availability')
+                        ->label(__('Availability'))
+                        ->formatStateUsing(fn () => __('In stock'))
+                        ->badge()->color('success'),
+                    Tables\Columns\TextColumn::make('verified_at')
+                        ->label(__('Availability checked'))
+                        ->since(),
 
                     Tables\Columns\TextColumn::make('store.name')
                         ->label(__('Store'))
                         ->color('gray')
                         ->formatStateUsing(fn (string $state): HtmlString => new HtmlString(
-                            $state ?: e(__('Add store'))
+                            filled($state) ? e($state) : e(__('Add store'))
                         ))
                         ->extraAttributes(['class' => 'md:text-right md:justify-end']),
 
@@ -160,5 +169,10 @@ class CreateViaSearchTable extends BaseWidget
     {
         $this->getTableRecords()->fresh();
         $this->resetTable();
+    }
+
+    private static function offerLink(string $url, string $label): HtmlString
+    {
+        return new HtmlString('<a href="'.e($url).'" title="'.e($label).'" target="_blank" rel="noopener noreferrer">'.e($label).'</a>');
     }
 }

@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Services\Helpers\IntegrationHelper;
 use App\Services\ScrapeUrl;
 use App\Services\SearchService;
+use App\Services\SearchOfferVerifier;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -32,6 +33,10 @@ class UrlResearch extends Model
         'strategies' => 'array',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
+        'verified_offer' => 'boolean',
+        'verified_at' => 'datetime',
+        'verification_version' => 'integer',
+        'product_identifiers' => 'array',
     ];
 
     /**
@@ -70,7 +75,23 @@ class UrlResearch extends Model
 
         $urls = $service->getCachedResultUrls();
 
-        return $query->whereIn('url', $urls);
+        $urls = array_values(array_filter($urls, fn ($url) => is_string($url) && app(SearchOfferVerifier::class)->permitsUrl($url)));
+        // Verification rows are shared across queries. A later scrape can change
+        // a variant/title at the same URL, so re-check query identity on display.
+        $ids = static::query()->whereIn('url', $urls)->verifiedAvailable()
+            ->get(['id', 'title', 'product_identifiers'])
+            ->filter(fn (self $row): bool => app(SearchOfferVerifier::class)->matchesQuery($searchQuery, (string) $row->title, $row->product_identifiers ?? []))
+            ->modelKeys();
+
+        return $query->whereKey($ids)->verifiedAvailable();
+    }
+
+    public function scopeVerifiedAvailable(Builder $query): Builder
+    {
+        return $query->where('verified_offer', true)
+            ->where('verification_version', SearchOfferVerifier::VERSION)
+            ->where('availability', 'in_stock')
+            ->where('verified_at', '>', now()->subSeconds(max(1, (int) config('search_offers.verification_ttl_seconds'))));
     }
 
     public function scopeSetFilters(Builder $query, array $filters): Builder

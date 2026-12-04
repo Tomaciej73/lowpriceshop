@@ -27,7 +27,12 @@ updates.update({key: defaults[key] for key in release_keys})
 for key in ('APP_USER_PASSWORD', 'DB_PASSWORD', 'MYSQL_ROOT_PASSWORD', 'DISCOVERY_API_KEY', 'SEARXNG_SECRET', 'SCRAPER_API_TOKEN'):
     if not values.get(key, '').strip().strip('\"').strip("'"):
         updates[key] = secrets.token_urlsafe(32)
-https = urlparse(values.get('APP_URL', defaults['APP_URL']).strip('\"').strip("'")).scheme == 'https'
+origin = values.get('APP_URL', defaults['APP_URL']).strip('\"').strip("'").strip()
+if '://' not in origin:
+    environment = values.get('APP_ENV', defaults.get('APP_ENV', 'production')).strip('\"').strip("'")
+    origin = ('http://' if environment in ('local', 'testing') else 'https://') + origin
+    updates['APP_URL'] = origin
+https = urlparse(origin).scheme.lower() == 'https'
 updates['SESSION_SECURE_COOKIE'] = 'true' if https else 'false'
 if values.get('TRUSTED_PROXIES', '').strip().strip('\"').strip("'") in ('', '*', 'REMOTE_ADDR'):
     updates['TRUSTED_PROXIES'] = ''

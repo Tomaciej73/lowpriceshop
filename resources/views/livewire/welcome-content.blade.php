@@ -7,7 +7,7 @@
 <div data-app-name="{{ config('app.name') }}">
     <a class="landing-skip" href="#main">{{ __('Skip to content') }}</a>
     <header class="landing-header landing-container">
-        <a class="landing-brand" href="{{ route('home') }}" aria-label="{{ __('Home page') }}">
+        <a class="landing-brand" href="{{ route('home') }}" aria-label="{{ __(':name home page', ['name' => config('app.name')]) }}">
             @include('filament.logo')
         </a>
         <nav class="landing-nav" aria-label="{{ __('Main navigation') }}">

@@ -134,7 +134,7 @@
                     type="button"
                     class="pb-btn-neutral pb-card__listings"
                     aria-haspopup="dialog"
-                    aria-label="{{ trans_choice('Compare :count listing for :title|Compare :count listings for :title', $card->listingCount, ['count' => $card->listingCount, 'title' => $product->title]) }}"
+                    aria-label="{{ trans_choice(':count listing|:count listings', $card->listingCount, ['count' => $card->listingCount]) }} - {{ trans_choice('Compare :count listing for :title|Compare :count listings for :title', $card->listingCount, ['count' => $card->listingCount, 'title' => $product->title]) }}"
                 >
                     <x-filament::icon icon="heroicon-m-queue-list" class="h-4 w-4" />{{ trans_choice(':count listing|:count listings', $card->listingCount, ['count' => $card->listingCount]) }}
                 </button>

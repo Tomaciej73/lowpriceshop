@@ -67,6 +67,7 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        \App\Support\ApplicationOrigin::apply();
         \Filament\Notifications\Notification::configureUsing(fn ($notification) => $notification->duration((int) config('cenowiec.toast_duration_ms')));
         \App\Services\Diagnostics\DiagnosticEvents::register();
         Mail::extend('smtp', fn (array $config) => app(SmtpTransportFactory::class)->create($config));
@@ -110,6 +111,8 @@ class AppServiceProvider extends ServiceProvider
         // Filament builds a label from the field name when a field has none.
         // Translate those labels too.
         Field::configureUsing(fn (Field $field) => $field->translateLabel());
+        \Filament\Forms\Components\RichEditor::configureUsing(fn ($field) => $field
+            ->extraInputAttributes(fn ($component): array => ['aria-label' => $component->getLabel()]));
         \Filament\Forms\Components\Select::configureUsing(fn ($field) => $field->extraAlpineAttributes([
             'x-init' => '$nextTick(() => window.localizeSelect($data.select))',
             'x-on:ui-locale-updated.window' => 'window.localizeSelect($data.select)',

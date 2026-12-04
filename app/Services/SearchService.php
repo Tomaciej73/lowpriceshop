@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Dto\ProductResearchUrlDto;
 use App\Enums\Icons;
 use App\Models\ProductSource;
 use App\Models\Store;
@@ -146,7 +145,7 @@ class SearchService
     {
         if ($this->results->isEmpty()) {
             return $this->log(
-                'No results found for ":query". The search service may be unavailable - expand the log for details.',
+                'No verified available offers found for ":query". Expand the log for details.',
                 ['icon' => Icons::Warning->value], ['query' => $searchQuery]
             );
         }
@@ -337,12 +336,16 @@ class SearchService
         $this->results = $this->results->filter(function ($result) use (&$usedUrls) {
             $url = data_get($result, 'url');
 
+            if (! is_string($url) || ! app(SearchOfferVerifier::class)->permitsUrl($url)) {
+                return false;
+            }
+
             if (in_array($url, $usedUrls)) {
                 return false;
             }
 
             $usedUrls[] = $url;
-            $extension = pathinfo($url, PATHINFO_EXTENSION);
+            $extension = strtolower(pathinfo((string) parse_url($url, PHP_URL_PATH), PATHINFO_EXTENSION));
 
             return empty($extension) || ! in_array($extension, $this->ignoredExtensions);
         })->values();
@@ -403,11 +406,14 @@ class SearchService
             $logArgs = collect($result)->only(['title', 'url', 'domain'])->all();
             $cachedResult = $existing->get($result['url']);
 
-            if ($cachedResult) {
+            $ttl = max(1, (int) config('search_offers.verification_ttl_seconds'));
+            if ($cachedResult && $cachedResult->verification_version === SearchOfferVerifier::VERSION
+                && $cachedResult->verified_at?->gt(now()->subSeconds($ttl))) {
                 $this->log('Using cache ":title" (:domain)', ['subtitle' => $result['url'], 'icon' => Icons::Database->value], $logArgs);
 
                 $result = array_merge($result, Arr::only($cachedResult->toArray(), [
-                    'html', 'image', 'price', 'store_id', 'strategies', 'execution_time',
+                    'html', 'title', 'image', 'price', 'store_id', 'strategies', 'execution_time',
+                    'verified_offer', 'availability', 'price_currency', 'verified_at', 'verification_version', 'verification_reason', 'product_identifiers',
                 ]));
             } else {
                 $timeStart = microtime(true);
@@ -416,7 +422,7 @@ class SearchService
                 try {
                     $result = array_merge($result, $this->getHydratedResultData($result));
 
-                    if (! empty($result['price'])) {
+                    if (! empty($result['verified_offer'])) {
                         $this->replaceLastLogEntry('Price found ":title" (:domain)', ['icon' => Icons::Success->value], $logArgs);
                     } else {
                         $this->replaceLastLogEntry('No Price found ":title" (:domain)', ['icon' => Icons::Warning->value], $logArgs);
@@ -443,7 +449,20 @@ class SearchService
             $hydratedResults->push($result);
             $this->persistUrlResearchResult($result);
 
-            if (empty($result['price'])) {
+            $matches = app(SearchOfferVerifier::class)->matchesQuery((string) $this->searchQuery, (string) ($result['title'] ?? ''), $result['product_identifiers'] ?? []);
+            if (empty($result['verified_offer']) || ! $matches) {
+                $this->log('Rejected offer: :reason', ['icon' => Icons::Warning->value], [
+                    'reason' => UiMessage::token(match ($matches ? ($result['verification_reason'] ?? 'unconfirmed') : 'different_product') {
+                        'unavailable' => 'The product is unavailable.',
+                        'unknown_availability' => 'The store did not confirm availability.',
+                        'different_product' => 'The product model or variant does not match.',
+                        'fetch_failed' => 'The offer page could not be verified.',
+                        'aggregate_or_multiple_offers', 'ambiguous_product' => 'The page contains multiple offers or variants.',
+                        'non_offer_page', 'excluded_url', 'excluded_or_empty' => 'This page is not a direct store offer.',
+                        default => 'The product price or currency could not be confirmed.',
+                    }),
+                ]);
+                $hydratedResults->pop();
                 continue;
             }
 
@@ -465,15 +484,7 @@ class SearchService
 
     protected function getHydratedResultData(array $result): array
     {
-        $dto = new ProductResearchUrlDto(url: $result['url'], cached: true);
-
-        return [
-            'price' => $dto->getPrice(),
-            'image' => $dto->getImage(),
-            'strategies' => $dto->getStrategies(),
-            'is_product_page' => $dto->getIsProductPage()->value,
-            'html' => $dto->getHtml(),
-        ];
+        return app(SearchOfferVerifier::class)->verifyUrl($result['url']);
     }
 
     protected function persistUrlResearchResult(array $result): void
@@ -481,6 +492,7 @@ class SearchService
         try {
             $payload = collect($result)->only([
                 'html', 'title', 'image', 'price', 'store_id', 'strategies', 'execution_time',
+                'verified_offer', 'availability', 'price_currency', 'verified_at', 'verification_version', 'verification_reason', 'product_identifiers',
             ])->all();
 
             // Every scraped string can carry a legacy encoding, not just the body.
@@ -545,7 +557,7 @@ class SearchService
 
     protected function getCacheKey(string $type, string $key): string
     {
-        return self::CACHE_KEY.'v2:'.$type.':'.($this->userId ?? 'public').':'.($this->productSource?->id ?? 'all').':'.md5($key);
+        return self::CACHE_KEY.'v3:'.$type.':'.($this->userId ?? 'public').':'.($this->productSource?->id ?? 'all').':'.md5($key);
     }
 
     protected function getInProgressKey(): string
