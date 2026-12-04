@@ -71,6 +71,19 @@ class PanelPrivacyTest extends TestCase
             ->assertJsonPath('icons.0.src', BrandAssets::url('images/icon.png'));
     }
 
+    public function test_manifest_uses_the_configured_locale_without_setting_session_cookies(): void
+    {
+        config()->set('app.locale', 'pl');
+
+        $response = $this->withSession(['ui_locale' => 'en'])->get('/manifest.json')
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/manifest+json')
+            ->assertJsonPath('lang', 'pl');
+
+        $this->assertSame([], $response->headers->getCookies());
+        $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
+    }
+
     public function test_login_preserves_application_session_data(): void
     {
         $user = User::factory()->create();

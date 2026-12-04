@@ -15,10 +15,11 @@ class ManifestController extends Controller
     public function __invoke(Request $request): JsonResponse
     {
         $name = config('app.name');
+        $locale = config()->string('app.locale');
         $domain = parse_url($request->url(), PHP_URL_HOST);
         $iconUrl = BrandAssets::url('images/icon.png');
 
-        return (new JsonResponse([
+        return new JsonResponse([
             'id' => Str::slug(str_replace('.', '-', $domain)),
             'theme_color' => config('cenowiec.theme_color'),
             'background_color' => config('cenowiec.background_color'),
@@ -29,17 +30,14 @@ class ManifestController extends Controller
             'orientation' => 'any',
             'display' => 'standalone',
             'dir' => 'auto',
-            'lang' => app()->getLocale(),
+            'lang' => $locale,
             'name' => $name,
             'short_name' => $name,
-            'description' => __('Price tracking app'),
+            'description' => __('Price tracking app', [], $locale),
             'start_url' => route('filament.admin.pages.home-dashboard', [], false),
-        ]))
-            ->withHeaders([
-                'Pragma' => 'public',
-                'Expires' => gmdate('D, d M Y H:i:s \G\M\T', 886400),
-            ])
-            ->setMaxAge(886400)
-            ->setPublic();
+        ], headers: [
+            'Content-Type' => 'application/manifest+json',
+            'Cache-Control' => 'private, no-store',
+        ]);
     }
 }

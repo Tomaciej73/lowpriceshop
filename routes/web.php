@@ -6,7 +6,7 @@ use App\Http\Middleware\PrivatePanelResponse;
 use App\Http\Middleware\RequireActiveAccount;
 use Illuminate\Support\Facades\Route;
 
-Route::get('manifest.json', ManifestController::class);
+Route::get('manifest.json', ManifestController::class)->withoutMiddleware('web');
 
 Route::view('/', 'welcome')->middleware(PrivatePanelResponse::class)->name('home');
 
