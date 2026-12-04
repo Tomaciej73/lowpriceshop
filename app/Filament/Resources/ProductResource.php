@@ -4,6 +4,7 @@ namespace App\Filament\Resources;
 
 use App\Dto\ProductCardDto;
 use App\Dto\ProductPageDto;
+use App\Dto\VariantFilterDto;
 use App\Enums\Icons;
 use App\Enums\Statuses;
 use App\Filament\Actions\RowActionMenu;
@@ -23,6 +24,7 @@ use App\Http\Middleware\RequireActiveAccount;
 use App\Models\Product;
 use App\Models\Tag;
 use App\Providers\Filament\AdminPanelProvider;
+use App\Rules\PublicHttpUrl;
 use App\Rules\StoreUrl;
 use App\Services\Helpers\CurrencyHelper;
 use Closure;
@@ -97,7 +99,15 @@ class ProductResource extends Resource
             ->label(__('Product URL'))
             ->helperText(__('Paste an offer link. We read the product details and use them to find matching offers in other stores.'))
             ->hintIcon(Icons::Help->value, __('Paste a product URL. If its store is unknown, the enabled Create a store if none matches option attempts to detect the configuration automatically.'))
-            ->rules(fn (Get $get): array => [StoreUrl::forVariant((array) $get('variant')), ...($productId === null ? ['required_without:data.title'] : [])])
+            ->rules(function (Get $get) use ($productId): array {
+                $variant = (array) $get('variant');
+                $allowPending = $productId !== null || filled($get('product_id')) || filled($get('title'));
+
+                return [
+                    $allowPending && ! VariantFilterDto::fromArray($variant) ? app(PublicHttpUrl::class) : StoreUrl::forVariant($variant),
+                    ...($productId === null ? ['required_without:data.title'] : []),
+                ];
+            })
             ->required($productId !== null)
             ->nullable()
             ->live(onBlur: true)
@@ -107,7 +117,7 @@ class ProductResource extends Resource
         if (is_null($productId)) {
             $components[] = TextInput::make('title')->label(__('Or enter the product name'))
                 ->maxLength(255)->nullable()->rules(['required_without:data.url'])
-                ->helperText(__('Leave the name empty when using an offer link. Without a link, enter the exact model and variant.'))->columnSpanFull();
+                ->helperText(__('Enter the exact model and variant. The name is required when the offer page cannot be read.'))->columnSpanFull();
         }
 
         if (is_null($productId)) {

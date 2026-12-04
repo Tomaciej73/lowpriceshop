@@ -208,14 +208,21 @@ class SearchService
             || ! app(SearchOfferVerifier::class)->permitsUrl($url)
             || ! $this->preferences()->allowsResult($title, $url)
             || ! $this->matchesIdentity($title.' '.($result['snippet'] ?? ''), $result['product_identifiers'] ?? [])) { return; }
-        $this->leads->put($url, [
+        $reason = $result['verification_reason'] ?? 'unconfirmed';
+        $lead = [
             'url' => $url, 'title' => $title,
             'snippet' => \Illuminate\Support\Str::limit(strip_tags((string) ($result['snippet'] ?? '')), 400),
-            'reason' => $result['verification_reason'] ?? 'unconfirmed',
+            'reason' => $reason,
             'source_url' => $result['source_url'] ?? null,
             'kind' => OfferUrl::isListing($url) || preg_match('~/(?:click|redirect)/offer/?~i', (string) parse_url($url, PHP_URL_PATH))
-                || in_array($result['verification_reason'] ?? '', ['non_offer_page', 'aggregate_or_multiple_offers', 'ambiguous_product'], true) ? 'reference' : 'offer',
-        ]);
+                || in_array($reason, ['non_offer_page', 'aggregate_or_multiple_offers', 'ambiguous_product'], true) ? 'reference' : 'offer',
+        ];
+        if ($lead['kind'] === 'offer' && $reason === 'unavailable' && ! empty($result['price_currency']) && ($result['price'] ?? 0) > 0) {
+            $lead['price'] = (float) $result['price'];
+            $lead['currency'] = $result['price_currency'];
+        }
+
+        $this->leads->put($url, $lead);
     }
 
     public function getLookupQuery(): string
@@ -654,6 +661,9 @@ class SearchService
                         'unknown_availability' => 'The store did not confirm availability.',
                         'different_product' => 'The product model or variant does not match.',
                         'fetch_failed' => 'The offer page could not be verified.',
+                        'fetch_timeout' => 'Store request timed out',
+                        'insecure_redirect' => 'HTTPS to HTTP redirect blocked',
+                        'access_denied' => 'Store denied access',
                         'aggregate_or_multiple_offers', 'ambiguous_product' => 'The page contains multiple offers or variants.',
                         'non_offer_page', 'excluded_url', 'excluded_or_empty' => 'This page is not a direct store offer.',
                         default => 'The product price or currency could not be confirmed.',

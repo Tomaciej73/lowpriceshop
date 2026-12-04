@@ -61,7 +61,7 @@ class AutoCreateStore
     /**
      * @param  ?int  $userId  the user who adds the URL. Jobs have no logged-in user, so they pass it.
      */
-    public static function createStoreFromUrl(string $url, ?int $userId = null): ?Store
+    public static function createStoreFromUrl(string $url, ?int $userId = null, int $timeout = 30): ?Store
     {
         // Check if store exists.
         $host = strtolower(Uri::of($url)->host());
@@ -70,7 +70,7 @@ class AutoCreateStore
             return $existing;
         }
 
-        $attributes = self::new($url)->getStoreAttributes();
+        $attributes = self::new($url, timeout: $timeout)->getStoreAttributes();
 
         if ($attributes && $userId) {
             $attributes['user_id'] = $userId;

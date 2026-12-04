@@ -218,7 +218,7 @@ class DashboardSections
             ->all();
 
         foreach ($product->urlsWithoutPriceCache() as $url) {
-            $failing[] = ['store' => (string) $url->store?->name, 'reason' => $url->last_check_reason?->label(), 'lastGood' => null];
+            $failing[] = ['store' => $url->store?->name ?? (string) parse_url((string) $url->url, PHP_URL_HOST), 'reason' => $url->last_check_reason?->label(), 'lastGood' => null];
         }
 
         return $failing;

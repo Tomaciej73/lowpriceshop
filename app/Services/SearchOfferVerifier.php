@@ -15,7 +15,7 @@ use Symfony\Component\Intl\Currencies;
 /** A number in arbitrary HTML is not evidence of a purchasable product. */
 class SearchOfferVerifier
 {
-    public const int VERSION = 2;
+    public const int VERSION = 3;
 
     public function permitsUrl(string $url): bool
     {
@@ -44,14 +44,15 @@ class SearchOfferVerifier
             $scraped = ScrapeUrl::new($url)->setMaxAttempts(1)->setLogErrors(false)
                 ->setSendUiNotifications(false)->setConnectTimeout($timeout)->setRequestTimeout($timeout)
                 ->scrape(['use_cache' => false]);
-            if ((! empty($scraped['errors']) || ! empty($scraped[ScrapeUrl::SCRAPE_FAILED_KEY])
-                || ! empty($scraped[ScrapeUrl::NOT_FOUND_KEY])) && empty($scraped['body'])) {
-                return $this->rejected('fetch_failed');
+            if (! empty($scraped[ScrapeUrl::BLOCKED_PAGE_KEY])) {
+                return $this->rejected('access_denied');
             }
             $html = $scraped['body'] ?? '';
-            if (! empty($scraped[ScrapeUrl::SCRAPE_FAILED_KEY]) || ! empty($scraped[ScrapeUrl::NOT_FOUND_KEY])) {
-                return $this->rejected(! empty($scraped[ScrapeUrl::NOT_FOUND_KEY]) ? 'unavailable' : 'fetch_failed')
-                    + ['html' => $html, 'canonical_url' => OfferUrl::normalize($url) ?? $url];
+            if (! empty($scraped[ScrapeUrl::NOT_FOUND_KEY])) {
+                return $this->rejected('unavailable');
+            }
+            if (! empty($scraped[ScrapeUrl::SCRAPE_FAILED_KEY]) || (! empty($scraped['errors']) && $html === '')) {
+                return $this->rejected(ScrapeUrl::failureReason($scraped['errors'] ?? []));
             }
         } else {
             $page = WebScraper::http()->from($url)->setUseCache(false)
@@ -60,11 +61,17 @@ class SearchOfferVerifier
             if ($page instanceof Utf8WebScraperHttp && preg_match('~^(?:image/|audio/|video/|application/pdf)~i', (string) $page->getResponseContentType())) {
                 return $this->rejected('excluded_url') + ['is_asset' => true];
             }
-            if ($page->getErrors() || ($page instanceof Utf8WebScraperHttp && $page->getResponseStatus() >= 400)) {
-                return $this->rejected('fetch_failed') + ['canonical_url' => OfferUrl::normalize($url) ?? $url];
+            $status = $page instanceof Utf8WebScraperHttp ? $page->getResponseStatus() : null;
+            if (in_array($status, [404, 410], true)) {
+                return $this->rejected('unavailable');
+            }
+            if ($page->getErrors() || $status >= 400) {
+                return $this->rejected(ScrapeUrl::failureReason($page->getErrors()));
             }
             $html = $page->getBody();
-            if ($page instanceof Utf8WebScraperHttp) { $url = $page->getResponseUrl() ?? $url; }
+            if (ScrapeUrl::looksLikeBlockedPage(['body' => $html])) {
+                return $this->rejected('access_denied');
+            }
         }
         $result = $this->inspect($url, $html, $store, $scraped);
         $canonical = $result['canonical_url'] ?? $url;
@@ -110,6 +117,7 @@ class SearchOfferVerifier
         $currency = $offer['priceCurrency'] ?? data_get($offer, 'priceSpecification.priceCurrency');
         $title = $product['name'] ?? null;
         $strategies = [];
+        $availabilityFromSchema = true;
         if ($product && $offer) {
             $strategies = collect(['title', 'price', 'image', 'availability'])->mapWithKeys(fn ($key) => [$key => ['type' => ScraperStrategyType::SchemaOrg->value, 'value' => null]])->all();
         } elseif ($store && ! empty($scraped['title']) && ! empty($scraped['price'])) {
@@ -117,6 +125,7 @@ class SearchOfferVerifier
             $price = $scraped['price'];
             $currency = $store->currency;
             $availability = $scraped['availability'] ?? null;
+            $availabilityFromSchema = false;
             $strategies = $store->scrape_strategy->toArray();
         } elseif ($dom->filter('[itemscope][itemtype$="/Product"]')->count() === 1) {
             $title = SchemaOrgService::parseMicrodata($html, 'title');
@@ -149,9 +158,9 @@ class SearchOfferVerifier
         if (! is_string($availability) || trim($availability) === '') {
             return array_replace($base, ['verification_reason' => 'unknown_availability']);
         }
-        $status = $product && $offer
+        $status = $availabilityFromSchema
             ? StockStatus::fromSchemaOrgAvailability($availability)
-            : ($store ? StockStatus::resolveAvailability($availability, $store->scrape_strategy->availability) : StockStatus::fromSchemaOrgAvailability($availability));
+            : ScrapeUrl::resolveStockStatus($scraped, $store?->scrape_strategy->availability);
         // Explicit unavailable messages near the main purchase controls override
         // stale InStock metadata. Text from recommendations/footer is not scanned.
         $unavailable = $dom->filter('[itemprop="availability"], #product-availability, .product-availability, [data-stock-status]');

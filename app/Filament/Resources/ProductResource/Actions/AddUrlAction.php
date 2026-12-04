@@ -3,11 +3,13 @@
 namespace App\Filament\Resources\ProductResource\Actions;
 
 use App\Actions\AddUrlsToProductAction;
+use App\Dto\VariantFilterDto;
 use App\Enums\Icons;
 use App\Filament\Forms\UrlSettingsFields;
 use App\Filament\Forms\VariantFilterFields;
 use App\Models\Product;
 use App\Models\Url;
+use App\Rules\PublicHttpUrl;
 use App\Rules\StoreUrl;
 use Closure;
 use Exception;
@@ -45,7 +47,8 @@ class AddUrlAction extends Action
             Textarea::make('url')
                 ->hiddenLabel(true)
                 ->placeholder("http://my-store.com/product\nhttp://other-store.com/product")
-                ->helperText(__('One URL per line, up to :max. When you add more than one URL, they are added in the background.', ['max' => AddUrlsToProductAction::MAX_URLS]))
+                ->helperText(__('One URL per line, up to :max. When you add more than one URL, they are added in the background.', ['max' => AddUrlsToProductAction::MAX_URLS])
+                    .' '.__('Offers can be saved while you wait for their first price.'))
                 ->rows(3)
                 ->required()
                 ->live(onBlur: true)
@@ -57,8 +60,11 @@ class AddUrlAction extends Action
                         if (count($urls) > AddUrlsToProductAction::MAX_URLS) {
                             $fail(__('Add no more than :max URLs at once.', ['max' => AddUrlsToProductAction::MAX_URLS]));
                         } elseif (count($urls) === 1) {
-                            // Many URLs are checked by the queued jobs, because each check scrapes the page.
-                            StoreUrl::forVariant((array) $get('variant'))->validate($attribute, $urls[0], $fail);
+                            $variant = (array) $get('variant');
+                            $rule = VariantFilterDto::fromArray($variant)
+                                ? StoreUrl::forVariant($variant)
+                                : app(PublicHttpUrl::class);
+                            $rule->validate($attribute, $urls[0], $fail);
                         }
                     },
                 ]),
@@ -94,6 +100,7 @@ class AddUrlAction extends Action
                     userId: auth()->id(),
                     priceFactor: $priceFactor,
                     variant: $variant,
+                    allowPending: true,
                 );
 
                 if ($urlModel === false) {
@@ -102,6 +109,9 @@ class AddUrlAction extends Action
                     return;
                 }
 
+                if ($urlModel->store_id === null) {
+                    $this->successNotificationTitle(__('Offer saved. Waiting for the first price.'));
+                }
                 $this->success();
                 $this->redirect($product->view_url);
             } catch (Exception $e) {
@@ -116,7 +126,7 @@ class AddUrlAction extends Action
      */
     protected function queueUrls(Product $product, array $urls, float $priceFactor, ?array $variant = null): void
     {
-        $result = (new AddUrlsToProductAction)($product, $urls, (int) auth()->id(), $priceFactor, $variant);
+        $result = (new AddUrlsToProductAction)($product, $urls, (int) auth()->id(), $priceFactor, $variant, allowPending: true);
 
         $skipped = collect($result['skipped'])
             ->map(fn (array $skip) => $skip['url'].' ('.match ($skip['reason']) {

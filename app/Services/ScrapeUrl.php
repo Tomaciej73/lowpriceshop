@@ -10,6 +10,7 @@ use App\Enums\ScraperStrategyType;
 use App\Enums\StockStatus;
 use App\Models\Store;
 use App\Services\Helpers\SettingsHelper;
+use App\Services\Scrapers\Utf8WebScraperHttp;
 use App\Settings\AppSettings;
 use Exception;
 use Filament\Notifications\Notification;
@@ -80,6 +81,8 @@ class ScrapeUrl
      * status. The result also has SCRAPE_FAILED_KEY. Healing treats it like a 403.
      */
     public const string BLOCKED_PAGE_KEY = 'blocked_page';
+
+    public const string STRUCTURED_STOCK_KEY = 'structured_stock';
 
     /**
      * The stock status and matched variants for a URL that tracks a variant. Read via
@@ -258,7 +261,8 @@ class ScrapeUrl
                 $output = [];
             }
 
-            if (! empty($output['title'])) {
+            if (! empty($output['title']) || ! empty($output[self::NOT_FOUND_KEY]) || ! empty($output[self::BLOCKED_PAGE_KEY])
+                || self::failureReason($output['errors'] ?? []) === 'insecure_redirect') {
                 break;
             }
         }
@@ -311,6 +315,11 @@ class ScrapeUrl
         ];
 
         try {
+            $publicOffer = $this->tryPublicOffer($store, $useCache, $output, $options);
+            if ($publicOffer !== null) {
+                return $publicOffer;
+            }
+
             $this->setScraper($store->scraper_service);
 
             $scraper = $this->webScraper->from($this->url)
@@ -333,6 +342,9 @@ class ScrapeUrl
 
                 $output['errors'] = $errors;
                 $output[self::SCRAPE_FAILED_KEY] = true;
+                if (self::failureReason($errors) === 'access_denied') {
+                    $output[self::BLOCKED_PAGE_KEY] = true;
+                }
 
                 return $output;
             }
@@ -354,9 +366,10 @@ class ScrapeUrl
 
             $output['body'] = $page->getBody();
             $output['errors'] = $scraper->getErrors();
-            $output = $this->applyNotFoundPageGuards($output);
+            $responseStatus = $page instanceof Utf8WebScraperHttp ? $page->getResponseStatus() : null;
+            $output = $this->applyNotFoundPageGuards($output, $responseStatus);
 
-            if ($this->looksLikeBlockedPage($output)) {
+            if (self::looksLikeBlockedPage($output)) {
                 $this->errorLog('Store sent a block or captcha page', [
                     'store_id' => $store->getKey(),
                     'scraped_html' => self::truncateForLog((string) $output['body']),
@@ -366,6 +379,12 @@ class ScrapeUrl
                 $output[self::BLOCKED_PAGE_KEY] = true;
 
                 return $output;
+            }
+
+            if (self::variantFilterFromOptions($options) === null && blank($output['price'] ?? null)
+                && empty($output[self::NOT_FOUND_KEY])) {
+                $responseUrl = $page instanceof Utf8WebScraperHttp ? $page->getResponseUrl() : null;
+                $output = $this->fillFromStructuredOffer($output, $store, $responseUrl ?? $this->url);
             }
 
             $output = $this->applyVariant($output, $store, $options);
@@ -380,15 +399,105 @@ class ScrapeUrl
         return $output;
     }
 
+    private function tryPublicOffer(Store $store, bool $useCache, array $output, array $options): ?array
+    {
+        if ($store->scraper_service !== ScraperService::Api->value
+            || $store->cookies || $store->scraper_options || $output[self::VARIANT_FILTER_KEY] !== null
+            || $store->hasShippingStrategy() || ! empty($options['with_variants'])
+            || parse_url($this->url, PHP_URL_SCHEME) !== 'https') {
+            return null;
+        }
+
+        $timeout = max(1, (int) config('search_offers.timeout_seconds'));
+        $page = WebScraper::http()->from($this->url)
+            ->setConnectTimeout(min($this->getConnectTimeout(), $timeout))
+            ->setRequestTimeout(min($this->getRequestTimeout(), $timeout))
+            ->setCacheMinsTtl(AppSettings::new()->scrape_cache_ttl)
+            ->setUseCache($useCache)
+            ->get();
+        $output['body'] = $page->getBody();
+        $output['errors'] = $page->getErrors();
+
+        $responseStatus = $page instanceof Utf8WebScraperHttp ? $page->getResponseStatus() : null;
+        if (in_array($responseStatus, [401, 403, 429], true) || self::looksLikeBlockedPage($output)) {
+            return $output + [self::SCRAPE_FAILED_KEY => true, self::BLOCKED_PAGE_KEY => true];
+        }
+        if (self::failureReason($output['errors']) === 'insecure_redirect') {
+            return $output + [self::SCRAPE_FAILED_KEY => true];
+        }
+        $output = $this->applyNotFoundPageGuards($output, $responseStatus);
+        if (! empty($output[self::NOT_FOUND_KEY])) {
+            return $output;
+        }
+        if ($output['errors'] || ($responseStatus !== null && $responseStatus >= 400)) {
+            return null;
+        }
+
+        $responseUrl = $page instanceof Utf8WebScraperHttp ? $page->getResponseUrl() : null;
+        $result = $this->fillFromStructuredOffer($output, $store, $responseUrl ?? $this->url);
+
+        return filled($result['price'] ?? null) ? $result : null;
+    }
+
+    private function fillFromStructuredOffer(array $output, Store $store, string $url): array
+    {
+        if (blank($output['body'] ?? null)) {
+            return $output;
+        }
+        $offer = app(SearchOfferVerifier::class)->inspect($url, $output['body']);
+        if (! in_array($offer['verification_reason'], ['confirmed', 'unavailable'], true)
+            || $offer['price'] === null || $offer['price_currency'] !== $store->currency) {
+            return $output;
+        }
+
+        $output['price'] = $offer['price'];
+        $output['title'] = filled($output['title'] ?? null) ? $output['title'] : $offer['title'];
+        $output['image'] = $output['image'] ?? $offer['image'];
+        if (blank($output['availability'] ?? null)) {
+            $output['availability'] = $offer['availability'];
+            $output[self::STRUCTURED_STOCK_KEY] = $offer['availability'];
+        }
+
+        return $output;
+    }
+
+    public static function failureReason(array $errors): string
+    {
+        foreach ($errors as $error) {
+            if (($error['reason'] ?? null) === 'insecure_redirect') {
+                return 'insecure_redirect';
+            }
+            if (in_array((int) ($error['code'] ?? 0), [401, 403, 429], true)) {
+                return 'access_denied';
+            }
+            if ((int) ($error['code'] ?? 0) === 28 || str_contains((string) ($error['message'] ?? ''), 'cURL error 28')) {
+                return 'fetch_timeout';
+            }
+        }
+
+        return 'fetch_failed';
+    }
+
+    public static function requestFailure(array $scrape): ?string
+    {
+        if (! empty($scrape[self::BLOCKED_PAGE_KEY])) {
+            return 'access_denied';
+        }
+
+        return empty($scrape[self::SCRAPE_FAILED_KEY]) && empty($scrape['errors'])
+            ? null
+            : self::failureReason($scrape['errors'] ?? []);
+    }
+
     /**
      * Soft 404s still return HTML with a title and often an unrelated dollar
      * amount in banners (e.g. "Orders Over $899!"). Treat those pages as
      * discontinued and drop any scraped price so shipping thresholds are never
      * stored as product prices.
      */
-    protected function applyNotFoundPageGuards(array $output): array
+    protected function applyNotFoundPageGuards(array $output, ?int $responseStatus = null): array
     {
-        if (! $this->looksLikeNotFoundPage(
+        if (! in_array($responseStatus, [404, 410], true) && ! $this->looksLikeNotFoundPage(
             (string) ($output['title'] ?? ''),
             (string) ($output['body'] ?? ''),
         )) {
@@ -467,7 +576,7 @@ class ScrapeUrl
      *
      * @param  array<string, mixed>  $output
      */
-    protected function looksLikeBlockedPage(array $output): bool
+    public static function looksLikeBlockedPage(array $output): bool
     {
         if (filled($output['price'] ?? null) || data_get($output, self::NOT_FOUND_KEY)) {
             return false;
@@ -528,6 +637,11 @@ class ScrapeUrl
 
         if ($variantStatus !== null) {
             return $variantStatus;
+        }
+
+        $structuredStatus = StockStatus::tryFrom((string) data_get($scrapeResult, self::STRUCTURED_STOCK_KEY));
+        if ($structuredStatus !== null) {
+            return $structuredStatus;
         }
 
         $status = StockStatus::resolveAvailability(data_get($scrapeResult, 'availability'), $availabilityStrategy);

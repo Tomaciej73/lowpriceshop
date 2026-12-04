@@ -49,13 +49,18 @@ class UpdateProductPricesJob implements ShouldQueue
     }
 
     /**
-     * Schedule a delayed retry for each failed URL, or notify immediately if
-     * delayed retries are disabled.
+     * Schedule delayed retries for previously recognized stores. Pending offers
+     * are checked on the regular schedule without retry notifications.
      *
      * @param  Collection<int, Url>  $failedUrls
      */
     protected function handleFailures(Collection $failedUrls): void
     {
+        $failedUrls = $failedUrls->filter(fn (Url $url): bool => $url->store_id !== null);
+        if ($failedUrls->isEmpty()) {
+            return;
+        }
+
         $settings = AppSettings::new();
 
         if ($settings->scrape_retry_max_attempts < 2) {

@@ -2,6 +2,7 @@
 
 namespace App\Services\Scrapers;
 
+use App\Exceptions\InsecureRedirectException;
 use App\Services\Helpers\HtmlEncodingHelper;
 use Exception;
 use Illuminate\Http\Client\Response;
@@ -57,10 +58,14 @@ class Utf8WebScraperHttp extends WebScraperHttp
 
                 return HtmlEncodingHelper::toUtf8($response->body(), $response->header('Content-Type'));
             } catch (Exception $e) {
-                $this->errors[] = [
+                $error = [
                     'message' => $e->getMessage(),
                     'code' => $e->getCode(),
                 ];
+                if ($e instanceof InsecureRedirectException) {
+                    $error['reason'] = 'insecure_redirect';
+                }
+                $this->errors[] = $error;
                 logger()->error($e->getMessage());
             }
 

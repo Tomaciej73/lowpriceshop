@@ -2,6 +2,7 @@
 
 namespace App\Services\Scrapers;
 
+use App\Exceptions\InsecureRedirectException;
 use App\Rules\PublicHttpUrl;
 use GuzzleHttp\Psr7\Uri;
 use GuzzleHttp\Psr7\UriResolver;
@@ -40,7 +41,7 @@ class PublicHttpClient
             }
             $next = UriResolver::resolve($uri, new Uri($response->header('Location')));
             if ($uri->getScheme() === 'https' && $next->getScheme() !== 'https') {
-                throw new RuntimeException(__('An HTTPS address cannot redirect to HTTP.'));
+                throw new InsecureRedirectException(__('An HTTPS address cannot redirect to HTTP.'));
             }
             if ($uri->getScheme() !== $next->getScheme() || $uri->getHost() !== $next->getHost() || $uri->getPort() !== $next->getPort()) {
                 $request = (clone $request)->withOptions(['auth' => null, 'cookies' => false])

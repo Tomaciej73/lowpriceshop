@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Services;
 
+use App\Enums\CheckFailureReason;
 use App\Filament\Resources\ProductResource\Widgets\CreateViaSearchTable;
 use App\Models\Product;
 use App\Models\User;
@@ -52,9 +53,11 @@ class SearchLeadsTest extends TestCase
         $this->assertSame([$found], $service->getResults()->pluck('url')->all());
         $leads = collect($service->getCachedLeads())->keyBy('url');
         $this->assertCount(3, $leads);
-        $this->assertSame('fetch_failed', $leads[$blocked]['reason']);
+        $this->assertSame('access_denied', $leads[$blocked]['reason']);
         $this->assertSame('unavailable', $leads[$unavailable]['reason']);
-        $this->assertArrayNotHasKey('price', $leads[$unavailable]);
+        $this->assertSame(379.0, $leads[$unavailable]['price']);
+        $this->assertSame('PLN', $leads[$unavailable]['currency']);
+        $this->assertArrayNotHasKey('price', $leads[$blocked]);
         $this->assertSame(0, Product::count());
         $widget = Livewire::test(CreateViaSearchTable::class, ['searchQuery' => self::TITLE]);
         $dom = new Crawler($widget->html());
@@ -65,6 +68,50 @@ class SearchLeadsTest extends TestCase
         }
         Http::assertSent(fn ($request) => str_contains($request->url(), 'searx.example.test')
             && filter_var($request->header('X-Real-IP')[0] ?? null, FILTER_VALIDATE_IP));
+    }
+
+    public function test_a_selected_offer_can_wait_for_a_price_and_later_join_regular_tracking(): void
+    {
+        $blocked = 'https://store.example.test/p/smartmi-3-lite';
+        $reference = 'https://forum.example.test/thread';
+        Http::fake([
+            'searx.example.test/*' => Http::response(['results' => [
+                ['url' => $blocked, 'title' => self::TITLE],
+                ['url' => $reference, 'title' => self::TITLE],
+            ]]),
+            'forum.example.test/*' => Http::response('<script type="application/ld+json">{"@type":"DiscussionForumPosting"}</script>'),
+            'store.example.test/*' => Http::sequence()->push('Blocked', 403)->push('Blocked', 403)->push($this->offer()),
+        ]);
+        SearchService::new()->build(self::TITLE);
+
+        $owner = auth()->user();
+        $this->actingAs(User::factory()->create());
+        Livewire::test(CreateViaSearchTable::class, ['searchQuery' => self::TITLE])->call('trackLead', hash('sha256', $blocked));
+        $this->actingAs($owner);
+
+        $widget = Livewire::test(CreateViaSearchTable::class, ['searchQuery' => self::TITLE]);
+        $widget->call('trackLead', hash('sha256', $reference));
+        $this->assertSame(0, Product::count());
+        $sent = Http::recorded()->count();
+
+        $widget->call('trackLead', hash('sha256', $blocked))->assertRedirect();
+        Http::assertSentCount($sent);
+        $product = Product::sole();
+        $url = $product->urls()->sole();
+        $this->assertSame($owner->id, $product->user_id);
+        $this->assertSame($blocked, $url->url);
+        $this->assertNull($url->store_id);
+        $this->assertSame(0, $url->prices()->count());
+        $this->assertTrue($product->getPriceCache()->isEmpty());
+
+        $this->assertNull($url->updatePrice());
+        $this->assertSame(CheckFailureReason::AccessDenied, $url->fresh()->last_check_reason);
+        $this->assertSame(0, $url->prices()->count());
+
+        $this->assertEquals(379, $url->updatePrice()->price);
+        $this->assertSame('PLN', $url->fresh()->store->currency);
+        $this->assertFalse($url->fresh()->last_check_failed);
+        $this->assertSame(1, $url->prices()->count());
     }
 
     public function test_leads_and_personal_exclusions_do_not_leak_between_accounts(): void

@@ -8,7 +8,7 @@
             @if (count($leads))
             <x-filament::section class="mt-6">
             <x-slot name="heading">{{ $kind === 'offer' ? __('Additional product leads') : __('Sources and product mentions') }}</x-slot>
-            <x-slot name="description">{{ $kind === 'offer' ? __('These links may help you find the product. Their prices and availability are not confirmed, so they do not trigger price alerts.') : __('These pages provide context or links to stores. They are not direct store offers.') }}</x-slot>
+            <x-slot name="description">{{ $kind === 'offer' ? __('Save a store offer to keep checking for a price or a change in availability.') : __('These pages provide context or links to stores. They are not direct store offers.') }}</x-slot>
             <ul class="divide-y divide-gray-200 dark:divide-white/10" data-lead-kind="{{ $kind }}">
                 @foreach ($leads as $lead)
                     <li class="py-4 space-y-2 min-w-0" wire:key="lead-{{ hash('sha256', $lead['url']) }}">
@@ -22,6 +22,16 @@
                         @endif
                         @if ($lead['source_url'])
                             <a class="text-sm text-primary-600 dark:text-primary-400" href="{{ $lead['source_url'] }}" target="_blank" rel="noopener noreferrer">{{ __('View the page that linked this offer') }}</a>
+                        @endif
+                        @if ($kind === 'offer')
+                            <div class="flex flex-wrap gap-2 items-center">
+                                @if (isset($lead['price'], $lead['currency']))
+                                    <span class="text-sm">{{ __('Price listed by the store') }} {{ \App\Services\Helpers\CurrencyHelper::toString($lead['price'], iso: $lead['currency']) }}</span>
+                                @endif
+                                <x-filament::button size="sm" color="gray" wire:click="trackLead('{{ hash('sha256', $lead['url']) }}')" wire:loading.attr="disabled" wire:target="trackLead">
+                                    {{ __('Watch offer') }}
+                                </x-filament::button>
+                            </div>
                         @endif
                     </li>
                 @endforeach

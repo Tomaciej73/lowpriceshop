@@ -11,6 +11,7 @@
     // when the product is good to buy. Listings in different currencies are not ranked.
     $isGoodToBuy = $page->card->isGoodToBuy && ! $page->mixedCurrencies;
     $ranked = count($page->inStock) > 1 && ! $page->mixedCurrencies;
+    $pending = $record->urls()->whereNull('store_id')->oldest('id')->get();
 @endphp
 <x-filament-widgets::widget>
     <section class="pb-panel pb-where" aria-labelledby="pb-where-heading">
@@ -27,7 +28,7 @@
             </div>
         </header>
 
-        @if ($page->inStock === [] && $page->outOfStock === [])
+        @if ($pending->isEmpty() && $page->inStock === [] && $page->outOfStock === [])
             <p class="pb-panel__empty">{{ __('No listings yet. Add a URL to start tracking prices.') }}</p>
         @endif
 
@@ -162,6 +163,22 @@
                     </table>
                 </div>
             </details>
+        @endif
+        @if ($pending->isNotEmpty())
+            <div class="pb-where__oos">
+                <h3 class="font-medium">{{ __('Waiting for the first price') }}</h3>
+                <ul class="mt-2 space-y-2">
+                    @foreach ($pending as $url)
+                        <li class="flex flex-wrap gap-2 items-center justify-between">
+                            <a class="break-all text-primary-600 dark:text-primary-400" href="{{ $url->url }}" target="_blank" rel="noopener noreferrer">{{ $url->url }}</a>
+                            @if ($url->last_check_reason)
+                                <span class="pb-pill pb-pill--health">{{ $url->last_check_reason->label() }}</span>
+                            @endif
+                            @include('filament.resources.product-resource.widgets.where-to-buy-menu', ['urlId' => $url->id, 'store' => parse_url($url->url, PHP_URL_HOST)])
+                        </li>
+                    @endforeach
+                </ul>
+            </div>
         @endif
     </section>
 

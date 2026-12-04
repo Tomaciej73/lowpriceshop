@@ -129,6 +129,25 @@ class OfferEntryAndAlertTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_a_named_product_can_be_created_with_an_offer_that_has_no_readable_price(): void
+    {
+        Queue::fake();
+        $url = 'https://blocked.example.test/p/smartmi-3-lite';
+        Http::fake(['blocked.example.test/*' => Http::response('Access denied', 403)]);
+
+        Livewire::test(CreateProduct::class)->fillForm([
+            'title' => self::TITLE, 'url' => $url, 'create_store' => true, 'auto_discovery_enabled' => false,
+        ])->call('create')->assertHasNoFormErrors();
+
+        $product = Product::sole();
+        $offer = $product->urls()->sole();
+        $this->assertSame(self::TITLE, $product->title);
+        $this->assertSame($url, $offer->url);
+        $this->assertNull($offer->store_id);
+        $this->assertSame(0, $offer->prices()->count());
+        Notification::assertNothingSent();
+    }
+
     public function test_threshold_baseline_and_identical_checks_are_silent_but_real_drops_alert_once(): void
     {
         $url = $this->listing($this->product(['notify_price' => 500]));

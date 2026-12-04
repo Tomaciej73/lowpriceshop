@@ -30,6 +30,8 @@ class AddUrlToProductJob implements ShouldQueue
      */
     public bool $ignoreShipping = false;
 
+    public bool $allowPending = false;
+
     /**
      * Not promoted, for the same reason as $ignoreShipping.
      *
@@ -47,9 +49,11 @@ class AddUrlToProductJob implements ShouldQueue
         public float $priceFactor = 1,
         ?array $variant = null,
         bool $ignoreShipping = false,
+        bool $allowPending = false,
     ) {
         $this->variant = $variant;
         $this->ignoreShipping = $ignoreShipping;
+        $this->allowPending = $allowPending;
     }
 
     public function handle(): void
@@ -70,6 +74,7 @@ class AddUrlToProductJob implements ShouldQueue
                 priceFactor: $this->priceFactor,
                 variant: $this->variant,
                 ignoreShipping: $this->ignoreShipping,
+                allowPending: $this->allowPending,
             );
         } catch (Exception $e) {
             logger()->warning('Nie udało się dodać adresu URL do produktu: '.$e->getMessage(), [

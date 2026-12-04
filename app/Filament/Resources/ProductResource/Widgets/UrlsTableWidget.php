@@ -58,7 +58,8 @@ class UrlsTableWidget extends BaseWidget
                 Tables\Columns\Layout\Split::make([
                     Tables\Columns\Layout\Stack::make([
                         Tables\Columns\TextColumn::make('store.name')
-                            ->label(__('Store')),
+                            ->label(__('Store'))
+                            ->default(fn (Url $record): ?string => parse_url((string) $record->url, PHP_URL_HOST) ?: null),
                         Tables\Columns\TextColumn::make('url')
                             ->label(__('URL'))
                             ->color('gray')
@@ -203,6 +204,10 @@ class UrlsTableWidget extends BaseWidget
     public static function checkStatus(?PriceCacheDto $cache, ?Url $url = null): ?string
     {
         if ($cache === null) {
+            if ($url && $url->store_id === null) {
+                return __('Waiting for the first price');
+            }
+
             return $url?->last_check_failed ? __('Check failed') : __('Not checked yet');
         }
 

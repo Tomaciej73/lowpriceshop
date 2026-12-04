@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Services;
 
+use App\Enums\ScraperService;
 use App\Models\Store;
 use App\Services\SearchOfferVerifier;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -142,7 +143,38 @@ class SearchOfferVerifierTest extends TestCase
         Http::fake(['shop.example.test/*' => Http::response('Blocked', 403)]);
         $r = app(SearchOfferVerifier::class)->verifyUrl('https://shop.example.test/p/1');
         $this->assertFalse($r['verified_offer']);
-        $this->assertSame('fetch_failed', $r['verification_reason']);
+        $this->assertSame('access_denied', $r['verification_reason']);
+        $this->assertNull($r['availability']);
+    }
+
+    public function test_timeout_and_https_downgrade_have_different_diagnostic_reasons(): void
+    {
+        Http::fake([
+            'shop.example.test/p/slow' => fn () => throw new \Illuminate\Http\Client\ConnectionException('cURL error 28: Operation timed out'),
+            'https://shop.example.test/p/downgrade' => Http::response('', 302, ['Location' => 'http://shop.example.test/p/downgrade']),
+        ]);
+
+        $verifier = app(SearchOfferVerifier::class);
+        $this->assertSame('fetch_timeout', $verifier->verifyUrl('https://shop.example.test/p/slow')['verification_reason']);
+        $this->assertSame('insecure_redirect', $verifier->verifyUrl('https://shop.example.test/p/downgrade')['verification_reason']);
+        Http::assertNotSent(fn ($request) => str_starts_with($request->url(), 'http://'));
+    }
+
+    public function test_structured_microdata_can_supply_a_price_without_calling_the_browser(): void
+    {
+        Store::factory()->create([
+            'domains' => [['domain' => 'shop.example.test']],
+            'settings' => ['scraper_service' => ScraperService::Api->value, 'locale_settings' => ['locale' => 'pl_PL', 'currency' => 'PLN']],
+        ]);
+        $html = '<main itemscope itemtype="https://schema.org/Product"><h1 itemprop="name">Smartmi Humidifier 3 Lite</h1>'
+            .'<div itemprop="offers" itemscope itemtype="https://schema.org/Offer"><meta itemprop="price" content="599.00">'
+            .'<meta itemprop="priceCurrency" content="PLN"><link itemprop="availability" href="https://schema.org/InStock"></div></main>';
+        Http::fake(['shop.example.test/*' => Http::response($html)]);
+
+        $result = app(SearchOfferVerifier::class)->verifyUrl('https://shop.example.test/p/1');
+        $this->assertTrue($result['verified_offer']);
+        $this->assertSame(599.0, $result['price']);
+        Http::assertSentCount(1);
     }
 
     public function test_removed_product_page_with_stale_in_stock_metadata_is_not_an_offer(): void

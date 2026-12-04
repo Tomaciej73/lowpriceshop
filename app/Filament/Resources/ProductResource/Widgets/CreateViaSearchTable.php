@@ -2,16 +2,19 @@
 
 namespace App\Filament\Resources\ProductResource\Widgets;
 
+use App\Enums\CheckFailureReason;
 use App\Filament\Resources\ProductResource\Actions\AddSearchResultUrlBulkAction;
 use App\Filament\Traits\HasLoadingMessage;
 use App\Models\Product;
 use App\Models\ProductSource;
+use App\Models\Url;
 use App\Models\UrlResearch;
 use App\Providers\Filament\AdminPanelProvider;
 use App\Services\Helpers\CurrencyHelper;
 use App\Services\SearchOfferVerifier;
 use App\Services\SearchService;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
 use Filament\Support\Enums\FontWeight;
 use Filament\Tables;
 use Filament\Tables\Enums\FiltersLayout;
@@ -19,6 +22,7 @@ use Filament\Tables\Filters\Filter;
 use Filament\Tables\Table;
 use Filament\Widgets\TableWidget as BaseWidget;
 use Illuminate\Contracts\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use Livewire\WithoutUrlPagination;
@@ -108,12 +112,33 @@ class CreateViaSearchTable extends BaseWidget
 
     public function leadStatus(string $reason): string
     {
-        return __(match ($reason) {
+        return CheckFailureReason::tryFrom($reason)?->label() ?? __(match ($reason) {
             'unavailable' => 'Product unavailable',
             'fetch_failed' => 'Page could not be verified',
             'non_offer_page', 'ambiguous_product', 'aggregate_or_multiple_offers' => 'Product mention or comparison',
             default => 'Price or availability unconfirmed',
         });
+    }
+
+    public function trackLead(string $key): void
+    {
+        $owner = auth()->id();
+        abort_unless($owner && (! $this->productSource || $this->productSource->user_id === $owner), 403);
+        $this->product ? Gate::authorize('update', $this->product) : Gate::authorize('create', Product::class);
+
+        $search = SearchService::new($this->searchQuery)->setProductSource($this->productSource);
+        $lead = collect($search->getCachedLeads())->first(fn (array $candidate): bool => ($candidate['kind'] ?? '') === 'offer'
+            && hash('sha256', $candidate['url']) === $key);
+        $url = $lead ? Url::trackPendingOffer($lead['url'], $owner, $this->product?->id, $search->getLookupQuery()) : false;
+        if (! $url) {
+            Notification::make()->title(__('Unable to save this offer. Search again or add the URL to a product.'))->warning()->send();
+
+            return;
+        }
+
+        $message = $url->store_id === null ? __('Offer saved. Waiting for the first price.') : __('URL added');
+        Notification::make()->title($message)->success()->send();
+        $this->redirect($url->product_url);
     }
 
     public function reRenderTable(?string $searchQuery): void

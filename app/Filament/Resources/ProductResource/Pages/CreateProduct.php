@@ -43,6 +43,8 @@ class CreateProduct extends CreateRecord
             createStore: data_get($data, 'create_store', false),
             priceFactor: (float) data_get($data, 'price_factor', 1),
             variant: data_get($data, 'variant'),
+            allowPending: filled($productId) || filled($data['title'] ?? null),
+            pendingTitle: $data['title'] ?? null,
         );
 
         if ($urlModel === false) {

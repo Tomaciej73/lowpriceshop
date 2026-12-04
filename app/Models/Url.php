@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Actions\CreateStoreAction;
 use App\Dto\PriceAdjustmentsDto;
 use App\Dto\VariantFilterDto;
 use App\Enums\CheckFailureReason;
@@ -14,7 +15,9 @@ use App\Services\AutoCreateStore;
 use App\Services\CurrencyConverter;
 use App\Services\Helpers\AffiliateHelper;
 use App\Services\Helpers\CurrencyHelper;
+use App\Services\OfferUrl;
 use App\Services\ScrapeUrl;
+use App\Services\SearchOfferVerifier;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Database\Factories\UrlFactory;
@@ -26,6 +29,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -377,7 +381,17 @@ class Url extends Model
     /**
      * @param  array<string, mixed>|null  $variant  the variant to track, see VariantFilterDto
      */
-    public static function createFromUrl(string $url, ?int $productId = null, ?int $userId = null, bool $createStore = true, float $priceFactor = 1, ?array $variant = null, bool $ignoreShipping = false): Url|false
+    public static function createFromUrl(
+        string $url,
+        ?int $productId = null,
+        ?int $userId = null,
+        bool $createStore = true,
+        float $priceFactor = 1,
+        ?array $variant = null,
+        bool $ignoreShipping = false,
+        bool $allowPending = false,
+        ?string $pendingTitle = null,
+    ): Url|false
     {
         $variant = VariantFilterDto::fromArray($variant);
 
@@ -389,9 +403,13 @@ class Url extends Model
             throw new AuthorizationException(__('The product does not belong to this user.'));
         }
 
-        ['store' => $store, 'scrape' => $scrape, 'isUnavailable' => $isUnavailable] = self::scrapeAndResolveStore($url, $createStore, $userId, $variant);
+        ['store' => $store, 'scrape' => $scrape, 'isUnavailable' => $isUnavailable] = self::scrapeAndResolveStore($url, $createStore, $userId, $variant, $allowPending);
 
         if (! $store || data_get($scrape, ScrapeUrl::VARIANT_ERROR_KEY) || (! data_get($scrape, 'price') && ! $isUnavailable)) {
+            if ($allowPending && $userId && ($store || $createStore) && ! data_get($scrape, ScrapeUrl::VARIANT_ERROR_KEY)) {
+                return self::trackPendingOffer($url, $userId, $productId, $pendingTitle, $priceFactor, $variant?->toArray(), $ignoreShipping);
+            }
+
             return false;
         }
 
@@ -423,6 +441,64 @@ class Url extends Model
         $urlModel->updatePrice(data_get($scrape, 'price'), $scrape);
 
         return $urlModel;
+    }
+
+    /**
+     * Save an explicitly selected product URL without creating a store or an initial price.
+     *
+     * @param  array<string, mixed>|null  $variant
+     */
+    public static function trackPendingOffer(
+        string $url,
+        int $userId,
+        ?int $productId = null,
+        ?string $title = null,
+        float $priceFactor = 1,
+        ?array $variant = null,
+        bool $ignoreShipping = false,
+    ): Url|false {
+        $normalized = self::normalizeForMatch($url);
+        if ($normalized === '' || ! OfferUrl::isPage($url) || OfferUrl::isListing($url)
+            || blank(trim((string) parse_url($url, PHP_URL_PATH), '/'))
+            || Validator::make(['url' => $url], ['url' => [app(PublicHttpUrl::class)]])->fails()) {
+            return false;
+        }
+
+        $filter = VariantFilterDto::fromArray($variant);
+        $attributes = [
+            'url' => $url,
+            'price_factor' => $priceFactor,
+            'ignore_shipping' => $ignoreShipping,
+            'variant' => $filter?->toArray(),
+        ];
+
+        if ($productId === null) {
+            if (blank($title)) {
+                return false;
+            }
+
+            return DB::transaction(function () use ($userId, $title, $attributes): Url {
+                $product = Product::create([
+                    'user_id' => $userId,
+                    'title' => Str::limit(trim($title), ScrapeUrl::MAX_STR_LENGTH),
+                    'favourite' => true,
+                ]);
+
+                return $product->urls()->create($attributes);
+            });
+        }
+
+        $product = Product::query()->where('user_id', $userId)->find($productId);
+        if (! $product) {
+            throw new AuthorizationException(__('The product does not belong to this user.'));
+        }
+
+        return $product->withPriceHistoryLock(function (Product $product) use ($normalized, $filter, $attributes): Url {
+            $existing = $product->urls()->where('url_normalized', $normalized)->get()
+                ->first(fn (Url $url): bool => $url->getVariantFilter()?->key() === $filter?->key());
+
+            return $existing ?? $product->urls()->create($attributes);
+        });
     }
 
     /**
@@ -552,21 +628,27 @@ class Url extends Model
      *
      * @return array{store: ?Store, scrape: array<string, mixed>, isUnavailable: bool}
      */
-    protected static function scrapeAndResolveStore(string $url, bool $createStore = true, ?int $userId = null, ?VariantFilterDto $variant = null): array
+    protected static function scrapeAndResolveStore(string $url, bool $createStore = true, ?int $userId = null, ?VariantFilterDto $variant = null, bool $allowPending = false): array
     {
         // Check again when a queued job or a saved search result is consumed.
         if (Validator::make(['url' => $url], ['url' => [app(PublicHttpUrl::class)]])->fails()) {
             return ['store' => null, 'scrape' => [], 'isUnavailable' => false];
         }
 
+        $scraper = ScrapeUrl::new($url)->setSendUiNotifications(false);
+        $timeout = max(1, (int) config('search_offers.timeout_seconds'));
+        if ($allowPending) {
+            $scraper->setMaxAttempts(1)->setRequestTimeout($timeout)->setConnectTimeout($timeout);
+        }
         if ($createStore) {
-            AutoCreateStore::createStoreFromUrl($url, $userId);
+            if ($allowPending) {
+                AutoCreateStore::createStoreFromUrl($url, $userId, $timeout);
+            } else {
+                AutoCreateStore::createStoreFromUrl($url, $userId);
+            }
         }
 
-        // Suppress UI toasts on these intermediate scrapes: a first attempt may legitimately
-        // fail (e.g. bot-blocked) before AI self-healing switches to browser scraping. The
-        // only user-facing feedback is the final outcome (product created, or the caller's error).
-        $scrape = ScrapeUrl::new($url)->setSendUiNotifications(false)->scrape(['variant' => $variant]);
+        $scrape = $scraper->scrape(['variant' => $variant]);
 
         // The page scraped fine but the store can't find its variants. Healing the price
         // selector would not fix that, so fail closed and let the caller report it.
@@ -583,7 +665,8 @@ class Url extends Model
 
         // AI fallback: when a normal create would fail, let the healing agent build or
         // repair the store config, then re-scrape once with the new config.
-        if ((! $store || (! data_get($scrape, 'price') && ! $isUnavailable))
+        if (! $allowPending && (! $store || (! data_get($scrape, 'price') && ! $isUnavailable))
+            && ! in_array(ScrapeUrl::requestFailure($scrape), ['access_denied', 'insecure_redirect'], true)
             && AiConfigHealer::new()->healStoreForUrl($url, $store, data_get($scrape, 'body'), $userId) !== null) {
             $scrape = ScrapeUrl::new($url)->setSendUiNotifications(false)->scrape(['variant' => $variant]);
             $store = data_get($scrape, 'store');
@@ -591,6 +674,46 @@ class Url extends Model
         }
 
         return ['store' => $store, 'scrape' => $scrape, 'isUnavailable' => $isUnavailable];
+    }
+
+    /** @return array{?Store, array<string, mixed>} */
+    private function scrapePendingOffer(Product $product): array
+    {
+        if (Validator::make(['url' => $this->url], ['url' => [app(PublicHttpUrl::class)]])->fails()) {
+            return [null, []];
+        }
+
+        $timeout = max(1, (int) config('search_offers.timeout_seconds'));
+        $scraper = ScrapeUrl::new($this->url)->setMaxAttempts(1)->setSendUiNotifications(false)
+            ->setConnectTimeout($timeout)->setRequestTimeout($timeout);
+        if ($store = $scraper->getStore()) {
+            return [$store, $scraper->scrape(['store' => $store, 'variant' => $this->getVariantFilter(), 'use_cache' => false])];
+        }
+        if ($this->getVariantFilter()) {
+            return [null, []];
+        }
+
+        $offer = app(SearchOfferVerifier::class)->verifyUrl($this->url);
+        $sameHost = self::normalizeHost((string) parse_url($offer['canonical_url'] ?? '', PHP_URL_HOST))
+            === self::normalizeHost((string) parse_url($this->url, PHP_URL_HOST));
+        if (! $sameHost || empty($offer['strategies']) || empty($offer['price_currency'])
+            || ($offer['price'] ?? 0) <= 0 || empty($offer['availability'])
+            || ! in_array($offer['verification_reason'], ['confirmed', 'unavailable'], true)) {
+            return [null, $offer];
+        }
+
+        $attributes = AutoCreateStore::buildAttributes($this->url, $offer['strategies'], $product->user_id);
+        data_set($attributes, 'settings.locale_settings.currency', $offer['price_currency']);
+        $store = $scraper->getStore() ?? (new CreateStoreAction)($attributes);
+        if (! $store || $store->currency !== $offer['price_currency']) {
+            return [null, []];
+        }
+
+        return [$store, [
+            'price' => $offer['price'],
+            'availability' => $offer['availability'],
+            ScrapeUrl::STRUCTURED_STOCK_KEY => $offer['availability'],
+        ]];
     }
 
     /**
@@ -657,10 +780,29 @@ class Url extends Model
      */
     public function updatePrice(int|float|string|null $price = null, ?array $scrapeResult = null, bool $rebuildInsights = true): Price|Model|true|null
     {
-        if (! $this->store_id) {
-            $this->recordCheck(failed: true);
-
+        $product = $this->product;
+        if (! $product) {
             return null;
+        }
+
+        $awaitingStore = $this->store_id === null;
+        $store = $this->store;
+        if ($awaitingStore) {
+            if (! $this->url || $price !== null || $scrapeResult !== null) {
+                return null;
+            }
+
+            [$store, $scrapeResult] = $this->scrapePendingOffer($product);
+            $price = data_get($scrapeResult, 'price');
+            $quote = CurrencyHelper::toFloat($price, locale: $store?->locale, iso: $store?->currency);
+            if (! $store || data_get($scrapeResult, ScrapeUrl::SCRAPE_FAILED_KEY)
+                || data_get($scrapeResult, ScrapeUrl::VARIANT_ERROR_KEY)
+                || (($quote ?? 0) <= 0 && ! self::scrapeIsUnavailable($scrapeResult, $store))) {
+                $this->recordCheck(failed: true, reason: CheckFailureReason::tryFrom(ScrapeUrl::requestFailure($scrapeResult) ?? ($scrapeResult['verification_reason'] ?? '')));
+
+                return null;
+            }
+            $price = ($quote ?? 0) > 0 ? $quote : null;
         }
 
         $needsPrice = is_null($price) || $price === '';
@@ -689,24 +831,31 @@ class Url extends Model
             return $this->prices()->latest('id')->first();
         }
 
-        if ($needsPrice) {
+        if ($needsPrice && ! $awaitingStore && ! in_array(ScrapeUrl::requestFailure($scrapeResult ?? []), ['access_denied', 'insecure_redirect'], true)) {
             $scrapeResult = AiConfigHealer::new()->heal($this, $scrapeResult);
             $scrapeResult = AiScrapeEnhancer::new()->enhance($this, $scrapeResult);
             $price = data_get($scrapeResult, 'price');
+            $store = $this->store;
         }
 
-        $product = $this->product;
-        if (! $product) {
-            return null;
-        }
         $missingPrice = is_null($price) || $price === '';
-        $priceFloat = $missingPrice ? null : CurrencyHelper::toFloat($price, locale: $this->store?->locale, iso: $this->store?->currency);
+        $priceFloat = $missingPrice ? null : CurrencyHelper::toFloat($price, locale: $store?->locale, iso: $store?->currency);
+        $failureReason = CheckFailureReason::tryFrom(ScrapeUrl::requestFailure($scrapeResult ?? []) ?? '');
 
-        return $product->withPriceHistoryLock(function (Product $product) use ($scrapeResult, $missingPrice, $priceFloat, $rebuildInsights): Price|Model|true|null {
+        return $product->withPriceHistoryLock(function (Product $product) use ($scrapeResult, $missingPrice, $priceFloat, $rebuildInsights, $awaitingStore, $store, $failureReason): Price|Model|true|null {
             /** @var ?Url $url */
             $url = $this->newQuery()->whereKey($this->getKey())->where('product_id', $product->getKey())->lockForUpdate()->first();
             if (! $url || $url->url !== $this->url) {
                 return null;
+            }
+            if ($awaitingStore) {
+                if ($url->store_id !== null || $url->variantDiffers($this->variant)) {
+                    return $url->prices()->latest('id')->first() ?? true;
+                }
+
+                $url->store()->associate($store)->save();
+                $this->store()->associate($store);
+                $this->syncOriginalAttribute('store_id');
             }
 
             $stockStatus = null;
@@ -731,7 +880,7 @@ class Url extends Model
 
             if ($priceFloat === null) {
                 $unavailableWithoutPrice = $missingPrice && $stockStatus?->isUnavailable();
-                $checkChanged = $url->recordCheck(failed: ! $unavailableWithoutPrice);
+                $checkChanged = $url->recordCheck(failed: ! $unavailableWithoutPrice, reason: $unavailableWithoutPrice ? null : $failureReason);
                 $this->syncCheckFrom($url);
 
                 if ($availabilityChanged || ($unavailableWithoutPrice && $rebuildInsights)) {
@@ -819,12 +968,19 @@ class Url extends Model
 
         $changed = $this->last_check_failed !== $failed || $this->last_check_reason !== $reason;
 
-        static::query()->whereKey($this->getKey())->toBase()->update([
-            'last_checked_at' => now(),
-            'last_check_failed' => $failed,
-            'last_check_reason' => $reason?->value,
-        ]);
-        $values = ['last_checked_at' => now(), 'last_check_failed' => $failed, 'last_check_reason' => $reason];
+        $checkedAt = now();
+        $updated = static::query()->whereKey($this->getKey())
+            ->when($this->store_id === null, fn ($query) => $query->whereNull('store_id')->where('url', $this->url))
+            ->toBase()->update([
+                'last_checked_at' => $checkedAt,
+                'last_check_failed' => $failed,
+                'last_check_reason' => $reason?->value,
+            ]);
+        if (! $updated && $this->store_id === null) {
+            return false;
+        }
+
+        $values = ['last_checked_at' => $checkedAt, 'last_check_failed' => $failed, 'last_check_reason' => $reason];
         $this->forceFill($values)->syncOriginalAttributes(array_keys($values));
 
         return $changed;

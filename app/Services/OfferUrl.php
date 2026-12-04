@@ -42,6 +42,7 @@ class OfferUrl
             $candidate = self::normalize($link->getAttribute('href'), $page);
             if (! $candidate || ! self::isPage($candidate) || self::isListing($candidate)
                 || strtolower((string) parse_url($candidate, PHP_URL_HOST)) !== strtolower((string) parse_url($original, PHP_URL_HOST))
+                || (parse_url($original, PHP_URL_SCHEME) === 'https' && parse_url($candidate, PHP_URL_SCHEME) !== 'https')
                 || (parse_url($candidate, PHP_URL_PATH) === '/' && parse_url($original, PHP_URL_PATH) !== '/')) { continue; }
             // A group-level canonical must not remove the selected size / colour / SKU.
             parse_str((string) parse_url($original, PHP_URL_QUERY), $selected);
