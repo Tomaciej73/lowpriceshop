@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from typing import Any
 
 from backend.config import settings
@@ -25,12 +26,17 @@ from backend.stores.registry import (
 logger = logging.getLogger(__name__)
 
 
+class BrowserPausedError(Exception):
+    """The shared egress is cooling down; no provider request was attempted."""
+
+
 class SearchService:
     """Facade for multi-country Google Shopping searches."""
 
     def __init__(self) -> None:
         self._semaphore = asyncio.Semaphore(settings.MAX_CONCURRENT_SCRAPES)
         self._backend = self._detect_backend()
+        self._browser_pause: dict[str, Any] | None = None
         logger.info("Moduł wyszukiwania: %s", self._backend)
 
     @staticmethod
@@ -40,6 +46,37 @@ class SearchService:
         if settings.SERPAPI_KEY:
             return "serpapi"
         return "playwright"
+
+    def browser_pause_status(self) -> dict[str, Any]:
+        from backend.google_session import GoogleSessionStore
+        pause = self._browser_pause
+        if not pause or pause['until'] <= time.monotonic():
+            self._browser_pause = None
+            return {'paused': False, 'retry_after_seconds': 0}
+        store = GoogleSessionStore(settings.BROWSER_STATE_DIR)
+        refreshed = False
+        for cc, (stamp, confirmed_at) in pause['sessions'].items():
+            if store.fingerprint(cc) != stamp:
+                profile = store.load(cc) or {}
+                if profile.get('confirmed_at') and profile['confirmed_at'] != confirmed_at:
+                    refreshed = True
+                    break
+        if refreshed:
+            self._browser_pause = None
+            logger.info('Zmieniono zapisaną sesję Google; odblokowano kontrolowaną próbę wyszukiwania.')
+            return {'paused': False, 'retry_after_seconds': 0}
+        return {'paused': True, 'reason': pause['reason'], 'country': pause['country'],
+                'retry_after_seconds': max(1, int(pause['until'] - time.monotonic()))}
+
+    def pause_browser(self, reason: str, country: str) -> None:
+        from backend.google_session import GoogleSessionStore
+        store = GoogleSessionStore(settings.BROWSER_STATE_DIR)
+        if self.browser_pause_status()['paused']:
+            return
+        self._browser_pause = {'until': time.monotonic() + settings.BROWSER_CHALLENGE_COOLDOWN_SECONDS,
+                               'reason': reason, 'country': country,
+                               'sessions': {cc: (store.fingerprint(cc), (store.load(cc) or {}).get('confirmed_at')) for cc in COUNTRY_INFO}}
+        logger.warning('Wstrzymano kolejne próby Google Shopping po blokadzie (%s, %s). Pozostałe źródła wyszukiwania pozostają dostępne.', country, reason)
 
     async def search(
         self,
@@ -63,12 +100,27 @@ class SearchService:
         grouped = partial_results if partial_results is not None else {}
 
         async def collect_country(cc: str) -> None:
+            pause = self.browser_pause_status() if self._backend == 'playwright' else {'paused': False}
+            if pause['paused']:
+                grouped[cc] = []
+                if diagnostics is not None:
+                    diagnostics.append({'provider': self._backend, 'country': cc, 'status': 'captcha_paused',
+                                        'results': 0, 'retry_after_seconds': pause['retry_after_seconds']})
+                return
             try:
                 result = await self._search_country(query, cc, per_country)
             except asyncio.CancelledError:
                 raise
             except Exception as error:
                 reason = self.failure_reason(error)
+                if reason == 'captcha_paused':
+                    grouped[cc] = []
+                    if diagnostics is not None:
+                        diagnostics.append({'provider': self._backend, 'country': cc, 'status': reason, 'results': 0,
+                                            'retry_after_seconds': self.browser_pause_status()['retry_after_seconds']})
+                    return
+                if self._backend == 'playwright' and reason in ('captcha', 'verification_required', 'rate_limited'):
+                    self.pause_browser(reason, cc)
                 logger.warning("Wyszukiwanie przez %s dla kraju %s nie powiodło się: %s", self._backend, cc, reason)
                 if diagnostics is not None:
                     diagnostics.append({"provider": self._backend, "country": cc, "status": reason, "results": 0})
@@ -84,6 +136,13 @@ class SearchService:
             first = primary_country.strip().upper()
             remaining.remove(first)
             await collect_country(first)
+        elif self._backend == 'playwright' and remaining:
+            # A saved operator session is the best first probe. This does not
+            # remove any requested market or override an explicit priority.
+            from backend.google_session import GoogleSessionStore
+            store = GoogleSessionStore(settings.BROWSER_STATE_DIR)
+            remaining.sort(key=lambda cc: not bool(store.load(cc)))
+            await collect_country(remaining.pop(0))
         await asyncio.gather(*(collect_country(cc) for cc in remaining))
         return {cc: grouped.get(cc, []) for cc in valid_countries}
 
@@ -91,6 +150,8 @@ class SearchService:
     def failure_reason(error: BaseException) -> str:
         from backend.scraper.google_shopping import CaptchaError, RateLimitError, VerificationRequiredError
         import httpx
+        if isinstance(error, BrowserPausedError):
+            return 'captcha_paused'
         if isinstance(error, CaptchaError):
             return "captcha"
         if isinstance(error, VerificationRequiredError):
@@ -111,6 +172,8 @@ class SearchService:
     ) -> list[dict[str, Any]]:
         """Search a single country using the configured backend."""
         async with self._semaphore, asyncio.timeout(settings.COUNTRY_TIMEOUT):
+            if self._backend == 'playwright' and self.browser_pause_status()['paused']:
+                raise BrowserPausedError('Aktywna przerwa po blokadzie Google Shopping.')
             logger.info(
                 "Wyszukiwanie [%s]: zapytanie=%r, kraj=%s, limit=%d",
                 self._backend, query, country_code, max_results,

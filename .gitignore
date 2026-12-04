@@ -34,6 +34,7 @@ Homestead.yaml
 auth.json
 
 # Tests and CI
+/.env_tests
 /diagnostyka-*.txt
 /diagnostyka-*.log
 /.phpunit.cache

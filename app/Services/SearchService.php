@@ -29,6 +29,7 @@ class SearchService
     public const int DEFAULT_MAX_PRICED_RESULTS = 10;
 
     public Collection $results;
+    public Collection $leads;
 
     public ?string $searchQuery = null;
 
@@ -66,6 +67,7 @@ class SearchService
     public function __construct(?string $query = null)
     {
         $this->results = collect();
+        $this->leads = collect();
         $this->searchQuery = $query;
         $this->userId = auth()->id();
     }
@@ -105,6 +107,7 @@ class SearchService
     {
         $this->searchQuery = $searchQuery;
         $this->results = collect();
+        $this->leads = collect();
         $this->providerFailed = false;
         $this->providerDiagnostics = [];
         Cache::forget($this->getCacheKey('urls', $searchQuery));
@@ -116,14 +119,27 @@ class SearchService
         try {
             $this->lookupQuery = $searchQuery;
             if (filter_var($searchQuery, FILTER_VALIDATE_URL)) {
-                $source = app(SearchOfferVerifier::class)->verifyUrl($searchQuery);
+                try {
+                    $source = app(SearchOfferVerifier::class)->verifyUrl($searchQuery);
+                } catch (Throwable) {
+                    $source = ['verified_offer' => false, 'verification_reason' => 'fetch_failed'];
+                }
                 if (blank($source['title'] ?? null)) {
-                    $this->log('Product details could not be read from this URL. Try searching by name.', ['icon' => Icons::Warning->value]);
-                    throw new \RuntimeException('Nie udało się odczytać danych produktu z podanego linku.');
+                    $estimated = app(SearchLeadExtractor::class)->queryFromUrl($searchQuery);
+                    if ($estimated === null) {
+                        $this->log('Product details could not be read from this URL. Try searching by name.', ['icon' => Icons::Warning->value]);
+                        throw new \RuntimeException('Nie udało się odczytać danych produktu z podanego linku.');
+                    }
+                    $source['title'] = $estimated;
+                    $this->lookupQuery = $estimated;
+                    $this->rememberLead(['title' => $estimated, 'url' => $searchQuery, 'verification_reason' => 'fetch_failed']);
+                    $this->log('Product name estimated from the link: :product', parameters: ['product' => $estimated]);
                 }
                 $this->lookupQuery = $source['title'];
                 if (! empty($source['verified_offer'])) {
                     $this->results->push(['url' => $searchQuery, 'title' => $source['title'], 'thumbnail' => $source['image'] ?? null]);
+                } else {
+                    $this->rememberLead(array_merge($source, ['url' => $searchQuery]));
                 }
                 $this->log('Product identified from the offer link: :product', parameters: ['product' => $this->lookupQuery]);
             }
@@ -153,6 +169,7 @@ class SearchService
             logger()->error('Nie udało się zakończyć wyszukiwania produktu.', ['event' => 'search.failed', 'error_type' => $e::class]);
         } finally {
             Cache::put($this->getCacheKey('urls', $searchQuery), $this->results->pluck('url')->filter()->unique()->values()->all(), now()->addMinutes(self::CACHE_TTL_MINS));
+            Cache::put($this->getCacheKey('leads', $searchQuery), $this->leads->reject(fn ($lead) => $this->results->contains('url', $lead['url']))->values()->all(), now()->addMinutes(self::CACHE_TTL_MINS));
             $this->setIsComplete(true)->setInProgress(false);
             logger()->info('Zakończono wyszukiwanie produktu. Wyniki: '.$this->results->count().', z ceną: '.$this->results->whereNotNull('price')->count().'.', ['event' => 'search.completed', 'actor_id' => $this->userId, 'results' => $this->results->count(), 'provider_failed' => $this->providerFailed]);
         }
@@ -170,6 +187,27 @@ class SearchService
         return Cache::get($this->getCacheKey('urls', (string) $this->searchQuery), []);
     }
 
+    public function getCachedLeads(): array
+    {
+        return Cache::get($this->getCacheKey('leads', (string) $this->searchQuery), []);
+    }
+
+    protected function rememberLead(array $result): void
+    {
+        $title = (string) ($result['title'] ?? '');
+        $url = (string) ($result['url'] ?? '');
+        if ($this->leads->count() >= max(0, (int) config('search_offers.max_leads', 30))
+            || ! app(SearchOfferVerifier::class)->permitsUrl($url)
+            || ! $this->preferences()->allowsResult($title, $url)
+            || ! app(SearchOfferVerifier::class)->matchesQuery($this->getLookupQuery(), $title.' '.($result['snippet'] ?? ''))) { return; }
+        $this->leads->put($url, [
+            'url' => $url, 'title' => $title,
+            'snippet' => \Illuminate\Support\Str::limit(strip_tags((string) ($result['snippet'] ?? '')), 400),
+            'reason' => $result['verification_reason'] ?? 'unconfirmed',
+            'source_url' => $result['source_url'] ?? null,
+        ]);
+    }
+
     public function getLookupQuery(): string
     {
         return $this->lookupQuery ?? Cache::get($this->getCacheKey('lookup_query', (string) $this->searchQuery), (string) $this->searchQuery);
@@ -179,6 +217,7 @@ class SearchService
     {
         $this->setIsComplete(false);
         Cache::forget($this->getCacheKey('urls', (string) $this->searchQuery));
+        Cache::forget($this->getCacheKey('leads', (string) $this->searchQuery));
         for ($page = 1; $page <= $this->getMaxPages(); $page++) {
             $this->flushRawResultsCache($page);
         }
@@ -325,7 +364,14 @@ class SearchService
                 now()->addMinutes(self::CACHE_TTL_MINS),
                 function () use ($page) {
                     $settings = self::getSettings();
-                    $response = Http::timeout(max(1, (int) data_get($settings, 'timeout', 15)))
+                    $request = Http::timeout(max(1, (int) data_get($settings, 'timeout', 15)));
+                    // This is a private backend call. Identify this container, never
+                    // forward a visitor-supplied header or fabricate a loopback IP.
+                    $address = gethostbyname(gethostname());
+                    if (filter_var($address, FILTER_VALIDATE_IP)) {
+                        $request->withHeaders(['X-Real-IP' => $address]);
+                    }
+                    $response = $request
                         ->get($this->getSearchUrl(), [
                             'format' => 'json',
                             'q' => $this->getLookupQuery(),
@@ -467,7 +513,12 @@ class SearchService
         $pricedResultsCount = 0;
         $hydratedResults = collect();
 
-        foreach ($this->results as $result) {
+        $pending = $this->results->all();
+        $seen = array_fill_keys($this->results->pluck('url')->all(), true);
+        $linked = 0;
+        for ($index = 0; $index < count($pending) && ($this->candidateLimit === null || $index < $this->candidateLimit); $index++) {
+            $result = $pending[$index];
+            $originalTitle = $result['title'] ?? null;
             $logArgs = collect($result)->only(['title', 'url', 'domain'])->all();
             $cachedResult = $existing->get($result['url']);
 
@@ -480,6 +531,9 @@ class SearchService
                     'html', 'title', 'image', 'price', 'store_id', 'strategies', 'execution_time',
                     'verified_offer', 'availability', 'price_currency', 'verified_at', 'verification_version', 'verification_reason', 'product_identifiers',
                 ]));
+                // toArray serializes dates as UTC. Preserve the cast date object
+                // so saving a cached row cannot shift a local SQL DATETIME.
+                $result['verified_at'] = $cachedResult->verified_at;
             } else {
                 $timeStart = microtime(true);
                 $this->log('Analyzing ":title" (:domain)', ['subtitle' => $result['url']], $logArgs);
@@ -511,12 +565,25 @@ class SearchService
                 $result['execution_time'] = (microtime(true) - $timeStart);
             }
 
+            // A blocked page or an article often has no structured product title.
+            // Preserve the search engine's evidence without accepting its price.
+            if (blank($result['title'] ?? null)) { $result['title'] = $originalTitle; }
+            if (empty($result['verified_offer']) && empty($result['from_mention']) && filled($result['html'] ?? null)) {
+                foreach (app(SearchLeadExtractor::class)->links($result['html'], $result['url'], $this->getLookupQuery(), $this->preferences()) as $candidate) {
+                    if ($linked >= max(0, (int) config('search_offers.max_linked_candidates', 8))) { break; }
+                    if (isset($seen[$candidate['url']])) { continue; }
+                    $seen[$candidate['url']] = true;
+                    array_splice($pending, $index + 1, 0, [$candidate]);
+                    $linked++;
+                }
+            }
             $hydratedResults->push($result);
             $this->persistUrlResearchResult($result);
 
             $matches = app(SearchOfferVerifier::class)->matchesQuery($this->getLookupQuery(), (string) ($result['title'] ?? ''), $result['product_identifiers'] ?? [])
                 && $this->preferences()->allowsResult((string) ($result['title'] ?? ''), $result['url']);
             if (empty($result['verified_offer']) || ! $matches) {
+                $this->rememberLead($result);
                 $this->log('Rejected offer: :reason', ['icon' => Icons::Warning->value], [
                     'reason' => UiMessage::token(match ($matches ? ($result['verification_reason'] ?? 'unconfirmed') : 'different_product') {
                         'unavailable' => 'The product is unavailable.',
@@ -544,6 +611,10 @@ class SearchService
         }
 
         $this->results = $hydratedResults;
+
+        if ($this->leads->isNotEmpty()) {
+            $this->log('Additional product leads found: :count', parameters: ['count' => $this->leads->count()]);
+        }
 
         return $this;
     }
@@ -624,7 +695,7 @@ class SearchService
 
     protected function getCacheKey(string $type, string $key): string
     {
-        return self::CACHE_KEY.'v4:'.$type.':'.($this->userId ?? 'public').':'.($this->productSource?->id ?? 'all').':'.$this->preferences()->fingerprint().':'.md5($key);
+        return self::CACHE_KEY.'v5:'.$type.':'.($this->userId ?? 'public').':'.($this->productSource?->id ?? 'all').':'.$this->preferences()->fingerprint().':'.md5($key);
     }
 
     protected function getInProgressKey(): string

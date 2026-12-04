@@ -1,4 +1,5 @@
 .env
+.env_tests
 .env.*
 !.env.example
 !.env.ci

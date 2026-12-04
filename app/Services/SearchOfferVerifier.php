@@ -24,7 +24,10 @@ class SearchOfferVerifier
             || empty($parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
             return false;
         }
-        return true;
+        $host = strtolower(trim($parts['host'], '[]'));
+        return $host !== 'localhost' && ! str_ends_with($host, '.localhost') && ! str_ends_with($host, '.local')
+            && (! filter_var($host, FILTER_VALIDATE_IP)
+                || filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false);
     }
 
     /** Fetch fresh HTML, retaining the existing SSRF guards and store-specific rules. */
@@ -68,7 +71,7 @@ class SearchOfferVerifier
         foreach ($dom->filter('script[type="application/ld+json"]') as $script) {
             $this->collectNodes(json_decode($script->textContent, true), $nodes);
         }
-        if (array_filter($nodes, fn ($node) => $this->hasType($node, ['Article', 'BlogPosting', 'NewsArticle', 'CollectionPage', 'SearchResultsPage', 'ItemList']))) {
+        if (array_filter($nodes, fn ($node) => $this->hasType($node, ['Article', 'BlogPosting', 'NewsArticle', 'DiscussionForumPosting', 'QAPage', 'CollectionPage', 'SearchResultsPage', 'ItemList']))) {
             return array_replace($base, ['verification_reason' => 'non_offer_page']);
         }
         $products = array_values(array_filter($nodes, fn ($node) => $this->hasType($node, ['Product'])));

@@ -101,6 +101,7 @@ async def status() -> dict:
             "provider_timeout_seconds": settings.REQUEST_TIMEOUT,
             "country_timeout_seconds": settings.COUNTRY_TIMEOUT,
             "concurrency": settings.MAX_CONCURRENT_SCRAPES,
+            "browser_pause": search_service.browser_pause_status(),
             "serper_configured": bool(settings.SERPER_API_KEY), "serpapi_configured": bool(settings.SERPAPI_KEY),
             "google_sessions": [GoogleSessionStore(settings.BROWSER_STATE_DIR).diagnostics(country) for country in countries]}
 

@@ -1409,5 +1409,16 @@
     "Enter a product name or paste an offer link. Choose which results you want to monitor.": "Wpisz nazwę produktu lub wklej link do oferty. Wybierz wyniki, które chcesz obserwować.",
     "Product details could not be read from this URL. Try searching by name.": "Nie udało się odczytać danych produktu z tego linku. Spróbuj wyszukać po nazwie.",
     "Product identified from the offer link: :product": "Rozpoznano produkt z linku: :product",
-    "Remove entry": "Usuń wpis"
+    "Remove entry": "Usuń wpis",
+    "Product name estimated from the link: :product": "Nazwa produktu odczytana z treści linku: :product",
+    "Additional product leads found: :count": "Znaleziono dodatkowe poszlaki dotyczące produktu: :count",
+    "Additional product leads": "Dodatkowe poszlaki",
+    "These links may help you find the product. Their prices and availability are not confirmed, so they do not trigger price alerts.": "Te linki mogą pomóc odnaleźć produkt. Ich ceny i dostępność nie są potwierdzone, dlatego nie wywołują alertów cenowych.",
+    "View the page that linked this offer": "Zobacz stronę, na której znaleziono ten link",
+    "Product unavailable": "Produkt niedostępny",
+    "Page could not be verified": "Nie udało się zweryfikować strony",
+    "Product mention or comparison": "Wzmianka o produkcie lub porównanie",
+    "Price or availability unconfirmed": "Cena lub dostępność niepotwierdzona",
+    "No available offers could be confirmed. See additional leads below, if any were found.": "Nie udało się potwierdzić dostępnych ofert. Jeśli znaleziono dodatkowe poszlaki, zobaczysz je poniżej.",
+    "Google Shopping is temporarily paused after a verification challenge": "Wyszukiwanie Google Shopping jest chwilowo wstrzymane po żądaniu weryfikacji"
 }

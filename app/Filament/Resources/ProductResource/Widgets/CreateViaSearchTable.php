@@ -9,8 +9,8 @@ use App\Models\ProductSource;
 use App\Models\UrlResearch;
 use App\Providers\Filament\AdminPanelProvider;
 use App\Services\Helpers\CurrencyHelper;
-use App\Services\Helpers\IntegrationHelper;
 use App\Services\SearchOfferVerifier;
+use App\Services\SearchService;
 use Filament\Forms\Components\TextInput;
 use Filament\Support\Enums\FontWeight;
 use Filament\Tables;
@@ -27,6 +27,8 @@ class CreateViaSearchTable extends BaseWidget
 {
     use HasLoadingMessage;
     use WithoutUrlPagination;
+
+    protected static string $view = 'filament.resources.product-resource.widgets.create-via-search-table';
 
     public function getLoadingMessage(): string
     {
@@ -55,9 +57,6 @@ class CreateViaSearchTable extends BaseWidget
 
     public function table(Table $table): Table
     {
-        $settings = IntegrationHelper::getSearchSettings();
-        $prefix = data_get($settings, 'search_prefix');
-
         $query = UrlResearch::query()
             ->searchQuery($this->searchQuery, $this->productSource)
             ->orderByRaw('price IS NULL, price ASC')
@@ -65,7 +64,7 @@ class CreateViaSearchTable extends BaseWidget
             ->orderByDesc('id');
 
         return $table
-            ->heading(__('Search results for ":query"', ['query' => e(($prefix ? $prefix.' ' : '').$this->searchQuery)]))
+            ->heading(__('Search results for ":query"', ['query' => $this->searchQuery]))
             ->description(($this->product
                 ? __('Select the results you want to add to ":title"', ['title' => $this->product->title])
                 : __('Select the results you want to add to a new product')).' '.__('Only verified, currently available store offers are shown.'))
@@ -97,9 +96,24 @@ class CreateViaSearchTable extends BaseWidget
                     ->withProduct($this->product),
             ])
             ->emptyStateHeading(fn () => __('No results found for ":query"', ['query' => $this->searchQuery]))
-            ->emptyStateDescription(fn () => __('No matching store offers with confirmed availability were found. Comparison sites, articles and unverified pages are omitted.'))
+            ->emptyStateDescription(fn () => __('No available offers could be confirmed. See additional leads below, if any were found.'))
             ->checkIfRecordIsSelectableUsing(fn (UrlResearch $record): bool => $record->verified_offer
                 && $record->availability === 'in_stock' && filled($record->price));
+    }
+
+    public function getSearchLeads(): array
+    {
+        return SearchService::new($this->searchQuery)->setProductSource($this->productSource)->getCachedLeads();
+    }
+
+    public function leadStatus(string $reason): string
+    {
+        return __(match ($reason) {
+            'unavailable' => 'Product unavailable',
+            'fetch_failed' => 'Page could not be verified',
+            'non_offer_page', 'ambiguous_product', 'aggregate_or_multiple_offers' => 'Product mention or comparison',
+            default => 'Price or availability unconfirmed',
+        });
     }
 
     public function reRenderTable(?string $searchQuery): void

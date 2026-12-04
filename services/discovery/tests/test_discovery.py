@@ -12,6 +12,11 @@ from backend.services.search import SearchService
 from backend.stores.registry import COUNTRY_INFO, is_reputable_store
 
 
+@pytest.fixture(autouse=True)
+def isolated_browser_circuit(monkeypatch):
+    monkeypatch.setattr(search_service, '_browser_pause', None)
+
+
 def test_polish_country_and_prices():
     assert COUNTRY_INFO["PL"]["currency"] == "PLN"
     assert _parse_price("129,99 zł", "PL") == (129.99, "PLN")
@@ -95,7 +100,7 @@ def test_total_deadline_keeps_finished_countries_and_identifies_only_the_unfinis
     assert cancelled == ['DE']
 
 
-def test_a_primary_country_captcha_does_not_prevent_searching_foreign_markets(monkeypatch):
+def test_a_primary_country_captcha_reports_paused_foreign_browser_markets(monkeypatch):
     monkeypatch.setattr(settings, 'API_KEY', 'test-key')
 
     async def country(_query, code, _limit):
@@ -107,10 +112,11 @@ def test_a_primary_country_captcha_does_not_prevent_searching_foreign_markets(mo
     with TestClient(app) as client:
         result = client.post('/api/v1/search', headers={'X-API-Key': 'test-key'},
             json={'query': 'Fixture product', 'countries': ['GB', 'PL'], 'primary_country': 'PL'}).json()
-    assert result['status'] == 'partial'
-    assert result['total_results'] == 1
+    assert result['status'] == 'unavailable'
+    assert result['total_results'] == 0
     assert result['providers'][0]['country'] == 'PL'
     assert result['providers'][0]['status'] == 'captcha'
+    assert result['providers'][1]['status'] == 'captcha_paused'
 
 
 def test_api_accepts_all_countries_and_status_reports_the_expanded_scope(monkeypatch):
