@@ -164,7 +164,10 @@ class ProductOfferMonitor
             }
             // External delivery must stay outside the transaction, which may be retried.
             [$user, $url, $price] = $alert;
-            $user->notify(new LowerOfferNotification($url, $price, $before->getPriceFormatted(), (string) $before->getStoreName()));
+            $previousBest = $user->primary_currency === null
+                ? $before->getPriceFormatted()
+                : $before->displayPrice($user, unit: false)->text();
+            $user->notify(new LowerOfferNotification($url, $price, $previousBest, (string) $before->getStoreName()));
             $price->update(['notified' => true]);
             logger()->info('Wysłano powiadomienie o nowej, tańszej ofercie produktu.', [
                 'event' => 'product.discovery.cheaper_offer', 'product_id' => $product->id, 'url_id' => $url->id,

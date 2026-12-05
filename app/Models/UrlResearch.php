@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\Helpers\IntegrationHelper;
+use App\Services\OfferUrl;
 use App\Services\ScrapeUrl;
 use App\Services\SearchService;
 use App\Services\SearchOfferVerifier;
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Prunable;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Collection;
 
 /**
  * @property string $url
@@ -23,6 +25,32 @@ class UrlResearch extends Model
 {
     use HasFactory;
     use Prunable;
+
+    /** @return Collection<string, self> */
+    public static function observationsFor(?int $userId, array $urls): Collection
+    {
+        $urls = array_values(array_filter(array_map(OfferUrl::normalize(...), $urls)));
+        if ($userId === null || $urls === []) {
+            return collect();
+        }
+
+        return static::query()->where('user_id', $userId)->whereIn('url', $urls)
+            ->where('verification_version', SearchOfferVerifier::VERSION)
+            ->whereIn('verification_reason', ['unavailable', 'unknown_availability'])
+            ->whereNotNull('verified_at')
+            ->oldest('verified_at')->get(['url', 'price', 'price_currency', 'availability', 'verified_at'])
+            ->keyBy('url');
+    }
+
+    public function offerObservation(): array
+    {
+        return [
+            'price' => $this->price,
+            'currency' => $this->price_currency,
+            'availability' => $this->availability,
+            'checked_at' => $this->verified_at?->toIso8601String(),
+        ];
+    }
 
     public const int DEFAULT_PRUNE_DAYS = 30;
 

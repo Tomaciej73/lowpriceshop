@@ -41,14 +41,15 @@
                     <x-filament::icon :icon="$cache->getTrendIcon()" class="w-4 {{ $color }}"/>
 
                     <div class="{{ $color }}" @if ($idx > 0) style="{{ Filament\Support\get_color_css_variables(Color::Gray, shades: [300, 500, 400, 600, 800]) }}" @endif>
-                        <strong class="text-[1.2em] font-bold">
-                            @if ($cache->hasVisiblePrice())
-                                {{ $cache->getUnitPriceFormatted() }}<x-price-breakdown-marker :text="$cache->getPriceBreakdownText()" />
-                            @else
-                                {{ __('Unavailable') }}
-                            @endif
-                        </strong>
-                        <x-original-price :cache="$cache" brackets />
+                        @if ($cache->hasVisiblePrice())
+                            @php($displayPrice = $cache->displayPrice(auth()->user()))
+                            <strong class="text-[1.2em] font-bold" @if ($displayPrice->hint) title="{{ $displayPrice->hint }}" @endif>
+                                {{ $displayPrice->primary }}<x-price-breakdown-marker :text="$cache->getPriceBreakdownText()" />
+                            </strong>
+                            <x-secondary-offer-price :price="$displayPrice" class="text-xs" />
+                        @else
+                            <strong class="text-[1.2em] font-bold">{{ __('Unavailable') }}</strong>
+                        @endif
                         @if ($cache->hasVisiblePrice() && $cache->hasPriceFactor())
                             <span class="text-xs text-inherit">
                                 (<x-price-factor-price :cache="$cache" />)

@@ -26,6 +26,8 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
  * @property string|null $phone
  * @property string $email
  * @property array $settings
+ * @property ?string $primary_currency
+ * @property ?string $secondary_currency
  * @property Role $role
  */
 class User extends Authenticatable implements FilamentUser, MustVerifyEmail, HasLocalePreference
@@ -75,6 +77,15 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail, Has
             'role' => Role::class,
             'auth_version' => 'integer',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $user): void {
+            if ($user->primary_currency === null && $user->secondary_currency === null) {
+                $user->forceFill(config('exchange_rates.new_account_currencies'));
+            }
+        });
     }
 
     protected function email(): Attribute

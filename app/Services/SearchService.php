@@ -14,6 +14,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Symfony\Component\Intl\Currencies;
 use Throwable;
 use App\Services\Localization\UiMessage;
 
@@ -248,9 +249,14 @@ class SearchService
                 || in_array($reason, ['non_offer_page', 'aggregate_or_multiple_offers', 'ambiguous_product'], true) ? 'reference' : 'offer',
         ];
         if ($lead['kind'] === 'offer' && in_array($reason, ['unavailable', 'unknown_availability'], true)
-            && ! empty($result['price_currency']) && ($result['price'] ?? 0) > 0) {
+            && Currencies::exists((string) ($result['price_currency'] ?? '')) && ($result['price'] ?? 0) > 0) {
             $lead['price'] = (float) $result['price'];
             $lead['currency'] = $result['price_currency'];
+        }
+        if ($lead['kind'] === 'offer' && in_array($reason, ['unavailable', 'unknown_availability'], true)) {
+            $lead['availability'] = $result['availability'] ?? null;
+            $checkedAt = $result['verified_at'] ?? null;
+            $lead['checked_at'] = $checkedAt instanceof \DateTimeInterface ? $checkedAt->format(DATE_ATOM) : $checkedAt;
         }
         if ($lead['kind'] === 'offer' && isset($result['discovery_quote'])) {
             $lead['discovery_quote'] = $result['discovery_quote'];

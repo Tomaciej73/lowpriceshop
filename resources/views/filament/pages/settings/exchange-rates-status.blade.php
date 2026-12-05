@@ -5,22 +5,22 @@
     $rows = $converter->status();
 @endphp
 <div class="text-sm">
-    @if ($converter->isEnabled() && ! $isRemote && ($stale = $converter->staleManualRates()))
+    @if (! $isRemote && ($stale = $converter->staleManualRates()))
         <p class="mb-2 text-danger-600 dark:text-danger-400">
             @foreach ($stale as $currency => $enteredFor)
                 {{ __('The :currency rate was entered for :old. Enter it again in :target.', ['currency' => $currency, 'old' => $enteredFor, 'target' => $target]) }}<br>
             @endforeach
         </p>
     @endif
-    @if (! $converter->isEnabled())
+    @if (! $converter->needsRates())
         <p class="text-gray-500 dark:text-gray-400">{{ __('Save your settings to see the rates in use.') }}</p>
     @elseif (empty($rows))
         <p class="text-gray-500 dark:text-gray-400">
-            {{ __('All of your stores use :currency, so nothing needs converting.', ['currency' => $target]) }}
+            {{ __('All currencies in use match the base currency :currency.', ['currency' => $target]) }}
         </p>
     @else
         <p class="mb-3 text-gray-500 dark:text-gray-400">
-            {{ __('Currencies come from your saved store settings, including stores without products. Prices are converted to :currency.', ['currency' => $target]) }}
+            {{ __('Exchange rates use :currency as a reference for stores, offers and account preferences.', ['currency' => $target]) }}
         </p>
         <div class="overflow-x-auto" tabindex="0" role="region" aria-label="{{ __('Exchange rates in use') }}">
         <table class="w-full text-left">
@@ -40,7 +40,7 @@
                     <tr class="border-t border-gray-200 dark:border-white/10">
                         <td class="py-2 pr-4 font-medium">
                             {{ $row['currency'] }}
-                            <span class="block text-xs font-normal text-gray-500 dark:text-gray-400">{{ implode(', ', $row['store_names']) }}</span>
+                            <span class="block text-xs font-normal text-gray-500 dark:text-gray-400">{{ $row['store_names'] === [] ? __('Offers or account preferences') : implode(', ', $row['store_names']) }}</span>
                         </td>
                         <td class="py-1 pr-4">
                             @if ($row['rate'] === null)

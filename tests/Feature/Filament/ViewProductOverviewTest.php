@@ -10,13 +10,18 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Models\Url;
 use App\Models\User;
+use App\Services\Helpers\CurrencyHelper;
+use App\Services\Helpers\SettingsHelper;
 use App\Services\Insights\ProductInsights;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
+use Symfony\Component\DomCrawler\Crawler;
 use Tests\TestCase;
+use Tests\Traits\CurrencyConversionTrait;
 
 class ViewProductOverviewTest extends TestCase
 {
+    use CurrencyConversionTrait;
     use RefreshDatabase;
 
     private User $user;
@@ -219,6 +224,85 @@ class ViewProductOverviewTest extends TestCase
             ->assertSeeHtml("mountAction('fetch'")
             ->assertSeeHtml("mountAction('delete'")
             ->assertSeeHtml('pb-where__menu');
+    }
+
+    public function test_where_to_buy_keeps_unavailable_offers_in_the_table_and_describes_their_alerts(): void
+    {
+        $product = Product::factory()
+            ->addUrlWithPrices('https://available.example.test/offer', [124, 120])
+            ->addUrlWithPrices('https://sold-out.example.test/offer', [110, 100], availability: StockStatus::OutOfStock)
+            ->create(['user_id' => $this->user->id]);
+        $pending = $product->urls()->create([
+            'url' => 'https://watched.example.test/offer',
+            'availability' => StockStatus::OutOfStock,
+            'notify_when_available' => true,
+            'pending_offer_quote' => ['price' => 90.50, 'currency' => 'USD', 'checked_at' => now()->toIso8601String()],
+        ]);
+
+        $widget = Livewire::test(ProductUrlStats::class, ['record' => $product->fresh()]);
+        $dom = new Crawler($widget->html());
+        $table = $dom->filter('.pb-where__table');
+        $rows = $table->filter('tbody > tr');
+
+        $this->assertCount(1, $table);
+        $this->assertCount(3, $rows);
+        foreach ($rows as $node) {
+            $this->assertCount($table->filter('thead th')->count(), (new Crawler($node))->filter('td'));
+        }
+        $this->assertSame('https://available.example.test/offer', $rows->eq(0)->filter('.pb-where__actions a')->attr('href'));
+        $this->assertStringContainsString('Notify when available', $rows->eq(1)->text());
+        $pausedAlert = $rows->eq(1)->filter('[tabindex="0"][x-tooltip]');
+        $this->assertStringContainsString('Enable the availability alert', $pausedAlert->attr('x-tooltip'));
+        $watched = $rows->eq(2);
+        $this->assertSame($pending->url, $watched->filter('.pb-where__actions a')->attr('href'));
+        $this->assertSame('$90.50', $watched->filter('.pb-where__c-unit')->text());
+        $activeAlert = $watched->filter('.pb-pill[tabindex="0"][x-tooltip]');
+        $hint = 'We will notify you when this offer is back in stock.';
+        $this->assertSame('Out of stock', $activeAlert->text());
+        $this->assertStringContainsString($hint, $activeAlert->attr('x-tooltip'));
+        $this->assertSame($hint, $dom->filter('#'.$activeAlert->attr('aria-describedby'))->text());
+    }
+
+    public function test_where_to_buy_shows_foreign_pack_and_unit_prices_before_the_pln_equivalent(): void
+    {
+        $this->user->forceFill(['primary_currency' => null, 'secondary_currency' => null])->save();
+        $this->enableCurrencyConversion(currency: 'PLN');
+        SettingsHelper::setSetting('default_locale_settings', ['locale' => 'pl_PL', 'currency' => 'PLN']);
+        $quoteDate = now()->subDay();
+        $this->addExchangeRate($quoteDate->toDateString(), 4.03252, quote: 'PLN');
+        $this->addExchangeRate(now()->toDateString(), 4.25, quote: 'PLN');
+
+        $product = Product::factory()->create(['user_id' => $this->user->id]);
+        Url::factory()->withPrices([246])->create([
+            'url' => 'https://store.example.test/p/two-pack',
+            'product_id' => $product->id,
+            'store_id' => $this->storeInCurrency('USD')->id,
+            'price_factor' => 2,
+        ]);
+        $product->urls()->create([
+            'url' => 'https://watched.example.test/p/offer',
+            'availability' => StockStatus::OutOfStock,
+            'pending_offer_quote' => ['price' => 100, 'currency' => 'USD', 'checked_at' => $quoteDate->toIso8601String()],
+        ]);
+        $product->urls()->create([
+            'url' => 'https://no-rate.example.test/p/offer',
+            'availability' => StockStatus::OutOfStock,
+            'pending_offer_quote' => ['price' => 100, 'currency' => 'CHF', 'checked_at' => $quoteDate->toIso8601String()],
+        ]);
+
+        $widget = Livewire::test(ProductUrlStats::class, ['record' => $product->fresh()]);
+        $rows = (new Crawler($widget->html()))->filter('.pb-where__table tbody > tr');
+        $pln = fn (float $price): string => CurrencyHelper::toString($price, iso: 'PLN');
+
+        $this->assertSame('$123.00 ('.$pln(496).')', $rows->eq(0)->filter('.pb-where__c-unit')->text());
+        $this->assertSame('$246.00 ('.$pln(992).')', $rows->eq(0)->filter('.pb-where__c-pack')->text());
+        $this->assertSame(CurrencyHelper::toString(100, iso: 'USD').' ('.$pln(403.25).')', $rows->eq(1)->filter('.pb-where__c-unit')->text());
+        $this->assertSame(CurrencyHelper::toString(100, iso: 'CHF'), $rows->eq(2)->filter('.pb-where__c-unit')->text());
+
+        $overview = $this->get(ProductResource::getUrl('view', ['record' => $product->fresh()]))
+            ->assertOk()
+            ->assertSee('('.$pln(496).')');
+        $this->assertSame('$123.00', (new Crawler($overview->getContent()))->filter('.pb-verdict__price')->text());
     }
 
     public function test_the_edit_listing_modal_saves_with_a_save_button(): void

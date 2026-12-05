@@ -116,28 +116,37 @@ class SearchFallbackService
         // Tavily documents a reset on the first day without specifying a time zone.
         return $provider === 'tavily' && $now->day === 1
             ? $now->copy()->addHour()->timestamp
-            : $now->copy()->addMonthNoOverflow()->startOfMonth()->timestamp;
+            : $this->nextMonthlyRenewal($now);
+    }
+
+    private function nextMonthlyRenewal(Carbon $now): int
+    {
+        return $now->copy()->addMonthNoOverflow()->startOfMonth()->timestamp;
     }
 
     public function statuses(): array
     {
         $now = now('UTC');
+        $renewalAt = $this->nextMonthlyRenewal($now);
         $usage = $this->usage($now->format('Y-m'))->get()->keyBy('provider');
         $statuses = [];
         foreach (self::providers() as $provider) {
             $current = $usage->get($provider);
-            $blocked = self::configurationStatus($provider) ?? $this->blockingStatus($provider, $current, $now);
+            $configuration = self::configurationStatus($provider);
+            $blocked = $configuration ?? $this->blockingStatus($provider, $current, $now);
+            $status = $blocked ?? ($current->status ?? 'unchecked');
             $limit = $provider === 'brave' ? BraveSearchService::monthlyLimit() : ($current->remote_limit ?? null);
             $remaining = $provider === 'brave' ? max(0, $limit - ($current->requests ?? 0)) : ($current->remote_remaining ?? null);
             if ($blocked === 'quota_exhausted') {
                 $remaining = 0;
             }
             $statuses[$provider] = [
-                'status' => $blocked ?? ($current->status ?? 'unchecked'),
+                'status' => $status,
                 'limit' => $limit,
                 'remaining' => $remaining,
+                'renewal_at' => $configuration === null && $status !== 'requires_free_plan' ? $renewalAt : null,
                 'retry_at' => match ($blocked) {
-                    'quota_exhausted' => $provider === 'brave' ? $this->quotaRetryAt($provider, $now) : $current->retry_at,
+                    'quota_exhausted' => $provider === 'brave' ? $renewalAt : $current->retry_at,
                     'rate_limited', 'requires_free_plan', 'unavailable' => $current->retry_at ?? null,
                     default => null,
                 },

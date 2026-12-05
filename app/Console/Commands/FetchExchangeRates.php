@@ -26,7 +26,7 @@ class FetchExchangeRates extends Command
     {
         $converter = CurrencyConverter::new();
 
-        if (! $converter->isEnabled()) {
+        if (! $converter->needsRates()) {
             $this->components->info('Przeliczanie walut jest wyłączone.');
 
             return self::SUCCESS;
@@ -41,7 +41,7 @@ class FetchExchangeRates extends Command
         $results = $converter->syncRates();
 
         if ($results === []) {
-            $this->components->info('Żaden sklep nie używa waluty innej niż '.$converter->targetCurrency().'.');
+            $this->components->info('Wszystkie używane waluty są zgodne z walutą bazową '.$converter->targetCurrency().'.');
 
             return self::SUCCESS;
         }
@@ -56,7 +56,7 @@ class FetchExchangeRates extends Command
             ])->values()->all()
         );
 
-        if (CurrencyConverter::ratesChanged($results) && ! $this->option('no-rebuild')) {
+        if ($converter->isEnabled() && CurrencyConverter::ratesChanged($results) && ! $this->option('no-rebuild')) {
             $this->call(RegeneratePriceCache::COMMAND);
         }
 

@@ -26,12 +26,13 @@
                         @if ($kind === 'offer')
                             <div class="flex flex-wrap gap-2 items-center">
                                 @if (isset($lead['price'], $lead['currency']))
-                                    <span class="text-sm">{{ __('Price listed by the store') }} {{ \App\Services\Helpers\CurrencyHelper::toString($lead['price'], iso: $lead['currency']) }}</span>
+                                    @php($price = \App\Services\CurrencyConverter::new()->offerPrice($lead['price'], $lead['currency'], date: $lead['checked_at'] ?? null, viewer: auth()->user()))
+                                    <span class="text-sm" @if ($price->hint) title="{{ $price->hint }}" @endif>{{ __('Price listed by the store') }} {{ $price->text() }}</span>
                                 @elseif (isset($lead['discovery_quote']))
                                     @php($quote = $lead['discovery_quote'])
                                     <span class="text-sm">
                                         {{ __('Indicative price from :source', ['source' => $quote['source']]) }}
-                                        {{ \App\Services\Helpers\CurrencyHelper::toString($quote['price'], iso: $quote['currency']) }}
+                                        {{ \App\Services\CurrencyConverter::new()->offerPrice($quote['price'], $quote['currency'], date: $quote['read_at'], viewer: auth()->user())->text() }}
                                         @if ($quote['country'])
                                             ({{ $quote['country'] }})
                                         @endif
@@ -44,7 +45,7 @@
                                     @endif
                                 @endif
                                 <x-filament::button size="sm" color="gray" wire:click="trackLead('{{ hash('sha256', $lead['url']) }}')" wire:loading.attr="disabled" wire:target="trackLead">
-                                    {{ __('Watch offer') }}
+                                    {{ $this->isUnavailable($lead) ? __('Watch and notify when available') : __('Watch offer') }}
                                 </x-filament::button>
                             </div>
                         @endif

@@ -67,9 +67,11 @@
                         <h2 id="pb-verdict-heading" class="pb-verdict__headline">{{ $page->headline }}</h2>
 
                         @if ($latest?->hasVisiblePrice())
+                            @php($displayPrice = $latest->displayPrice(auth()->user(), originalFirst: true))
                             <div>
                                 <div class="pb-verdict__price-line">
-                                    <span class="pb-verdict__price">{{ $latest->getUnitPriceFormatted() }}<x-price-breakdown-marker :text="$latest->getPriceBreakdownText()" /></span>
+                                    <span class="pb-verdict__price" @if ($displayPrice->hint) title="{{ $displayPrice->hint }}" @endif>{{ $displayPrice->primary }}<x-price-breakdown-marker :text="$latest->getPriceBreakdownText()" /></span>
+                                    <x-secondary-offer-price :price="$displayPrice" class="pb-verdict__per" />
                                     @if ($latest->hasPriceFactor())
                                         <span class="pb-verdict__per">{{ __('per :unit', ['unit' => $latest->getUnitOfMeasure()]) }}</span>
                                     @endif
@@ -85,7 +87,6 @@
                                         · {{ __('average :avg', ['avg' => $card->avg]) }}
                                     @endif
                                 </p>
-                                <x-original-price :cache="$latest" class="pb-verdict__sub" />
                                 @if ($card->unusualToday)
                                     <p class="pb-verdict__warn">
                                         <x-filament::icon icon="heroicon-m-exclamation-triangle" class="h-4 w-4" />{{ $card->unusualToday === 'low' ? __('Unusually low. Check the store page before you buy.') : __('Unusually high. Check the store page before you buy.') }}

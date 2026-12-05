@@ -3,15 +3,22 @@
 namespace App\Filament\Resources\ProductResource\Widgets;
 
 use App\Dto\PriceCacheDto;
+use App\Dto\ProductPageDto;
 use App\Dto\VariantFilterDto;
 use App\Enums\CheckFailureReason;
+use App\Enums\StockStatus;
 use App\Filament\Concerns\HasIgnoreShippingFields;
 use App\Filament\Forms\UrlSettingsFields;
 use App\Filament\Forms\VariantFilterFields;
 use App\Filament\Traits\HasLoadingMessage;
 use App\Models\Product;
 use App\Models\Url;
+use App\Models\UrlResearch;
 use App\Rules\StoreUrl;
+use App\Services\CurrencyConverter;
+use App\Services\OfferUrl;
+use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Exception;
 use Filament\Actions\Action;
 use Filament\Actions\Concerns\InteractsWithActions;
@@ -23,7 +30,10 @@ use Filament\Forms\Get;
 use Filament\Notifications\Notification;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\On;
+use Symfony\Component\Intl\Currencies;
 
 class ProductUrlStats extends BaseWidget implements HasActions, HasForms
 {
@@ -69,6 +79,93 @@ class ProductUrlStats extends BaseWidget implements HasActions, HasForms
     protected function getColumns(): int
     {
         return 1;
+    }
+
+    protected function getViewData(): array
+    {
+        /** @var Product $product */
+        $product = $this->record;
+        $page = ProductPageDto::fromProduct($product);
+        $priced = collect([...$page->inStock, ...$page->outOfStock]);
+        $pack = $priced->first(fn (array $row): bool => $row['cache']->hasPriceFactor());
+        $unit = $pack ? $pack['cache']->getUnitOfMeasure() : null;
+        $listings = $product->urls()->oldest('id')->get();
+        $pending = $listings->whereNull('store_id');
+
+        $viewer = auth()->user();
+        $rows = $priced->map(function (array $row) use ($page, $viewer): array {
+            $cache = $row['cache'];
+            $unitPrice = $cache->displayPrice($viewer, originalFirst: true);
+            $packPrice = $row['packPrice'] === null ? null : $cache->displayPrice($viewer, unit: false, originalFirst: true);
+
+            return [
+                ...$row,
+                'stock' => $cache->getStockStatus(),
+                'unitPrice' => $unitPrice->primary,
+                'unitPriceEquivalent' => $unitPrice->secondary,
+                'packPrice' => $packPrice?->primary,
+                'packPriceEquivalent' => $packPrice?->secondary,
+                'showCurrency' => $unitPrice->secondary === null && $unitPrice->hint === null && ! $cache->isConverted() && $page->showsCurrency($row),
+                'priceTitle' => $unitPrice->hint,
+                'packPriceTitle' => $packPrice?->hint,
+                'checkReason' => null,
+            ];
+        })->concat($this->pendingListingRows($product, $pending, $unit));
+
+        return parent::getViewData() + [
+            'page' => $page,
+            'unit' => $unit,
+            'rows' => $rows,
+            'isGoodToBuy' => $page->card->isGoodToBuy && ! $page->mixedCurrencies,
+            'ranked' => count($page->inStock) > 1 && ! $page->mixedCurrencies,
+            'productAlertEnabled' => $product->notify_in_stock,
+            'listingAlerts' => $listings->where('notify_when_available', true)->keyBy('id'),
+        ];
+    }
+
+    private function pendingListingRows(Product $product, Collection $pending, ?string $unit): Collection
+    {
+        $research = UrlResearch::observationsFor($product->user_id, $pending->whereNull('variant')->pluck('url')->filter()->all());
+        $converter = CurrencyConverter::new();
+        $viewer = auth()->user();
+
+        return $pending->map(function (Url $url) use ($research, $unit, $converter, $viewer): array {
+            $key = OfferUrl::normalize((string) $url->url);
+            $observation = $url->variant === null && $key !== null ? $research->get($key)?->offerObservation() : null;
+            $stock = $url->getAvailabilityStatus() ?? StockStatus::tryFrom((string) ($observation['availability'] ?? ''));
+            $quote = $url->pending_offer_quote ?? $observation;
+            $currency = $quote['currency'] ?? '';
+            $hasPrice = ($quote['price'] ?? 0) > 0 && Currencies::exists($currency);
+            $factor = $unit ? ($url->price_factor ?: 1) : 1;
+            $quoteDate = $quote['checked_at'] ?? null;
+            $unitPrice = $hasPrice ? $converter->offerPrice($quote['price'] / $factor, $currency, date: $quoteDate, viewer: $viewer) : null;
+            $packPrice = $hasPrice && $factor != 1 ? $converter->offerPrice((float) $quote['price'], $currency, date: $quoteDate, viewer: $viewer) : null;
+            $checkedAt = $url->last_checked_at ?? ($quoteDate !== null ? Carbon::parse($quoteDate) : null);
+
+            return [
+                'url' => $url->url,
+                'urlId' => $url->id,
+                'store' => Url::normalizeHost((string) parse_url($url->url, PHP_URL_HOST)),
+                'stock' => $stock,
+                'cache' => null,
+                'pack' => null,
+                'unitPrice' => $unitPrice?->primary,
+                'unitPriceEquivalent' => $unitPrice?->secondary,
+                'packPrice' => $packPrice?->primary,
+                'packPriceEquivalent' => $packPrice?->secondary,
+                'currency' => $currency,
+                'showCurrency' => false,
+                'hasVisiblePrice' => $hasPrice,
+                'priceTitle' => $unitPrice?->hint ?? ($hasPrice ? __('Last price read from the store') : null),
+                'packPriceTitle' => $packPrice?->hint,
+                'delta30' => null,
+                'delta30Tone' => 'flat',
+                'sparkline' => null,
+                'checkedAgo' => $checkedAt?->diffForHumans(syntax: CarbonInterface::DIFF_RELATIVE_TO_NOW, short: true),
+                'stale' => $url->last_check_failed === true,
+                'checkReason' => $url->last_check_reason?->label(),
+            ];
+        });
     }
 
     protected function getStats(): array
@@ -187,6 +284,21 @@ class ProductUrlStats extends BaseWidget implements HasActions, HasForms
 
         /** @var ?Url */
         return $id === null ? null : $product?->urls()->find($id);
+    }
+
+    public function stockAlertAction(): Action
+    {
+        return Action::make('stockAlert')->action(function (array $arguments): void {
+            $url = $this->findProductUrl($arguments['url'] ?? null);
+            if (! $url || ! $url->product) {
+                return;
+            }
+            Gate::authorize('update', $url->product);
+
+            $enabled = (bool) ($arguments['enabled'] ?? false);
+            $url->setAvailabilityAlert($enabled);
+            Notification::make()->title($enabled ? __('Availability alert enabled') : __('Availability alert disabled'))->success()->send();
+        });
     }
 
     public function editAction(): Action

@@ -23,7 +23,7 @@
 ## Post task completion
 
 * Run `lando pun check --fix && lando pun check` and fix every error it reports.
-* Run all tests in parallel `lando artisan test --parallel`
+* Run only tests that cover the current change or commit. Run the full suite when the owner explicitly requests it.
 
 ## Documentation
 

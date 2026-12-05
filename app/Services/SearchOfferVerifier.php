@@ -162,15 +162,16 @@ class SearchOfferVerifier
             if (is_scalar($offer[$key] ?? null) && filled($offer[$key])) { $base['product_identifiers'][] = trim((string) $offer[$key]); }
         }
         $base['product_identifiers'] = array_values(array_unique($base['product_identifiers']));
-        if (empty($base['title']) || $price === null || $price <= 0 || ! Currencies::exists($currency)) {
+        if (empty($base['title'])) {
             return array_replace($base, ['verification_reason' => 'unconfirmed_price']);
         }
-        if (! is_string($availability) || trim($availability) === '') {
-            return array_replace($base, ['verification_reason' => 'unknown_availability']);
+
+        $status = null;
+        if (is_string($availability) && trim($availability) !== '') {
+            $status = $availabilityFromSchema
+                ? StockStatus::fromSchemaOrgAvailability($availability)
+                : ScrapeUrl::resolveStockStatus($scraped, $store?->scrape_strategy->availability);
         }
-        $status = $availabilityFromSchema
-            ? StockStatus::fromSchemaOrgAvailability($availability)
-            : ScrapeUrl::resolveStockStatus($scraped, $store?->scrape_strategy->availability);
         // Explicit unavailable messages near the main purchase controls override
         // stale InStock metadata. Text from recommendations/footer is not scanned.
         $unavailable = $dom->filter('[itemprop="availability"], #product-availability, .product-availability, [data-stock-status]');
@@ -180,10 +181,17 @@ class SearchOfferVerifier
                 $status = StockStatus::OutOfStock;
             }
         }
+        $hasPrice = $price !== null && $price > 0 && Currencies::exists($currency);
+
         return array_replace($base, [
-            'verified_offer' => $status === StockStatus::InStock,
-            'availability' => $status->value,
-            'verification_reason' => $status === StockStatus::InStock ? 'confirmed' : 'unavailable',
+            'verified_offer' => $hasPrice && $status === StockStatus::InStock,
+            'availability' => $status?->value,
+            'verification_reason' => match (true) {
+                $status?->isUnavailable() === true => 'unavailable',
+                ! $hasPrice => 'unconfirmed_price',
+                $status === null => 'unknown_availability',
+                default => 'confirmed',
+            },
         ]);
     }
 

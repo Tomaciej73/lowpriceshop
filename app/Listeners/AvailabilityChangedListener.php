@@ -24,8 +24,7 @@ class AvailabilityChangedListener
             return;
         }
 
-        // The user must have opted in to back-in-stock alerts for this product.
-        if (! $product->notify_in_stock) {
+        if (! $product->notify_in_stock && ! $url->notify_when_available) {
             return;
         }
 

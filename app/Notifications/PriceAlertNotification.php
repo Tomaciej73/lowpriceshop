@@ -10,6 +10,7 @@ use App\Notifications\Messages\DiscordProductMessage;
 use App\Notifications\Messages\GenericNotificationMessage;
 use App\Services\CurrencyConverter;
 use App\Services\Helpers\NotificationsHelper;
+use Carbon\CarbonInterface;
 use Filament\Notifications\Actions\Action;
 use Filament\Notifications\Notification as DatabaseNotification;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -67,7 +68,7 @@ class PriceAlertNotification extends Notification
     {
         return (new MailMessage)
             ->theme('cenowiec')
-            ->subject($this->getTitle())
+            ->subject($this->getTitle($notifiable))
             ->markdown('mail.price-change-notification', [...$this->toArray($notifiable), 'mailTheme' => \App\Services\Mail\MailAppearance::forUser($notifiable)]);
     }
 
@@ -79,8 +80,8 @@ class PriceAlertNotification extends Notification
     protected function databaseData($notifiable): array
     {
         return DatabaseNotification::make()
-            ->title($this->getTitle())
-            ->body($this->getDatabaseBody())
+            ->title($this->getTitle($notifiable))
+            ->body($this->getDatabaseBody($notifiable))
             ->status('success')
             ->actions([
                 Action::make('view')
@@ -101,15 +102,15 @@ class PriceAlertNotification extends Notification
     public function toArray(object $notifiable): array
     {
         return [
-            'title' => $this->getTitle(),
-            'summary' => $this->getSummary(),
+            'title' => $this->getTitle($notifiable),
+            'summary' => $this->getSummary($notifiable),
             'buyUrl' => $this->url->buy_url,
             'buyText' => __('Buy now from :store', ['store' => $this->url->store_name]),
             'storeName' => $this->url->store_name,
             'productUrl' => $this->getUrl(),
             'productName' => Str::limit(($this->product->title ?? 'Unknown product'), 100),
             'imgUrl' => $this->product?->absoluteImageUrl(),
-            'newPrice' => $this->getPriceFormatted(),
+            'newPrice' => $this->getPriceFormatted($notifiable),
             'priceBreakdown' => $this->getPriceBreakdown(),
             'averagePrice' => data_get($this->product?->price_aggregates, 'avg', '$0.00'),
         ];
@@ -117,38 +118,38 @@ class PriceAlertNotification extends Notification
 
     public function toPushover($notifiable)
     {
-        return PushoverMessage::create($this->getSummary())
-            ->title($this->getTitle())
+        return PushoverMessage::create($this->getSummary($notifiable))
+            ->title($this->getTitle($notifiable))
             ->url($this->getUrl(), $this->ctaText);
     }
 
     public function toGotify($notifiable)
     {
-        return GenericNotificationMessage::create($this->getSummary())
-            ->title($this->getTitle())
+        return GenericNotificationMessage::create($this->getSummary($notifiable))
+            ->title($this->getTitle($notifiable))
             ->url($this->getUrl())
             ->priority(5);
     }
 
     public function toApprise($notifiable)
     {
-        return GenericNotificationMessage::create($this->getSummary())
-            ->title($this->getTitle())
+        return GenericNotificationMessage::create($this->getSummary($notifiable))
+            ->title($this->getTitle($notifiable))
             ->url($this->getUrl())
             ->priority(5);
     }
 
     public function toTelegram($notifiable)
     {
-        return GenericNotificationMessage::create($this->getSummary())
-            ->title($this->getTitle())
+        return GenericNotificationMessage::create($this->getSummary($notifiable))
+            ->title($this->getTitle($notifiable))
             ->url($this->getUrl())
             ->priority(5);
     }
 
     public function toDiscord($notifiable): DiscordProductMessage
     {
-        $message = DiscordProductMessage::forPriceAlert($this->url, $this->price);
+        $message = DiscordProductMessage::forPriceAlert($this->url, $this->price, $notifiable instanceof User ? $notifiable : null);
 
         if ($breakdown = $this->getPriceBreakdown()) {
             $message->field(__('Price breakdown'), $breakdown, false);
@@ -159,37 +160,35 @@ class PriceAlertNotification extends Notification
 
     public function toNtfy($notifiable)
     {
-        return GenericNotificationMessage::create($this->getSummary())
-            ->title($this->getTitle())
+        return GenericNotificationMessage::create($this->getSummary($notifiable))
+            ->title($this->getTitle($notifiable))
             ->url($this->getUrl())
             ->priority(5);
     }
 
-    protected function getTitle(): string
+    protected function getTitle(?object $notifiable = null): string
     {
         return ($this->isTest ? __('Test').': ' : '').__('Price :change: :product (:price)', [
             'change' => $this->getChangeType(),
             'product' => $this->url->product_name_short,
-            'price' => $this->getPriceFormatted(),
+            'price' => $this->getPriceFormatted($notifiable),
         ]);
     }
 
-    protected function getSummary(): string
+    protected function getSummary(?object $notifiable = null): string
     {
         $summary = __(':store has had a price :change for :product - :price', [
             'product' => $this->url->product_name_short,
             'store' => $this->url->store_name,
             'change' => $this->getChangeType(),
-            'price' => $this->getPriceFormatted(),
+            'price' => $this->getPriceFormatted($notifiable),
         ]);
 
         if (! is_null($this->previousPrice)) {
-            $summary .= __(' (was :price)', ['price' => CurrencyConverter::new()->formatWithOriginal(
+            $summary .= __(' (was :price)', ['price' => $this->formatAmount(
                 $this->previousPrice,
-                $this->url->store?->currency,
-                $this->url->store?->locale,
-                // The previous price is converted at the rate of its own date.
-                $this->price ? $this->url->previousPrice($this->price)?->created_at : null
+                $this->price ? $this->url->previousPrice($this->price)?->created_at : null,
+                $notifiable,
             )]);
         }
 
@@ -204,9 +203,9 @@ class PriceAlertNotification extends Notification
      * The bell and the notification history show the body as HTML, where a newline is
      * only a space, so the breakdown's line break is a <br>.
      */
-    protected function getDatabaseBody(): string
+    protected function getDatabaseBody(?object $notifiable = null): string
     {
-        $summary = $this->getSummary();
+        $summary = $this->getSummary($notifiable);
 
         return $this->getPriceBreakdown() === null ? $summary : nl2br(e($summary), false);
     }
@@ -233,18 +232,24 @@ class PriceAlertNotification extends Notification
     /**
      * The price that triggered the alert. A threshold alert has none, so it shows the latest price.
      */
-    protected function getPriceFormatted(): string
+    protected function getPriceFormatted(?object $notifiable = null): string
     {
-        if (is_null($this->price)) {
-            return $this->url->latest_price_formatted;
-        }
+        /** @var ?Price $price */
+        $price = $this->price ?? $this->url->latestPrice()->first();
 
-        return CurrencyConverter::new()->formatWithOriginal(
-            (float) $this->price->price,
+        return $this->formatAmount((float) ($price->price ?? 0), $price?->created_at, $notifiable);
+    }
+
+    private function formatAmount(float $amount, ?CarbonInterface $date, ?object $notifiable): string
+    {
+        return CurrencyConverter::new()->offerPrice(
+            $amount,
             $this->url->store?->currency,
             $this->url->store?->locale,
-            $this->price->created_at
-        );
+            $date,
+            $notifiable instanceof User ? $notifiable : null,
+            originalFirst: false,
+        )->text();
     }
 
     protected function getChangeType(): string

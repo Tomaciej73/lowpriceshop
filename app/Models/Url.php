@@ -34,6 +34,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Support\Uri;
+use Symfony\Component\Intl\Currencies;
 
 /**
  * Product URL.
@@ -56,6 +57,8 @@ use Illuminate\Support\Uri;
  * @property ?int $store_id
  * @property ?int $product_id
  * @property ?StockStatus $availability
+ * @property ?array{price: float, currency: string, checked_at: string} $pending_offer_quote
+ * @property bool $notify_when_available
  * @property ?array<string, mixed> $variant
  * @property Collection $prices
  * @property Carbon $updated_at
@@ -100,6 +103,8 @@ class Url extends Model
             'last_checked_at' => 'datetime',
             'last_check_failed' => 'boolean',
             'last_check_reason' => CheckFailureReason::class,
+            'pending_offer_quote' => 'array',
+            'notify_when_available' => 'boolean',
         ];
     }
 
@@ -456,6 +461,8 @@ class Url extends Model
         float $priceFactor = 1,
         ?array $variant = null,
         bool $ignoreShipping = false,
+        ?array $observedOffer = null,
+        bool $notifyWhenAvailable = false,
     ): Url|false {
         $normalized = self::normalizeForMatch($url);
         if ($normalized === '' || ! OfferUrl::isPage($url) || OfferUrl::isListing($url)
@@ -477,14 +484,17 @@ class Url extends Model
                 return false;
             }
 
-            return DB::transaction(function () use ($userId, $title, $attributes): Url {
+            return DB::transaction(function () use ($userId, $title, $attributes, $observedOffer, $notifyWhenAvailable): Url {
                 $product = Product::create([
                     'user_id' => $userId,
                     'title' => Str::limit(trim($title), ScrapeUrl::MAX_STR_LENGTH),
                     'favourite' => true,
                 ]);
 
-                return $product->urls()->create($attributes);
+                $listing = $product->urls()->make($attributes);
+                $listing->saveObservedOffer($observedOffer, $notifyWhenAvailable);
+
+                return $listing;
             });
         }
 
@@ -493,11 +503,70 @@ class Url extends Model
             throw new AuthorizationException(__('The product does not belong to this user.'));
         }
 
-        return $product->withPriceHistoryLock(function (Product $product) use ($normalized, $filter, $attributes): Url {
-            $existing = $product->urls()->where('url_normalized', $normalized)->get()
-                ->first(fn (Url $url): bool => $url->getVariantFilter()?->key() === $filter?->key());
+        return $product->withPriceHistoryLock(function (Product $product) use ($normalized, $filter, $attributes, $observedOffer, $notifyWhenAvailable): Url {
+            $listing = $product->urls()->where('url_normalized', $normalized)->get()
+                ->first(fn (Url $url): bool => $url->getVariantFilter()?->key() === $filter?->key())
+                ?? $product->urls()->make($attributes);
+            $listing->saveObservedOffer($observedOffer, $notifyWhenAvailable);
 
-            return $existing ?? $product->urls()->create($attributes);
+            return $listing;
+        });
+    }
+
+    private function saveObservedOffer(?array $observation, bool $notifyWhenAvailable): void
+    {
+        if ($notifyWhenAvailable) {
+            $this->notify_when_available = true;
+        }
+        if ($observation && $this->store_id === null && $this->getVariantFilter() === null) {
+            $this->applyPendingObservation($observation);
+        }
+        if (! $this->exists || $this->isDirty()) {
+            $this->save();
+        }
+    }
+
+    /** Keep a storefront quote available while the listing awaits a purchasable offer. */
+    private function applyPendingObservation(array $observation): void
+    {
+        if (empty($observation['checked_at'])) {
+            return;
+        }
+        $checkedAt = Carbon::parse($observation['checked_at']);
+        if ($this->last_checked_at?->gt($checkedAt) && ! $this->last_check_failed) {
+            return;
+        }
+
+        $status = StockStatus::tryFrom((string) ($observation['availability'] ?? ''));
+        if ($status?->isUnavailable()) {
+            $this->availability = $status;
+        }
+        $price = (float) ($observation['price'] ?? 0);
+        $currency = (string) ($observation['currency'] ?? '');
+        $lastQuote = $this->pending_offer_quote['checked_at'] ?? null;
+        if (is_finite($price) && $price > 0 && Currencies::exists($currency)
+            && ($lastQuote === null || $checkedAt->gte(Carbon::parse($lastQuote)))) {
+            $this->pending_offer_quote = ['price' => $price, 'currency' => $currency, 'checked_at' => $checkedAt->toIso8601String()];
+        }
+    }
+
+    private function lastResearchObservation(?int $userId): ?array
+    {
+        $key = OfferUrl::normalize((string) $this->url);
+
+        return $key === null || $this->getVariantFilter() !== null ? null
+            : UrlResearch::observationsFor($userId, [$key])->get($key)?->offerObservation();
+    }
+
+    public function setAvailabilityAlert(bool $enabled): void
+    {
+        $this->product?->withPriceHistoryLock(function (Product $product) use ($enabled): void {
+            $url = $product->urls()->findOrFail($this->getKey());
+            if ($enabled && $url->store_id === null && ($observation = $url->lastResearchObservation($product->user_id))) {
+                $url->applyPendingObservation($observation);
+            }
+            $url->notify_when_available = $enabled;
+            $url->save();
         });
     }
 
@@ -529,12 +598,14 @@ class Url extends Model
             return false;
         }
 
+        $wasPending = $this->store_id === null;
         $this->forceFill([
             'url' => $newUrl,
             'store_id' => $store->getKey(),
+            'pending_offer_quote' => null,
         ]);
 
-        if ($silentStockChange) {
+        if ($silentStockChange || $wasPending) {
             $this->setStockFromScrape($scrape, $store);
         }
 
@@ -614,6 +685,7 @@ class Url extends Model
         }
 
         $this->setStockFromScrape($scrape);
+        $this->pending_offer_quote = null;
         $this->save();
 
         $this->updatePrice(data_get($scrape, 'price'), $scrape);
@@ -696,10 +768,17 @@ class Url extends Model
         $offer = app(SearchOfferVerifier::class)->verifyUrl($this->url);
         $sameHost = self::normalizeHost((string) parse_url($offer['canonical_url'] ?? '', PHP_URL_HOST))
             === self::normalizeHost((string) parse_url($this->url, PHP_URL_HOST));
+        $status = StockStatus::tryFrom((string) ($offer['availability'] ?? ''));
+        if ($sameHost && $status?->isUnavailable()) {
+            return [null, [
+                'price' => $offer['price'],
+                'price_currency' => $offer['price_currency'],
+                ScrapeUrl::STRUCTURED_STOCK_KEY => $status->value,
+            ]];
+        }
         if (! $sameHost || empty($offer['strategies']) || empty($offer['price_currency'])
-            || ($offer['price'] ?? 0) <= 0 || empty($offer['availability'])
-            || ! in_array($offer['verification_reason'], ['confirmed', 'unavailable'], true)) {
-            return [null, $offer];
+            || ($offer['price'] ?? 0) <= 0 || empty($offer['verified_offer'])) {
+            return [null, ['verification_reason' => $offer['verification_reason'] ?? null]];
         }
 
         $attributes = AutoCreateStore::buildAttributes($this->url, $offer['strategies'], $product->user_id);
@@ -716,6 +795,36 @@ class Url extends Model
         ]];
     }
 
+    private function recordPendingUnavailable(Product $product, StockStatus $status, ?float $price, ?string $currency): ?true
+    {
+        return $product->withPriceHistoryLock(function (Product $product) use ($status, $price, $currency): ?true {
+            $url = $product->urls()->whereKey($this->getKey())->lockForUpdate()->first();
+            if (! $url || $url->url !== $this->url || $url->variantDiffers($this->variant)) {
+                return null;
+            }
+            if ($url->store_id !== null) {
+                return true;
+            }
+
+            if ($url->pending_offer_quote === null && ($observation = $url->lastResearchObservation($product->user_id))) {
+                $url->applyPendingObservation($observation);
+            }
+            $url->applyPendingObservation([
+                'availability' => $status->value, 'price' => $price, 'currency' => $currency,
+                'checked_at' => now()->toIso8601String(),
+            ]);
+            if ($url->isDirty()) {
+                $url->save();
+            }
+            $url->recordCheck(failed: false);
+            $this->syncCheckFrom($url);
+            $this->forceFill($url->only(['availability', 'pending_offer_quote', 'updated_at']))
+                ->syncOriginalAttributes(['availability', 'pending_offer_quote', 'updated_at']);
+
+            return true;
+        });
+    }
+
     /**
      * Whether a scrape shows the product as unavailable, by the same rule updatePrice()
      * uses to store it, so a URL added as unavailable is also saved as unavailable.
@@ -728,6 +837,13 @@ class Url extends Model
 
         return ScrapeUrl::hasStockResult($scrape, $availabilityStrategy)
             && ScrapeUrl::resolveStockStatus($scrape, $availabilityStrategy)->isUnavailable();
+    }
+
+    private static function hasExplicitStockEvidence(?array $scrape): bool
+    {
+        return filled(data_get($scrape, 'availability'))
+            || filled(data_get($scrape, ScrapeUrl::STRUCTURED_STOCK_KEY))
+            || filled(data_get($scrape, ScrapeUrl::VARIANT_KEY.'.status'));
     }
 
     /**
@@ -794,10 +910,15 @@ class Url extends Model
 
             [$store, $scrapeResult] = $this->scrapePendingOffer($product);
             $price = data_get($scrapeResult, 'price');
-            $quote = CurrencyHelper::toFloat($price, locale: $store?->locale, iso: $store?->currency);
-            if (! $store || data_get($scrapeResult, ScrapeUrl::SCRAPE_FAILED_KEY)
-                || data_get($scrapeResult, ScrapeUrl::VARIANT_ERROR_KEY)
-                || (($quote ?? 0) <= 0 && ! self::scrapeIsUnavailable($scrapeResult, $store))) {
+            $currency = $store?->currency ?? data_get($scrapeResult, 'price_currency');
+            $quote = CurrencyHelper::toFloat($price, locale: $store?->locale, iso: $currency);
+            $scrapeFailed = data_get($scrapeResult, ScrapeUrl::SCRAPE_FAILED_KEY) || data_get($scrapeResult, ScrapeUrl::VARIANT_ERROR_KEY);
+            if (! $scrapeFailed && self::scrapeIsUnavailable($scrapeResult, $store)) {
+                $status = ScrapeUrl::resolveStockStatus($scrapeResult, $store?->scrape_strategy->availability);
+
+                return $this->recordPendingUnavailable($product, $status, $quote, $currency);
+            }
+            if (! $store || $scrapeFailed || ($quote ?? 0) <= 0) {
                 $this->recordCheck(failed: true, reason: CheckFailureReason::tryFrom(ScrapeUrl::requestFailure($scrapeResult) ?? ($scrapeResult['verification_reason'] ?? '')));
 
                 return null;
@@ -853,9 +974,21 @@ class Url extends Model
                     return $url->prices()->latest('id')->first() ?? true;
                 }
 
+                $previousAvailability = $url->getAvailabilityStatus()
+                    ?? StockStatus::tryFrom((string) data_get($url->lastResearchObservation($product->user_id), 'availability'));
+                if ($previousAvailability?->isUnavailable() || $url->pending_offer_quote !== null) {
+                    if (! self::hasExplicitStockEvidence($scrapeResult)) {
+                        $url->recordCheck(failed: true);
+                        $this->syncCheckFrom($url);
+
+                        return null;
+                    }
+                    $url->availability = $previousAvailability;
+                }
+                $url->pending_offer_quote = null;
                 $url->store()->associate($store)->save();
                 $this->store()->associate($store);
-                $this->syncOriginalAttribute('store_id');
+                $this->forceFill(['pending_offer_quote' => null])->syncOriginalAttributes(['store_id', 'pending_offer_quote']);
             }
 
             $stockStatus = null;
@@ -866,8 +999,12 @@ class Url extends Model
             // was rather than reading as in stock.
             if ($scrapeResult && ScrapeUrl::hasStockResult($scrapeResult, $availabilityStrategy)) {
                 $stockStatus = ScrapeUrl::resolveStockStatus($scrapeResult, $availabilityStrategy);
-                $availability = $stockStatus->isUnavailable() ? $stockStatus : null;
                 $previousAvailability = $url->getAvailabilityStatus();
+                if ($url->notify_when_available && $previousAvailability?->isUnavailable()
+                    && $stockStatus === StockStatus::InStock && ! self::hasExplicitStockEvidence($scrapeResult)) {
+                    $stockStatus = $previousAvailability;
+                }
+                $availability = $stockStatus->isUnavailable() ? $stockStatus : null;
                 $availabilityChanged = $previousAvailability !== $availability;
 
                 if ($availabilityChanged) {

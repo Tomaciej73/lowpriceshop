@@ -2,6 +2,7 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Pages\CurrencyPreferencesPage;
 use App\Filament\Pages\HomeDashboard;
 use App\Filament\Pages\Login;
 use App\Filament\Pages\Register;
@@ -106,6 +107,10 @@ class AdminPanelProvider extends PanelProvider
                     ->label(fn (): string => __('Search preferences'))
                     ->icon('heroicon-o-adjustments-horizontal')
                     ->url(fn (): string => SearchPreferencesPage::getUrl()),
+                MenuItem::make()
+                    ->label(fn (): string => __('My currencies'))
+                    ->icon('heroicon-o-currency-dollar')
+                    ->url(fn (): string => CurrencyPreferencesPage::getUrl()),
                 MenuItem::make()
                     ->label(fn (): string => __('Notifications'))
                     ->icon('heroicon-o-bell')

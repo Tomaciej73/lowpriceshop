@@ -19,7 +19,7 @@
         {{-- On a phone the price columns are hidden, so the price and the verdict show here. --}}
         <div class="pb-list-product__mobile">
             @if ($card->latestPrice?->hasVisiblePrice())
-                <span class="pb-list-price">{{ $card->latestPrice->getUnitPriceFormatted() }}@if ($card->latestPrice->hasPriceFactor())<span class="pb-list-unit"> / {{ $card->latestPrice->getUnitOfMeasure() }}</span>@endif</span>
+                <span class="pb-list-price">{{ $card->latestPrice->displayPrice(auth()->user())->text() }}@if ($card->latestPrice->hasPriceFactor())<span class="pb-list-unit"> / {{ $card->latestPrice->getUnitOfMeasure() }}</span>@endif</span>
             @endif
             @if ($card->deltaPercent)
                 <span class="pb-list-delta pb-tone-{{ $card->priceTone }}">{{ $card->deltaPercent }}</span>

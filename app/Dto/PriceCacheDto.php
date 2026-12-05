@@ -7,6 +7,8 @@ use App\Enums\StockStatus;
 use App\Enums\Trend;
 use App\Models\Price;
 use App\Models\Product;
+use App\Models\User;
+use App\Services\CurrencyConverter;
 use App\Services\Helpers\CurrencyHelper;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -209,6 +211,29 @@ class PriceCacheDto
     public function getUnitPriceFormatted(): string
     {
         return CurrencyHelper::toString($this->getUnitPrice(), locale: $this->locale, iso: $this->currency);
+    }
+
+    public function displayPrice(?User $viewer, bool $unit = true, bool $originalFirst = false): OfferPriceDisplay
+    {
+        $amount = $unit ? $this->unitPrice : $this->price;
+        $storeAmount = $this->original[$unit ? 'unit_price' : 'price'] ?? $amount;
+        if ($preferred = CurrencyConverter::new()->formatForAccount(
+            $viewer,
+            $storeAmount,
+            $this->getOriginalCurrency() ?? $this->currency,
+            $this->original['locale'] ?? $this->locale,
+            $this->lastScrapeDate,
+        )) {
+            return $preferred;
+        }
+
+        $formatted = $unit ? $this->getUnitPriceFormatted() : $this->getPriceFormatted();
+        $original = $unit ? $this->getOriginalUnitPriceFormatted() : $this->getOriginalPriceFormatted();
+        $hint = $this->getConversionDescription();
+
+        return $originalFirst && $original !== null
+            ? new OfferPriceDisplay($original, $formatted, $hint)
+            : new OfferPriceDisplay($formatted, $original, $hint);
     }
 
     public function getUnitOfMeasure(): string

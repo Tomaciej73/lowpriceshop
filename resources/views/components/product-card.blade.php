@@ -30,8 +30,9 @@
     <div class="pb-card__price-row">
         <div class="min-w-0">
             @if ($latestPrice?->hasVisiblePrice())
+                @php($displayPrice = $latestPrice->displayPrice(auth()->user()))
                 <div class="pb-card__price-line">
-                    <span class="pb-card__price">{{ $latestPrice->getUnitPriceFormatted() }}<x-price-breakdown-marker :text="$latestPrice->getPriceBreakdownText()" /></span>
+                    <span class="pb-card__price" @if ($displayPrice->hint) title="{{ $displayPrice->hint }}" @endif>{{ $displayPrice->primary }}<x-price-breakdown-marker :text="$latestPrice->getPriceBreakdownText()" /></span>
                     <span class="pb-card__per">
                         @if ($latestPrice->hasPriceFactor())
                             {{ __('per :unit', ['unit' => $latestPrice->getUnitOfMeasure()]) }}
@@ -42,7 +43,7 @@
                 @if ($latestPrice->hasPriceFactor())
                     <div class="pb-card__pack"><x-price-factor-price :cache="$latestPrice" /></div>
                 @endif
-                <x-original-price :cache="$latestPrice" class="pb-card__pack" />
+                <x-secondary-offer-price :price="$displayPrice" class="pb-card__pack" />
             @else
                 <span class="pb-card__unavailable">{{ __('Unavailable') }}</span>
             @endif

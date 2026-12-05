@@ -15,6 +15,7 @@ use App\Services\SearchService;
 use App\Services\TavilySearchService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -417,6 +418,78 @@ class ExtendedOfferSearchTest extends TestCase
         $this->assertSame('ok', $fallback->search('tavily', self::TITLE)['status']);
         $this->assertSame(999, (int) $fallback->statuses()['tavily']['remaining']);
         Http::assertSentCount(3);
+    }
+
+    public function test_backup_search_renewal_uses_the_calendar_month_without_consuming_requests(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-05 16:00:00', 'Europe/Warsaw'));
+        config([
+            'app.timezone' => 'Europe/Warsaw',
+            'services.brave.api_key' => 'test-brave-key',
+            'services.brave.monthly_limit' => 200,
+            'services.tavily.api_key' => 'test-tavily-key',
+        ]);
+
+        $renewal = Carbon::parse('2027-01-01 00:00:00', 'UTC')->timestamp;
+        $statuses = app(SearchFallbackService::class)->statuses();
+        $this->assertSame($renewal, $statuses['brave']['renewal_at']);
+        $this->assertSame($renewal, $statuses['tavily']['renewal_at']);
+        $this->assertSame(200, $statuses['brave']['remaining']);
+        $this->assertNull($statuses['tavily']['remaining']);
+
+        $this->actingAs(User::factory()->admin()->create())->withSession(['ui_locale' => 'pl'])
+            ->get(AppSettingsPage::getUrl())
+            ->assertOk()
+            ->assertSeeText('Pakiet odnowi się za')
+            ->assertSeeText('Szacowane odnowienie pakietu za')
+            ->assertSeeText('(2027-01-01 01:00 CET)')
+            ->assertSeeHtml('datetime="2027-01-01T01:00:00+01:00"')
+            ->assertDontSeeText(':time')
+            ->assertDontSee('test-brave-key')
+            ->assertDontSee('test-tavily-key');
+        Http::assertNothingSent();
+    }
+
+    public function test_backup_search_renewal_rolls_over_independently_of_a_temporary_retry(): void
+    {
+        $now = Carbon::parse('2026-12-31 23:59:58', 'UTC');
+        $this->travelTo($now);
+        config(['services.brave.api_key' => 'test-key', 'services.brave.monthly_limit' => 200]);
+        Http::fake([
+            'brave.example.test/*' => Http::response(['error' => ['code' => 'RATE_LIMITED']], 429, ['X-RateLimit-Reset' => '1, 2']),
+        ]);
+
+        $fallback = app(SearchFallbackService::class);
+        $fallback->search('brave', self::TITLE);
+        $brave = $fallback->statuses()['brave'];
+        $this->assertSame('rate_limited', $brave['status']);
+        $this->assertSame($now->timestamp + 1, $brave['retry_at']);
+        $this->assertSame($now->timestamp + 2, $brave['renewal_at']);
+
+        $this->travel(2)->seconds();
+        $brave = $fallback->statuses()['brave'];
+        $this->assertSame(Carbon::parse('2027-02-01 00:00:00', 'UTC')->timestamp, $brave['renewal_at']);
+        $this->assertSame(200, $brave['remaining']);
+        $this->assertNull($brave['retry_at']);
+        Http::assertSentCount(1);
+    }
+
+    public function test_backup_search_renewal_is_hidden_for_disabled_or_ineligible_providers(): void
+    {
+        config([
+            'services.brave.api_key' => 'test-brave-key',
+            'services.brave.monthly_limit' => 0,
+            'services.tavily.api_key' => 'test-tavily-key',
+        ]);
+        Http::fake(['tavily.example.test/usage' => Http::response($this->usage(['current_plan' => 'Project']))]);
+
+        $fallback = app(SearchFallbackService::class);
+        $this->assertSame('requires_free_plan', $fallback->search('tavily', self::TITLE)['status']);
+        $statuses = $fallback->statuses();
+        $this->assertSame('disabled', $statuses['brave']['status']);
+        $this->assertNull($statuses['brave']['renewal_at']);
+        $this->assertNull($statuses['tavily']['renewal_at']);
+        Http::assertSentCount(1);
     }
 
     private function offer(string $title = self::TITLE, ?string $stock = 'InStock', string $currency = 'PLN'): string

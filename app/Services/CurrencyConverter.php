@@ -2,11 +2,15 @@
 
 namespace App\Services;
 
+use App\Dto\OfferPriceDisplay;
 use App\Enums\ExchangeRateProvider;
 use App\Exceptions\ExchangeRateException;
 use App\Models\ExchangeRate;
 use App\Models\Price;
 use App\Models\Store;
+use App\Models\Url;
+use App\Models\UrlResearch;
+use App\Models\User;
 use App\Services\ExchangeRates\FrankfurterRateSource;
 use App\Services\ExchangeRates\RateSource;
 use App\Services\ExchangeRates\YahooFinanceRateSource;
@@ -17,6 +21,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Symfony\Component\Intl\Currencies;
 
 /**
  * Converts store prices into the default currency.
@@ -72,6 +77,11 @@ class CurrencyConverter
     public function isEnabled(): bool
     {
         return (bool) data_get($this->settings()['conversion'], 'enabled', false);
+    }
+
+    public function needsRates(): bool
+    {
+        return $this->isEnabled() || User::query()->whereNotNull('primary_currency')->exists();
     }
 
     public function provider(): ExchangeRateProvider
@@ -276,20 +286,100 @@ class CurrencyConverter
     }
 
     /**
-     * Format an amount in the default currency with the original amount after it,
-     * e.g. "CA$142.58 (US$100.00)". Just the original when it is not converted.
+     * Format both currencies, with the original first when displaying an offer.
      */
-    public function formatWithOriginal(float $amount, ?string $currency, ?string $locale = null, CarbonInterface|string|null $date = null): string
-    {
-        $original = CurrencyHelper::toString($amount, locale: $locale, iso: $currency);
+    public function formatWithOriginal(
+        float $amount,
+        ?string $currency,
+        ?string $locale = null,
+        CarbonInterface|string|null $date = null,
+        bool $originalFirst = false,
+    ): string {
+        return $this->offerPrice($amount, $currency, $locale, $date, originalFirst: $originalFirst)->text();
+    }
 
+    public function offerPrice(
+        float $amount,
+        ?string $currency,
+        ?string $locale = null,
+        CarbonInterface|string|null $date = null,
+        ?User $viewer = null,
+        bool $originalFirst = true,
+    ): OfferPriceDisplay {
+        if ($preferred = $this->formatForAccount($viewer, $amount, $currency, $locale, $date)) {
+            return $preferred;
+        }
+
+        $original = CurrencyHelper::toString($amount, locale: $locale, iso: $currency);
+        $equivalent = $this->formatEquivalent($amount, $currency, $date);
+
+        if ($equivalent === null) {
+            return new OfferPriceDisplay($original);
+        }
+
+        return $originalFirst
+            ? new OfferPriceDisplay($original, $equivalent)
+            : new OfferPriceDisplay($equivalent, $original);
+    }
+
+    public function formatForAccount(
+        ?User $viewer,
+        float $amount,
+        ?string $currency,
+        ?string $locale = null,
+        CarbonInterface|string|null $date = null,
+    ): ?OfferPriceDisplay {
+        if ($viewer?->primary_currency === null) {
+            return null;
+        }
+
+        $source = strtoupper($currency ?? $this->targetCurrency());
+        $primaryCurrency = $viewer->primary_currency;
+        $secondaryCurrency = $viewer->secondary_currency;
+        $primaryAmount = $this->convertBetween($amount, $source, $primaryCurrency, $date);
+        $displayedCurrency = $primaryAmount === null ? $source : $primaryCurrency;
+        $original = CurrencyHelper::toString($amount, locale: $locale, iso: $source);
+        $primary = $primaryAmount === null
+            ? $original
+            : CurrencyHelper::toString($primaryAmount, locale: $viewer->preferredLocale(), iso: $primaryCurrency);
+
+        $secondaryAmount = $secondaryCurrency === null || $secondaryCurrency === $displayedCurrency
+            ? null
+            : $this->convertBetween($amount, $source, $secondaryCurrency, $date);
+        $secondary = $secondaryAmount === null
+            ? null
+            : CurrencyHelper::toString($secondaryAmount, locale: $viewer->preferredLocale(), iso: $secondaryCurrency);
+        $hint = $displayedCurrency !== $source && ($secondary === null || $secondaryCurrency !== $source)
+            ? __('The store price is :price', ['price' => $original])
+            : null;
+
+        return new OfferPriceDisplay($primary, $secondary, $hint);
+    }
+
+    /** Convert between two currencies using their rates on the same price date. */
+    private function convertBetween(float $amount, string $source, string $destination, CarbonInterface|string|null $date): ?float
+    {
+        if ($source === $destination) {
+            return $amount;
+        }
+
+        $sourceRate = $this->rate($source, $date);
+        $destinationRate = $this->rate($destination, $date);
+
+        return $sourceRate !== null && $destinationRate > 0
+            ? $amount * $sourceRate / $destinationRate
+            : null;
+    }
+
+    public function formatEquivalent(float $amount, ?string $currency, CarbonInterface|string|null $date = null): ?string
+    {
         if (! $this->shouldConvert($currency)) {
-            return $original;
+            return null;
         }
 
         $converted = $this->convert($amount, (string) $currency, $date);
 
-        return CurrencyHelper::toString($converted, locale: $this->targetLocale(), iso: $this->targetCurrency()).' ('.$original.')';
+        return $converted === null ? null : CurrencyHelper::toString($converted, locale: $this->targetLocale(), iso: $this->targetCurrency());
     }
 
     /**
@@ -306,7 +396,7 @@ class CurrencyConverter
      **************************************************/
 
     /**
-     * Currencies used by any store, other than the default currency.
+     * Currencies needed for stores, observed offers and account preferences.
      *
      * Stores without URLs are included, so the rates are ready when the first URL is added.
      *
@@ -314,18 +404,44 @@ class CurrencyConverter
      */
     public function neededCurrencies(): array
     {
-        return $this->storesByCurrency()->keys()->all();
+        return $this->storesByCurrencyInUse()->keys()->all();
     }
 
-    /** Stores configured to use each foreign currency, including stores without listings. */
-    protected function storesByCurrency(): Collection
+    /** Currencies with offers can need rates before they have a registered store. */
+    protected function storesByCurrencyInUse(): Collection
     {
         $target = $this->targetCurrency();
 
-        return Store::query()
+        $stores = Store::query()
             ->get()
             ->filter(fn (Store $store): bool => filled($store->currency) && strtoupper($store->currency) !== $target)
-            ->groupBy(fn (Store $store): string => strtoupper($store->currency))
+            ->groupBy(fn (Store $store): string => strtoupper($store->currency));
+
+        $searchCurrencies = UrlResearch::query()
+            ->whereNotNull('verified_at')
+            ->where('price', '>', 0)
+            ->whereNotNull('price_currency')
+            ->distinct()
+            ->pluck('price_currency');
+
+        $pendingCurrencies = Url::query()
+            ->whereNull('store_id')
+            ->whereNotNull('pending_offer_quote')
+            ->select('pending_offer_quote->currency as currency')
+            ->distinct()
+            ->toBase()
+            ->pluck('currency');
+
+        $primaryCurrencies = User::query()->whereNotNull('primary_currency')->distinct()->pluck('primary_currency');
+        $secondaryCurrencies = User::query()->whereNotNull('secondary_currency')->distinct()->pluck('secondary_currency');
+
+        $currencies = $searchCurrencies->concat($pendingCurrencies)
+            ->concat($primaryCurrencies)->concat($secondaryCurrencies)
+            ->map(fn (?string $currency): string => strtoupper((string) $currency))
+            ->filter(fn (string $currency): bool => $currency !== $target && Currencies::exists($currency))
+            ->unique();
+
+        return $stores->union($currencies->mapWithKeys(fn (string $currency): array => [$currency => collect()]))
             ->sortKeys();
     }
 
@@ -341,7 +457,7 @@ class CurrencyConverter
         $this->settings = null;
         $provider = $this->provider();
 
-        if (! $this->isEnabled() || ! $provider->isRemote()) {
+        if (! $provider->isRemote() || ! $this->needsRates()) {
             return [];
         }
 
@@ -397,7 +513,7 @@ class CurrencyConverter
         $provider = $this->provider();
         $target = $this->targetCurrency();
 
-        return $this->storesByCurrency()
+        return $this->storesByCurrencyInUse()
             ->map(function (Collection $stores, string $currency) use ($provider, $target): array {
                 $storeNames = $stores->pluck('name')->filter()->unique()->sort()->values()->all();
                 if (! $provider->isRemote()) {

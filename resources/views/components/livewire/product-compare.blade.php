@@ -38,13 +38,14 @@
                 </div>
                 <div class="pb-compare__price">
                     @if ($cache->hasVisiblePrice())
-                        <div class="pb-compare__amount">{{ $cache->getUnitPriceFormatted() }}<x-price-breakdown-marker :text="$cache->getPriceBreakdownText()" /></div>
+                        @php($displayPrice = $cache->displayPrice(auth()->user()))
+                        <div class="pb-compare__amount" @if ($displayPrice->hint) title="{{ $displayPrice->hint }}" @endif>{{ $displayPrice->primary }}<x-price-breakdown-marker :text="$cache->getPriceBreakdownText()" /></div>
                         @if ($cache->hasPriceFactor())
                             <div class="pb-compare__unit">
                                 {{ __('per :unit', ['unit' => $cache->getUnitOfMeasure()]) }} · <x-price-factor-price :cache="$cache" />
                             </div>
                         @endif
-                        <x-original-price :cache="$cache" class="pb-compare__unit" />
+                        <x-secondary-offer-price :price="$displayPrice" class="pb-compare__unit" />
                     @else
                         <div class="pb-compare__amount pb-tone-flat">{{ __('Unavailable') }}</div>
                     @endif

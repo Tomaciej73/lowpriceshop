@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\ProductResource\Widgets;
 
 use App\Enums\CheckFailureReason;
+use App\Enums\StockStatus;
 use App\Filament\Resources\ProductResource\Actions\AddSearchResultUrlBulkAction;
 use App\Filament\Traits\HasLoadingMessage;
 use App\Models\Product;
@@ -10,7 +11,7 @@ use App\Models\ProductSource;
 use App\Models\Url;
 use App\Models\UrlResearch;
 use App\Providers\Filament\AdminPanelProvider;
-use App\Services\Helpers\CurrencyHelper;
+use App\Services\CurrencyConverter;
 use App\Services\SearchOfferVerifier;
 use App\Services\SearchService;
 use Filament\Forms\Components\TextInput;
@@ -131,16 +132,30 @@ class CreateViaSearchTable extends BaseWidget
         $search = $this->makeSearchService();
         $lead = collect($search->getCachedLeads())->first(fn (array $candidate): bool => ($candidate['kind'] ?? '') === 'offer'
             && hash('sha256', $candidate['url']) === $key);
-        $url = $lead ? Url::trackPendingOffer($lead['url'], $owner, $this->product?->id, $search->getLookupQuery()) : false;
+        $url = $lead ? Url::trackPendingOffer(
+            $lead['url'], $owner, $this->product?->id, $search->getLookupQuery(),
+            observedOffer: $lead,
+            notifyWhenAvailable: $this->isUnavailable($lead),
+        ) : false;
         if (! $url) {
             Notification::make()->title(__('Unable to save this offer. Search again or add the URL to a product.'))->warning()->send();
 
             return;
         }
 
-        $message = $url->store_id === null ? __('Offer saved. Waiting for the first price.') : __('URL added');
+        $message = match (true) {
+            $url->notify_when_available => __('Availability alert enabled'),
+            $url->pending_offer_quote !== null => __('Offer saved'),
+            $url->store_id === null => __('Offer saved. Waiting for the first price.'),
+            default => __('URL added'),
+        };
         Notification::make()->title($message)->success()->send();
         $this->redirect($url->product_url);
+    }
+
+    public function isUnavailable(array $lead): bool
+    {
+        return StockStatus::tryFrom((string) ($lead['availability'] ?? ''))?->isUnavailable() === true;
     }
 
     private function makeSearchService(): SearchService
@@ -183,9 +198,15 @@ class CreateViaSearchTable extends BaseWidget
                     Tables\Columns\TextColumn::make('price')
                         ->label(__('Price'))
                         ->weight(FontWeight::Bold)
-                        ->formatStateUsing(fn (?float $state, UrlResearch $record): HtmlString => new HtmlString(
-                            empty($state) ? e(__('No price')) : CurrencyHelper::toString($state, locale: $record->store?->locale, iso: $record->price_currency ?? $record->store?->currency)
-                        ))
+                        ->formatStateUsing(fn (?float $state, UrlResearch $record): string => empty($state)
+                            ? __('No price')
+                            : CurrencyConverter::new()->offerPrice(
+                                $state,
+                                $record->price_currency ?? $record->store?->currency,
+                                $record->store?->locale,
+                                $record->verified_at,
+                                auth()->user(),
+                            )->text())
                         ->extraAttributes(['class' => 'md:text-right md:justify-end']),
 
                     Tables\Columns\TextColumn::make('availability')

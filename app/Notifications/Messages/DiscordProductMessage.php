@@ -4,6 +4,8 @@ namespace App\Notifications\Messages;
 
 use App\Models\Price;
 use App\Models\Url;
+use App\Models\User;
+use App\Services\CurrencyConverter;
 use App\Services\Helpers\CurrencyHelper;
 use Illuminate\Support\Str;
 
@@ -22,7 +24,7 @@ class DiscordProductMessage extends GenericNotificationMessage
     /**
      * Compare the triggering price (or the latest) with the one before it, using its store's currency.
      */
-    public static function forPriceAlert(Url $url, ?Price $current = null): self
+    public static function forPriceAlert(Url $url, ?Price $current = null, ?User $viewer = null): self
     {
         $message = self::forProduct($url, __('Price alert'));
         if ($current) {
@@ -36,11 +38,11 @@ class DiscordProductMessage extends GenericNotificationMessage
         }
 
         if ($current) {
-            $message->field(__('Current price'), self::formatPrice($url, (float) $current->price));
+            $message->field(__('Current price'), self::formatRecordedPrice($url, $current, $viewer));
         }
 
         if ($current && $previous) {
-            $message->field(__('Previous price'), self::formatPrice($url, (float) $previous->price));
+            $message->field(__('Previous price'), self::formatRecordedPrice($url, $previous, $viewer));
             $difference = (float) $current->price - (float) $previous->price;
             $change = __('Unchanged');
 
@@ -71,14 +73,14 @@ class DiscordProductMessage extends GenericNotificationMessage
     /**
      * Stock events can precede the new price record, so label historical prices explicitly.
      */
-    public static function forStockAlert(Url $url): self
+    public static function forStockAlert(Url $url, ?User $viewer = null): self
     {
         $message = self::forProduct($url, __('Back in stock'));
         /** @var Price|null $price */
         $price = $url->prices()->reorder()->orderByDesc('created_at')->orderByDesc('id')->first();
 
         if ($price) {
-            $message->field(__('Last recorded price'), self::formatPrice($url, (float) $price->price));
+            $message->field(__('Last recorded price'), self::formatRecordedPrice($url, $price, $viewer));
             $message->field(__('Price recorded'), '<t:'.$price->created_at->getTimestamp().':f>', false);
         }
 
@@ -181,5 +183,16 @@ class DiscordProductMessage extends GenericNotificationMessage
     protected static function formatPrice(Url $url, float $price): string
     {
         return CurrencyHelper::toString($price, locale: $url->store?->locale, iso: $url->store?->currency);
+    }
+
+    private static function formatRecordedPrice(Url $url, Price $price, ?User $viewer): string
+    {
+        return CurrencyConverter::new()->formatForAccount(
+            $viewer,
+            (float) $price->price,
+            $url->store?->currency,
+            $url->store?->locale,
+            $price->created_at,
+        )?->text() ?? self::formatPrice($url, (float) $price->price);
     }
 }

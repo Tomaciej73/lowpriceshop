@@ -44,7 +44,9 @@
             </div>
             {{-- Every row in this panel is a good or great price, so a verdict pill would repeat the heading. --}}
             <div class="pb-dash-deal__price">
-                <div class="pb-dash-deal__amount">{{ $price?->getUnitPriceFormatted() }}@if ($price?->hasPriceFactor())<span class="pb-list-unit"> / {{ $price->getUnitOfMeasure() }}</span>@endif</div>
+                @php($displayPrice = $price?->displayPrice(auth()->user()))
+                <div class="pb-dash-deal__amount">{{ $displayPrice?->primary }}@if ($price?->hasPriceFactor())<span class="pb-list-unit"> / {{ $price->getUnitOfMeasure() }}</span>@endif</div>
+                <x-secondary-offer-price :price="$displayPrice" class="pb-list-muted" />
                 @if ($card->deltaText)
                     <div class="pb-dash-deal__delta pb-tone-flat">{{ $card->deltaText }}</div>
                 @endif

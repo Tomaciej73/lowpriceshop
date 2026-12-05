@@ -3,21 +3,33 @@
 namespace Tests\Feature\Services;
 
 use App\Enums\CheckFailureReason;
+use App\Enums\StockStatus;
 use App\Filament\Resources\ProductResource\Widgets\CreateViaSearchTable;
+use App\Filament\Resources\ProductResource\Widgets\ProductUrlStats;
 use App\Models\Product;
+use App\Models\Url;
+use App\Models\UrlResearch;
 use App\Models\User;
+use App\Notifications\StockAlertNotification;
+use App\Services\Helpers\CurrencyHelper;
+use App\Services\Helpers\NotificationsHelper;
+use App\Services\Helpers\SettingsHelper;
 use App\Services\SearchLeadExtractor;
 use App\Services\SearchPreferences;
 use App\Services\SearchService;
+use App\Services\SearchOfferVerifier;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 use Symfony\Component\DomCrawler\Crawler;
 use Tests\TestCase;
+use Tests\Traits\CurrencyConversionTrait;
 
 class SearchLeadsTest extends TestCase
 {
+    use CurrencyConversionTrait;
     use RefreshDatabase;
 
     private const string TITLE = 'Smartmi Humidifier 3 Lite';
@@ -32,10 +44,60 @@ class SearchLeadsTest extends TestCase
             'services.searxng.url' => 'https://searx.example.test/search']);
     }
 
-    private function offer(string $stock = 'InStock'): string
+    private function offer(?string $stock = 'InStock', ?float $price = 379, string $currency = 'PLN'): string
     {
         return '<script type="application/ld+json">'.json_encode(['@type' => 'Product', 'name' => self::TITLE,
-            'offers' => ['@type' => 'Offer', 'price' => '379', 'priceCurrency' => 'PLN', 'availability' => 'https://schema.org/'.$stock]]).'</script>';
+            'offers' => ['@type' => 'Offer', 'price' => $price, 'priceCurrency' => $currency,
+                'availability' => $stock === null ? null : 'https://schema.org/'.$stock]]).'</script>';
+    }
+
+    public function test_search_shows_the_store_currency_first_for_verified_offers_and_leads(): void
+    {
+        auth()->user()->forceFill(['primary_currency' => null, 'secondary_currency' => null])->save();
+        $this->enableCurrencyConversion(currency: 'PLN');
+        SettingsHelper::setSetting('default_locale_settings', ['locale' => 'pl_PL', 'currency' => 'PLN']);
+        $this->addExchangeRate(now()->toDateString(), 4.03252, quote: 'PLN');
+
+        $available = 'https://shop.example.test/p/available';
+        $unavailable = 'https://shop.example.test/p/unavailable';
+        Http::fake([
+            'searx.example.test/*' => Http::response(['results' => [
+                ['url' => $available, 'title' => self::TITLE],
+                ['url' => $unavailable, 'title' => self::TITLE],
+            ]]),
+            $available => Http::response($this->offer('InStock', 123, 'USD')),
+            $unavailable => Http::response($this->offer('OutOfStock', 100, 'USD')),
+        ]);
+        SearchService::new()->build(self::TITLE);
+
+        $widget = Livewire::test(CreateViaSearchTable::class, ['searchQuery' => self::TITLE]);
+        $price = CurrencyHelper::toString(123, iso: 'USD');
+        $leadPrice = CurrencyHelper::toString(100, iso: 'USD');
+        $widget
+            ->assertSee($price.' ('.CurrencyHelper::toString(496, iso: 'PLN').')')
+            ->assertSee($leadPrice.' ('.CurrencyHelper::toString(403.25, iso: 'PLN').')');
+    }
+
+    public function test_search_shows_the_viewers_account_currencies(): void
+    {
+        $this->enableCurrencyConversion(currency: 'PLN', enabled: false);
+        $this->addExchangeRate(now()->toDateString(), 5, 'EUR', 'PLN');
+        $this->addExchangeRate(now()->toDateString(), 4, 'USD', 'PLN');
+        $available = 'https://shop.example.test/p/available';
+        $unavailable = 'https://shop.example.test/p/unavailable';
+        Http::fake([
+            'searx.example.test/*' => Http::response(['results' => [
+                ['url' => $available, 'title' => self::TITLE],
+                ['url' => $unavailable, 'title' => self::TITLE],
+            ]]),
+            $available => Http::response($this->offer('InStock', 125, 'USD')),
+            $unavailable => Http::response($this->offer('OutOfStock', 100, 'USD')),
+        ]);
+        SearchService::new()->build(self::TITLE);
+
+        Livewire::test(CreateViaSearchTable::class, ['searchQuery' => self::TITLE])
+            ->assertSee('€100.00 ($125.00)')
+            ->assertSee('€80.00 ($100.00)');
     }
 
     public function test_a_forum_link_can_find_a_verified_offer_while_blocked_and_unavailable_pages_remain_leads(): void
@@ -112,6 +174,84 @@ class SearchLeadsTest extends TestCase
         $this->assertSame('PLN', $url->fresh()->store->currency);
         $this->assertFalse($url->fresh()->last_check_failed);
         $this->assertSame(1, $url->prices()->count());
+    }
+
+    public function test_watching_an_unavailable_offer_displays_the_quote_and_mails_once_when_it_returns(): void
+    {
+        Notification::fake();
+        $owner = auth()->user();
+        $owner->forceFill(['settings' => ['notifications' => ['mail' => ['enabled' => true]]]])->save();
+        NotificationsHelper::setSetting('mail', 'enabled', true);
+        $offerUrl = 'https://eltrox.example.test/p/smartmi-3-lite';
+        Http::fake([
+            'searx.example.test/*' => Http::response(['results' => [['url' => $offerUrl, 'title' => self::TITLE]]]),
+            'eltrox.example.test/*' => Http::sequence()
+                ->push($this->offer('OutOfStock', 330.89))
+                ->push($this->offer('OutOfStock', null))
+                ->push($this->offer(null, 330.89))
+                ->push($this->offer('InStock', 340.00))
+                ->whenEmpty(Http::response($this->offer('InStock', 340.00))),
+        ]);
+
+        SearchService::new()->build(self::TITLE);
+        app()->setLocale('pl');
+        Livewire::test(CreateViaSearchTable::class, ['searchQuery' => self::TITLE])
+            ->assertSee('Obserwuj i powiadom o dostępności')
+            ->call('trackLead', hash('sha256', $offerUrl))->assertRedirect();
+
+        $product = Product::sole();
+        $listing = $product->urls()->sole();
+        $this->assertTrue($listing->notify_when_available);
+        $this->assertFalse($product->notify_in_stock);
+        $this->assertSame(StockStatus::OutOfStock, $listing->getAvailabilityStatus());
+        $this->assertSame(330.89, $listing->pending_offer_quote['price']);
+        $this->assertSame(0, $listing->prices()->count());
+        Livewire::test(ProductUrlStats::class, ['record' => $product])
+            ->assertSee('Gdzie kupić')->assertSee('eltrox.example.test')
+            ->assertSee(CurrencyHelper::toString(330.89, iso: 'PLN'))
+            ->assertSee('Niedostępny')->assertSee('Powiadomimy Cię, gdy ta oferta znów będzie dostępna.')
+            ->assertDontSee('Oczekuje na pierwszą cenę');
+
+        $this->assertTrue($listing->updatePrice());
+        $this->assertSame(330.89, $listing->fresh()->pending_offer_quote['price']);
+        $this->assertNull($listing->updatePrice());
+        $this->assertSame(StockStatus::OutOfStock, $listing->fresh()->getAvailabilityStatus());
+        Notification::assertNothingSent();
+
+        $this->assertEquals(340, $listing->updatePrice()->price);
+        $this->assertNull($listing->fresh()->pending_offer_quote);
+        $this->assertNull($listing->fresh()->getAvailabilityStatus());
+        $listing->fresh()->updatePrice();
+        Notification::assertSentTo($owner, StockAlertNotification::class, 1);
+        Notification::assertSentTo($owner, StockAlertNotification::class, fn ($notification, $channels): bool => in_array('mail', $channels, true));
+    }
+
+    public function test_an_existing_pending_offer_uses_its_owners_research_and_can_enable_an_alert(): void
+    {
+        Notification::fake();
+        $owner = auth()->user();
+        $product = Product::factory()->create(['title' => self::TITLE, 'user_id' => $owner->id]);
+        $offerUrl = 'https://eltrox.example.test/p/smartmi-3-lite';
+        $listing = Url::trackPendingOffer($offerUrl, $owner->id, $product->id);
+        $observation = [
+            'url' => $offerUrl, 'title' => self::TITLE, 'price_currency' => 'PLN', 'availability' => 'out_of_stock',
+            'verification_reason' => 'unavailable', 'verification_version' => SearchOfferVerifier::VERSION, 'verified_at' => now(),
+        ];
+        UrlResearch::create($observation + ['user_id' => $owner->id, 'price' => 330.89]);
+        UrlResearch::create($observation + ['user_id' => User::factory()->create()->id, 'price' => 12.34]);
+
+        $this->assertNull($listing->pending_offer_quote);
+        app()->setLocale('pl');
+        Livewire::test(ProductUrlStats::class, ['record' => $product])
+            ->assertSee(CurrencyHelper::toString(330.89, iso: 'PLN'))->assertDontSee(CurrencyHelper::toString(12.34, iso: 'PLN'))
+            ->assertSee('Niedostępny')->assertSee('Powiadom o dostępności')
+            ->callAction('stockAlert', arguments: ['url' => $listing->id, 'enabled' => true]);
+
+        $listing->refresh();
+        $this->assertTrue($listing->notify_when_available);
+        $this->assertSame(StockStatus::OutOfStock, $listing->getAvailabilityStatus());
+        $this->assertSame(330.89, $listing->pending_offer_quote['price']);
+        Notification::assertNothingSent();
     }
 
     public function test_leads_and_personal_exclusions_do_not_leak_between_accounts(): void

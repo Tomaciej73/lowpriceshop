@@ -7,6 +7,7 @@ use App\Models\ExchangeRate;
 use App\Models\Price;
 use App\Models\Product;
 use App\Models\Url;
+use App\Models\UrlResearch;
 use App\Services\CurrencyConverter;
 use App\Services\ExchangeRates\FrankfurterRateSource;
 use Carbon\Carbon;
@@ -152,7 +153,9 @@ class CurrencyConverterTest extends TestCase
         $this->addExchangeRate('2026-11-10', 1.4258);
 
         $this->assertSame('CA$142.58 ($100.00)', $this->converter->formatWithOriginal(100, 'USD', 'en_US', '2026-11-10'));
+        $this->assertSame('$100.00 (CA$142.58)', $this->converter->formatWithOriginal(100, 'USD', 'en_US', '2026-11-10', originalFirst: true));
         $this->assertSame('CA$100.00', $this->converter->formatWithOriginal(100, 'CAD', 'en_US'));
+        $this->assertNull($this->converter->formatEquivalent(100, 'EUR'));
     }
 
     public function test_format_with_original_is_unchanged_when_disabled(): void
@@ -172,6 +175,34 @@ class CurrencyConverterTest extends TestCase
         $this->storeInCurrency('GBP');
 
         $this->assertSame(['EUR', 'GBP', 'USD'], $this->converter->neededCurrencies());
+    }
+
+    public function test_sync_fetches_rates_for_search_results_and_monitored_quotes_without_a_store(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-03 17:00:00'));
+        $this->enableCurrencyConversion(currency: 'PLN');
+        UrlResearch::create([
+            'url' => 'https://shop.example.test/p/phone',
+            'price' => 123,
+            'price_currency' => 'USD',
+            'verified_at' => now(),
+        ]);
+        Url::factory()->create([
+            'store_id' => null,
+            'pending_offer_quote' => ['price' => 100, 'currency' => 'EUR', 'checked_at' => now()->toIso8601String()],
+        ]);
+
+        Http::fake([
+            FrankfurterRateSource::BASE_URL.'/*' => fn (Request $request) => Http::response([
+                'base' => $request['base'],
+                'rates' => ['2026-12-03' => ['PLN' => $request['base'] === 'USD' ? 4.03252 : 4.25]],
+            ]),
+        ]);
+
+        $this->assertSame(['EUR', 'USD'], array_keys($this->converter->syncRates()));
+        $this->assertSame(496.0, $this->converter->convert(123, 'USD'));
+        $this->assertSame(425.0, $this->converter->convert(100, 'EUR'));
+        $this->assertSame([], $this->converter->status()[0]['store_names']);
     }
 
     public function test_sync_rates_fetches_back_to_the_oldest_price_and_stores_them(): void

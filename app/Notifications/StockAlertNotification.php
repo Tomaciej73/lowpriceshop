@@ -123,7 +123,7 @@ class StockAlertNotification extends Notification
 
     public function toDiscord($notifiable): DiscordProductMessage
     {
-        $message = DiscordProductMessage::forStockAlert($this->url);
+        $message = DiscordProductMessage::forStockAlert($this->url, $notifiable instanceof User ? $notifiable : null);
 
         return $this->isTest ? $message->asTest() : $message;
     }

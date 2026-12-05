@@ -157,7 +157,7 @@ class AppSettingsPage extends SettingsPage
         $converter = CurrencyConverter::new();
         $converter->flush();
 
-        if (! $converter->isEnabled()) {
+        if (! $converter->needsRates()) {
             return ['enabled' => false];
         }
 
@@ -166,6 +166,7 @@ class AppSettingsPage extends SettingsPage
         ksort($manualRates);
 
         return [
+            'enabled' => $converter->isEnabled(),
             'provider' => $provider->value,
             'currency' => $converter->targetCurrency(),
             'manual_rates' => $manualRates,
@@ -179,7 +180,7 @@ class AppSettingsPage extends SettingsPage
     {
         $converter = CurrencyConverter::new();
 
-        if (! $converter->isEnabled() || ! $converter->provider()->isRemote()) {
+        if (! $converter->needsRates() || ! $converter->provider()->isRemote()) {
             Notification::make()->title(__('Save your settings first.'))->warning()->send();
 
             return;
@@ -189,12 +190,12 @@ class AppSettingsPage extends SettingsPage
         $errors = collect($results)->filter(fn (array $result): bool => $result['error'] !== null);
 
         if ($results === []) {
-            Notification::make()->title(__('No store uses a currency other than :currency.', ['currency' => $converter->targetCurrency()]))->info()->send();
+            Notification::make()->title(__('All currencies in use match the base currency :currency.', ['currency' => $converter->targetCurrency()]))->info()->send();
 
             return;
         }
 
-        if (CurrencyConverter::ratesChanged($results)) {
+        if ($converter->isEnabled() && CurrencyConverter::ratesChanged($results)) {
             RegeneratePriceCache::dispatch();
         }
 
@@ -457,7 +458,7 @@ class AppSettingsPage extends SettingsPage
         $target = CurrencyHelper::getCurrency();
 
         return self::makeSection('Currency conversion', __(
-            'Show prices from stores in other currencies in :currency, so you can compare stores and alerts work across currencies. Each price uses the exchange rate from the day it was found. Stored prices do not change, so turning this off shows the original prices again.',
+            'Use :currency for price comparisons and alerts across different currencies. Account currency preferences use these exchange rates to display offers.',
             ['currency' => $target]
         ), [
             Group::make([
@@ -518,7 +519,7 @@ class AppSettingsPage extends SettingsPage
                                     ->action(fn (AppSettingsPage $livewire) => $livewire->fetchExchangeRates()),
                             ])->visible(fn (Get $get): bool => $get('provider') !== ExchangeRateProvider::Manual->value),
                         ]),
-                ])->hidden(fn (Get $get): bool => ! $get('enabled')),
+                ]),
             ])->statePath(CurrencyConverter::SETTINGS_KEY)->columnSpanFull(),
         ], columns: 1);
     }
