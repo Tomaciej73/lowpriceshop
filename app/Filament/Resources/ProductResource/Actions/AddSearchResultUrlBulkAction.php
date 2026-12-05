@@ -6,11 +6,13 @@ use App\Actions\CreateProductAction;
 use App\Actions\CreateStoreAction;
 use App\Enums\Icons;
 use App\Models\Product;
+use App\Models\ProductSource;
 use App\Models\Url;
 use App\Models\UrlResearch;
 use App\Models\Store;
 use App\Services\AutoCreateStore;
 use App\Services\SearchOfferVerifier;
+use App\Services\SearchService;
 use Filament\Notifications\Notification;
 use Exception;
 use Filament\Actions\Concerns\CanCustomizeProcess;
@@ -24,6 +26,7 @@ class AddSearchResultUrlBulkAction extends BulkAction
     protected ?Product $product = null;
 
     protected ?string $searchQuery = null;
+    protected ?ProductSource $productSource = null;
 
     public static function getDefaultName(): ?string
     {
@@ -41,11 +44,12 @@ class AddSearchResultUrlBulkAction extends BulkAction
         $this->color('primary');
 
         $this->action(function (): void {
-            $searchQuery = \App\Services\SearchService::new($this->searchQuery)->getLookupQuery();
+            $search = SearchService::new($this->searchQuery)->setProductSource($this->productSource);
+            $searchQuery = $search->getLookupQuery();
             $product = $this->product;
             $succeeded = false;
 
-            $this->process(static function (Collection $records) use ($searchQuery, &$product, &$succeeded) {
+            $this->process(static function (Collection $records) use ($search, $searchQuery, &$product, &$succeeded) {
                 $image = null;
                 $createdProduct = false;
 
@@ -55,15 +59,15 @@ class AddSearchResultUrlBulkAction extends BulkAction
 
                 // Stock can change while the result table is open. Do not trust a
                 // checked checkbox or a previous cached price at the point of adding.
-                $records = $records->filter(function (UrlResearch $record) use ($searchQuery): bool {
+                $records = $records->filter(function (UrlResearch $record) use ($search): bool {
                     try {
                         $verified = app(SearchOfferVerifier::class)->verifyUrl($record->url);
                         $record->fill(\Illuminate\Support\Arr::only($verified, [
                             'title', 'price', 'price_currency', 'availability', 'verified_offer',
-                            'verified_at', 'verification_version', 'verification_reason', 'strategies', 'image', 'product_identifiers',
+                            'verified_at', 'verification_version', 'verification_reason', 'strategies', 'image', 'product_identifiers', 'product_identity',
                         ]))->save();
-                        return $record->verified_offer && app(SearchOfferVerifier::class)->matchesQuery((string) $searchQuery, (string) $record->title, $record->product_identifiers ?? [])
-                            && \App\Services\SearchPreferences::forUser(auth()->id())->allowsResult((string) $record->title, $record->url);
+                        return $record->verified_offer && $search->matchesIdentity((string) $record->title, $record->product_identifiers ?? [], data_get($record->product_identity, 'part_number'))
+                            && $search->preferences()->allowsResult((string) $record->title, $record->url);
                     } catch (\Throwable $error) {
                         $record->update(['verified_offer' => false, 'verification_reason' => 'recheck_failed']);
                         logger()->warning('Nie potwierdzono oferty przed dodaniem produktu.', ['event' => 'search.offer_recheck_failed', 'url_id' => $record->id, 'error_type' => $error::class]);
@@ -158,6 +162,13 @@ class AddSearchResultUrlBulkAction extends BulkAction
         if ($product) {
             $this->label(__('Add selected urls to this product'));
         }
+
+        return $this;
+    }
+
+    public function withProductSource(?ProductSource $productSource): self
+    {
+        $this->productSource = $productSource;
 
         return $this;
     }

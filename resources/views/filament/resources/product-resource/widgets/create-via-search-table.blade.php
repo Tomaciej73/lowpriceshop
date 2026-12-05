@@ -27,6 +27,21 @@
                             <div class="flex flex-wrap gap-2 items-center">
                                 @if (isset($lead['price'], $lead['currency']))
                                     <span class="text-sm">{{ __('Price listed by the store') }} {{ \App\Services\Helpers\CurrencyHelper::toString($lead['price'], iso: $lead['currency']) }}</span>
+                                @elseif (isset($lead['discovery_quote']))
+                                    @php($quote = $lead['discovery_quote'])
+                                    <span class="text-sm">
+                                        {{ __('Indicative price from :source', ['source' => $quote['source']]) }}
+                                        {{ \App\Services\Helpers\CurrencyHelper::toString($quote['price'], iso: $quote['currency']) }}
+                                        @if ($quote['country'])
+                                            ({{ $quote['country'] }})
+                                        @endif
+                                        <time datetime="{{ $quote['read_at'] }}">
+                                            {{ __('Read :ago', ['ago' => \Illuminate\Support\Carbon::parse($quote['read_at'])->diffForHumans()]) }}
+                                        </time>
+                                    </span>
+                                    @if ($lead['code_unconfirmed'] ?? false)
+                                        <x-filament::badge color="warning">{{ __('Product code unconfirmed') }}</x-filament::badge>
+                                    @endif
                                 @endif
                                 <x-filament::button size="sm" color="gray" wire:click="trackLead('{{ hash('sha256', $lead['url']) }}')" wire:loading.attr="disabled" wire:target="trackLead">
                                     {{ __('Watch offer') }}

@@ -15,7 +15,7 @@ use Symfony\Component\Intl\Currencies;
 /** A number in arbitrary HTML is not evidence of a purchasable product. */
 class SearchOfferVerifier
 {
-    public const int VERSION = 3;
+    public const int VERSION = 4;
 
     public function permitsUrl(string $url): bool
     {
@@ -118,6 +118,10 @@ class SearchOfferVerifier
         $title = $product['name'] ?? null;
         $strategies = [];
         $availabilityFromSchema = true;
+        $microdata = $dom->filter('[itemscope][itemtype$="/Product"]');
+        $fields = $microdata->count() === 1 ? SchemaOrgService::microdataValues($microdata, [
+            'name', 'price', 'priceCurrency', 'availability', 'brand', 'model', 'mpn', 'gtin', 'gtin8', 'gtin12', 'gtin13', 'gtin14',
+        ]) : [];
         if ($product && $offer) {
             $strategies = collect(['title', 'price', 'image', 'availability'])->mapWithKeys(fn ($key) => [$key => ['type' => ScraperStrategyType::SchemaOrg->value, 'value' => null]])->all();
         } elseif ($store && ! empty($scraped['title']) && ! empty($scraped['price'])) {
@@ -127,15 +131,16 @@ class SearchOfferVerifier
             $availability = $scraped['availability'] ?? null;
             $availabilityFromSchema = false;
             $strategies = $store->scrape_strategy->toArray();
-        } elseif ($dom->filter('[itemscope][itemtype$="/Product"]')->count() === 1) {
-            $title = SchemaOrgService::parseMicrodata($html, 'title');
-            $price = SchemaOrgService::parseMicrodata($html, 'price');
-            $currency = SchemaOrgService::parseMicrodata($html, 'price_currency');
-            $availability = SchemaOrgService::parseMicrodata($html, 'availability');
+        } elseif ($microdata->count() === 1) {
+            $title = $fields['name'] ?? null;
+            $price = $fields['price'] ?? null;
+            $currency = $fields['priceCurrency'] ?? null;
+            $availability = $fields['availability'] ?? null;
             $strategies = collect(['title', 'price', 'image', 'availability'])->mapWithKeys(fn ($key) => [$key => ['type' => 'schema_org', 'value' => null]])->all();
         } elseif (! $product && ! $store) {
             return array_replace($base, ['verification_reason' => 'non_offer_page']);
         }
+        $product ??= $fields;
         $currency = is_string($currency) ? strtoupper(trim($currency)) : '';
         $price = is_scalar($price) ? CurrencyHelper::toFloat($price, locale: $store?->locale, iso: $currency ?: null) : null;
         $base = array_replace($base, [
@@ -143,6 +148,11 @@ class SearchOfferVerifier
             'price' => $price, 'price_currency' => $currency ?: null,
             'strategies' => $strategies, 'store_id' => $store?->id,
             'image' => $this->image($product['image'] ?? $scraped['image'] ?? null),
+            'product_identity' => array_filter([
+                'brand' => $this->identityLabel($product['brand'] ?? null),
+                'model' => $this->identityLabel($product['model'] ?? null),
+                'part_number' => $this->identityLabel($product['mpn'] ?? $offer['mpn'] ?? null),
+            ]),
             'product_identifiers' => array_values(array_filter(array_map(
                 fn ($key) => is_scalar($product[$key] ?? null) ? trim((string) $product[$key]) : null,
                 ['gtin', 'gtin8', 'gtin12', 'gtin13', 'gtin14'],
@@ -177,11 +187,34 @@ class SearchOfferVerifier
         ]);
     }
 
-    public function matchesQuery(string $query, string $title, array $identifiers = []): bool
+    private function identityLabel(mixed $value): ?string
     {
-        if (preg_match('/^\d{8}$|^\d{12,14}$/', trim($query))) {
+        if (is_array($value)) {
+            $value = $value['name'] ?? null;
+        }
+
+        return (is_string($value) || is_int($value)) && filled($value) ? Str::limit(trim((string) $value), 128, end: '') : null;
+    }
+
+    public static function isGtin(string $value): bool
+    {
+        return preg_match('/^(?:\d{8}|\d{12,14})$/D', trim($value)) === 1;
+    }
+
+    public static function isPartNumberQuery(string $value): bool
+    {
+        return preg_match('/^(?=[A-Z0-9._-]{4,128}$)(?=.*[A-Z])(?=.*[0-9])[A-Z0-9][A-Z0-9._-]*$/iD', trim($value)) === 1;
+    }
+
+    public function matchesQuery(string $query, string $title, array $identifiers = [], ?string $partNumber = null): bool
+    {
+        if (self::isGtin($query)) {
             return in_array(trim($query), $identifiers, true);
         }
+        if (filled($partNumber) && strcasecmp(trim($query), trim($partNumber)) === 0) {
+            return true;
+        }
+
         // Model suffixes commonly omit a space (3Lite, 16Pro). They still
         // describe the same variant as "3 Lite" or "16 Pro".
         $normalize = static fn (string $text): string => Str::lower(preg_replace('/(?<=\d)(?=[a-zA-Z])|(?<=[a-zA-Z])(?=\d)/', ' ', Str::ascii($text)));
@@ -228,7 +261,7 @@ class SearchOfferVerifier
     {
         return ['verified_offer' => false, 'availability' => null, 'price_currency' => null,
             'verification_version' => self::VERSION, 'verified_at' => now(), 'verification_reason' => $reason,
-            'price' => null, 'strategies' => [], 'image' => null];
+            'price' => null, 'strategies' => [], 'image' => null, 'product_identifiers' => [], 'product_identity' => []];
     }
 
     private function hasType(array $node, array $types): bool

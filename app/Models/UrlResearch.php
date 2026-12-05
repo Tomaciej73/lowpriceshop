@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property ?float $price
  * @property array $strategies
  * @property ?Store $store
+ * @property array<string, string>|null $product_identity
  */
 class UrlResearch extends Model
 {
@@ -37,6 +38,7 @@ class UrlResearch extends Model
         'verified_at' => 'datetime',
         'verification_version' => 'integer',
         'product_identifiers' => 'array',
+        'product_identity' => 'array',
     ];
 
     protected static function booted(): void
@@ -87,8 +89,8 @@ class UrlResearch extends Model
         // An account's verification rows are shared across its queries. A later scrape can change
         // a variant/title at the same URL, so re-check query identity on display.
         $ids = static::query()->where('user_id', auth()->id())->whereIn('url', $urls)->verifiedAvailable()
-            ->get(['id', 'title', 'url', 'product_identifiers'])
-            ->filter(fn (self $row): bool => $service->matchesIdentity((string) $row->title, $row->product_identifiers ?? [])
+            ->get(['id', 'title', 'url', 'product_identifiers', 'product_identity'])
+            ->filter(fn (self $row): bool => $service->matchesIdentity((string) $row->title, $row->product_identifiers ?? [], data_get($row->product_identity, 'part_number'))
                 && $service->preferences()->allowsResult((string) $row->title, $row->url))
             ->modelKeys();
 

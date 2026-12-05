@@ -59,4 +59,11 @@ return [
         'timeout' => (int) env('SEARXNG_TIMEOUT', 15),
     ],
 
+    'tavily' => [
+        'api_key' => env('TAVILY_API_KEY'),
+        'base_url' => env('TAVILY_BASE_URL', 'https://api.tavily.com'),
+        'timeout' => (int) env('TAVILY_TIMEOUT', 10),
+        'max_results' => (int) env('TAVILY_MAX_RESULTS', 8),
+    ],
+
 ];

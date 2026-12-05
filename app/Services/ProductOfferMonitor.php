@@ -62,7 +62,7 @@ class ProductOfferMonitor
                     // have changed while other stores were being inspected.
                     $offer = app(SearchOfferVerifier::class)->verifyUrl($url);
                     if (empty($offer['verified_offer']) || ! $preferences->allowsResult((string) ($offer['title'] ?? ''), $url)
-                        || ! app(SearchOfferVerifier::class)->matchesQuery($query, (string) ($offer['title'] ?? ''), $offer['product_identifiers'] ?? [])) {
+                        || ! $search->matchesIdentity((string) ($offer['title'] ?? ''), $offer['product_identifiers'] ?? [], data_get($offer, 'product_identity.part_number'))) {
                         $summary['skipped']++; continue;
                     }
                     if (! $this->isCurrent($product, $query, $preferences->fingerprint())) { return $summary + ['status' => 'superseded']; }

@@ -5,4 +5,7 @@ return [
     'verification_ttl_seconds' => (int) env('SEARCH_OFFER_VERIFICATION_TTL_SECONDS', 300),
     'max_linked_candidates' => (int) env('SEARCH_MAX_LINKED_CANDIDATES', 8),
     'max_leads' => (int) env('SEARCH_MAX_LEADS', 30),
+    'followup_min_stores' => (int) env('SEARCH_FOLLOWUP_MIN_STORES', 2),
+    'followup_max_queries' => (int) env('SEARCH_FOLLOWUP_MAX_QUERIES', 3),
+    'followup_max_candidates' => (int) env('SEARCH_FOLLOWUP_MAX_CANDIDATES', 6),
 ];

@@ -154,12 +154,24 @@ class SchemaOrgService
                 return null;
             }
 
-            $node = $product->filter('[itemprop="'.$itemprop.'"]')->first();
-
-            return $node->count() ? self::microdataValue($node) : null;
+            return self::microdataValues($product, [$itemprop])[$itemprop] ?? null;
         } catch (Throwable $e) {
             return null;
         }
+    }
+
+    /** @param  list<string>  $properties */
+    public static function microdataValues(Crawler $product, array $properties): array
+    {
+        $values = [];
+        foreach ($properties as $property) {
+            $node = $product->filter('[itemprop="'.$property.'"]')->first();
+            if ($node->count()) {
+                $values[$property] = self::microdataValue($node);
+            }
+        }
+
+        return $values;
     }
 
     /**

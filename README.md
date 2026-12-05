@@ -104,6 +104,27 @@ engines:
 Wyniki SearXNG są adresami do weryfikacji ofert. Zasięg `ALL` w Discovery
 wynika z listy obsługiwanych rynków w `services/discovery/countries.json`.
 
+Cena zwrócona przez Discovery może pojawić się w dodatkowych wynikach jako
+orientacyjna wraz ze źródłem, walutą, rynkiem i czasem odczytu. Do historii cen
+trafiają odczyty z ofert sklepów. Jeśli karta produktu zawiera EAN lub kod
+producenta, aplikacja wykorzystuje je do wyszukania innych ofert. Przy małej
+liczbie potwierdzonych sklepów wyszukiwanie internetowe sprawdza dodatkowe
+frazy po identyfikatorach i domenie znalezionej oferty.
+
+### Bezpłatne wyszukiwanie zapasowe
+
+Aby włączyć Tavily, ustaw `TAVILY_API_KEY` w `.env` aplikacji. Użyj klucza
+z planu Researcher i pozostaw wyłączone Pay as you go. Plan obejmuje 1000
+kredytów miesięcznie, a aplikacja używa trybu podstawowego za jeden kredyt.
+Przed wyszukiwaniem sprawdza plan i pozostałe kredyty na koncie. Szczegóły
+planu są w [dokumentacji Tavily](https://docs.tavily.com/documentation/api-credits).
+
+Tavily działa w ramach opcji **Wyszukiwarki internetowe** w preferencjach.
+Jest uruchamiane po sprawdzeniu innych wybranych źródeł i dodatkowych fraz,
+jeśli żadna pasująca oferta nie ma potwierdzonej ceny i dostępności. To
+wyszukiwanie korzysta z globalnego indeksu Tavily i sprawdza zwrócone karty
+tym samym weryfikatorem co pozostałe źródła.
+
 ## Diagnostyka i rozwój
 
 ```sh

@@ -97,6 +97,7 @@ class CreateViaSearchTable extends BaseWidget
             ->defaultPaginationPageOption(self::DEFAULT_PAGINATION)
             ->bulkActions([
                 AddSearchResultUrlBulkAction::make()->withSearchQuery($this->searchQuery)
+                    ->withProductSource($this->productSource)
                     ->withProduct($this->product),
             ])
             ->emptyStateHeading(fn () => __('No results found for ":query"', ['query' => $this->searchQuery]))

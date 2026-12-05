@@ -4,6 +4,7 @@ namespace App\Services;
 
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
+use Symfony\Component\Intl\Currencies;
 
 class ProductDiscoveryService
 {
@@ -36,7 +37,7 @@ class ProductDiscoveryService
             && filled(config('services.discovery.api_key'));
     }
 
-    public function search(string $query, ?SearchPreferences $preferences = null): Collection
+    public function search(string $query, ?SearchPreferences $preferences = null, array $identity = []): Collection
     {
         $this->diagnostics = [];
         if (! self::isEnabled()) {
@@ -62,10 +63,18 @@ class ProductDiscoveryService
         if ($primary !== '') {
             $payload['primary_country'] = $primary;
         }
-        if (preg_match('/^\d{8}$|^\d{12,14}$/', trim($query))) {
-            $payload['upc'] = trim($query);
+        $query = trim($query);
+        if (SearchOfferVerifier::isGtin($query)) {
+            $payload['upc'] = $query;
+        } elseif (SearchOfferVerifier::isPartNumberQuery($query)) {
+            $payload['part_number'] = $query;
         } else {
-            $payload['query'] = trim($query);
+            $payload['query'] = $query;
+            foreach (['upc', 'part_number'] as $field) {
+                if (filled($identity[$field] ?? null)) {
+                    $payload[$field] = $identity[$field];
+                }
+            }
         }
 
         $response = Http::acceptJson()
@@ -101,29 +110,54 @@ class ProductDiscoveryService
         // Interleave regions before the verification budget is applied, so a
         // single country's first page cannot hide every foreign result.
         $groups = collect($response->json('countries', []))->values();
+        $providers = collect($this->diagnostics)->where('status', 'ok')->keyBy('country');
+        $readAt = now()->toIso8601String();
         $offers = collect();
         $maximum = $groups->max(fn ($country) => count(data_get($country, 'results', []))) ?? 0;
         for ($index = 0; $index < $maximum; $index++) {
             foreach ($groups as $country) {
                 if (isset($country['results'][$index])) {
-                    $offers->push($country['results'][$index]);
+                    $offers->push([
+                        'offer' => $country['results'][$index],
+                        'country' => data_get($country, 'country_code'),
+                    ]);
                 }
             }
         }
         return $offers
-            ->map(function ($offer) use ($query) {
+            ->map(function (array $candidate) use ($query, $providers, $readAt, $identity) {
+                $offer = $candidate['offer'];
+                $country = $candidate['country'];
                 $title = trim((string) data_get($offer, 'title'));
                 $url = $this->canonicalUrl((string) data_get($offer, 'url'));
-                if ($title === '' || $url === null || ! $this->matchesQuery($query, $title)) {
+                if ($title === '' || $url === null || ($identity === [] && ! $this->matchesQuery($query, $title))) {
                     return null;
                 }
 
-                return [
+                $result = [
                     'title' => $title,
                     'url' => $url,
                     'content' => trim((string) data_get($offer, 'store_name')),
                     'thumbnail' => data_get($offer, 'image_url'),
                 ];
+                $price = data_get($offer, 'price');
+                $currency = data_get($offer, 'currency');
+                $currency = is_string($currency) ? strtoupper(trim($currency)) : '';
+                if (is_numeric($price) && is_finite((float) $price) && (float) $price > 0 && Currencies::exists($currency)) {
+                    $result['discovery_quote'] = [
+                        'price' => (float) $price,
+                        'currency' => $currency,
+                        'source' => match (data_get($providers->get($country), 'provider')) {
+                            'serper' => 'Serper',
+                            'serpapi' => 'SerpAPI',
+                            default => 'Discovery',
+                        },
+                        'country' => $country,
+                        'read_at' => $readAt,
+                    ];
+                }
+
+                return $result;
             })
             ->filter()
             ->unique('url')
@@ -132,9 +166,9 @@ class ProductDiscoveryService
 
     protected function matchesQuery(string $query, string $title): bool
     {
-        // UPC/EAN is searched by the provider but is rarely displayed in the title.
-        // Cenowiec re-scrapes the selected page before accepting its price.
-        if (preg_match('/^\d{8}$|^\d{12,14}$/', trim($query))) {
+        // The shop's title may omit the exact GTIN or manufacturer part number.
+        // Verification checks the code from the actual product data.
+        if (SearchOfferVerifier::isGtin($query) || SearchOfferVerifier::isPartNumberQuery($query)) {
             return true;
         }
 

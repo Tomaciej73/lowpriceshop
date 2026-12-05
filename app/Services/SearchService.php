@@ -5,12 +5,14 @@ namespace App\Services;
 use App\Enums\Icons;
 use App\Models\ProductSource;
 use App\Models\Store;
+use App\Models\Url;
 use App\Models\UrlResearch;
 use App\Services\Helpers\IntegrationHelper;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Throwable;
 use App\Services\Localization\UiMessage;
 
@@ -48,6 +50,8 @@ class SearchService
     protected ?SearchPreferences $searchPreferences = null;
     protected ?string $lookupQuery = null;
     protected ?array $referenceIdentifiers = null;
+    protected array $searchIdentity = [];
+    protected array $checkedUrls = [];
 
     public function hasProviderFailure(): bool { return $this->providerFailed; }
 
@@ -114,6 +118,8 @@ class SearchService
         $this->providerFailed = false;
         $this->providerDiagnostics = [];
         $this->referenceIdentifiers = [];
+        $this->searchIdentity = [];
+        $this->checkedUrls = [];
         Cache::forget($this->getCacheKey('urls', $searchQuery));
         logger()->info('Rozpoczęto wyszukiwanie produktu.', ['event' => 'search.started', 'actor_id' => $this->userId, 'source_id' => $this->productSource?->id]);
 
@@ -141,6 +147,7 @@ class SearchService
                 }
                 $this->lookupQuery = $source['title'];
                 $this->referenceIdentifiers = $source['product_identifiers'] ?? [];
+                $this->captureSearchIdentity($source);
                 if (! empty($source['verified_offer'])) {
                     $this->results->push(['url' => $searchQuery, 'title' => $source['title'], 'thumbnail' => $source['image'] ?? null]);
                 } else {
@@ -167,8 +174,14 @@ class SearchService
                 ->filterResults()
                 ->normalizeStructure()
                 ->addStores()
-                ->hydrateWithScrapedData()
-                ->logCompletion($searchQuery);
+                ->hydrateWithScrapedData();
+
+            if (! $this->productSource) {
+                $this->searchRelatedQueries();
+                $this->searchWithFallback();
+            }
+
+            $this->logCompletion($searchQuery);
         } catch (Throwable $e) {
             $this->providerFailed = true;
             $this->log('Search could not be completed. Please try again.', ['icon' => Icons::Warning->value]);
@@ -204,11 +217,18 @@ class SearchService
         $url = (string) ($result['url'] ?? '');
         if (! empty($result['is_asset']) || in_array($result['verification_reason'] ?? '', ['excluded_url', 'excluded_or_empty'], true)) { return; }
         $url = OfferUrl::normalize($url) ?? $url;
+        $reason = $result['verification_reason'] ?? 'unconfirmed';
+        $query = $this->getLookupQuery();
+        $quoteForCode = isset($result['discovery_quote'])
+            && in_array($reason, ['access_denied', 'fetch_timeout', 'fetch_failed', 'insecure_redirect'], true)
+            && (SearchOfferVerifier::isGtin($query) || SearchOfferVerifier::isPartNumberQuery($query));
         if ($this->leads->count() >= max(0, (int) config('search_offers.max_leads', 30))
             || ! app(SearchOfferVerifier::class)->permitsUrl($url)
-            || ! $this->preferences()->allowsResult($title, $url)
-            || ! $this->matchesIdentity($title.' '.($result['snippet'] ?? ''), $result['product_identifiers'] ?? [])) { return; }
-        $reason = $result['verification_reason'] ?? 'unconfirmed';
+            || ! $this->preferences()->allowsResult($title, $url)) { return; }
+        $matches = $this->matchesIdentity($title.' '.($result['snippet'] ?? ''), $result['product_identifiers'] ?? [], data_get($result, 'product_identity.part_number'));
+        if (! $matches && ! $quoteForCode) {
+            return;
+        }
         $lead = [
             'url' => $url, 'title' => $title,
             'snippet' => \Illuminate\Support\Str::limit(strip_tags((string) ($result['snippet'] ?? '')), 400),
@@ -221,6 +241,10 @@ class SearchService
             $lead['price'] = (float) $result['price'];
             $lead['currency'] = $result['price_currency'];
         }
+        if ($lead['kind'] === 'offer' && isset($result['discovery_quote'])) {
+            $lead['discovery_quote'] = $result['discovery_quote'];
+            $lead['code_unconfirmed'] = ! $matches;
+        }
 
         $this->leads->put($url, $lead);
     }
@@ -230,11 +254,32 @@ class SearchService
         return $this->lookupQuery ?? Cache::get($this->getCacheKey('lookup_query', (string) $this->searchQuery), (string) $this->searchQuery);
     }
 
-    public function matchesIdentity(string $title, array $identifiers = []): bool
+    public function matchesIdentity(string $title, array $identifiers = [], ?string $partNumber = null): bool
     {
         $reference = $this->referenceIdentifiers ?? Cache::get($this->getCacheKey('lookup_identifiers', (string) $this->searchQuery), []);
-        if ($reference !== [] && $identifiers !== [] && array_intersect($reference, $identifiers) === []) { return false; }
-        return app(SearchOfferVerifier::class)->matchesQuery($this->getLookupQuery(), $title, $identifiers);
+        if ($reference !== [] && $identifiers !== []) {
+            return array_intersect($reference, $identifiers) !== [];
+        }
+
+        return app(SearchOfferVerifier::class)->matchesQuery($this->getLookupQuery(), $title, $identifiers, $partNumber);
+    }
+
+    private function captureSearchIdentity(array $offer): void
+    {
+        if ($this->searchIdentity !== []) {
+            return;
+        }
+
+        $identifiers = array_values(array_filter($offer['product_identifiers'] ?? [], SearchOfferVerifier::isGtin(...)));
+        $identity = array_filter([
+            'upc' => count($identifiers) === 1 ? $identifiers[0] : null,
+            'part_number' => data_get($offer, 'product_identity.part_number'),
+            'brand' => data_get($offer, 'product_identity.brand'),
+            'model' => data_get($offer, 'product_identity.model'),
+        ]);
+        if (isset($identity['upc']) || isset($identity['part_number']) || isset($identity['model'])) {
+            $this->searchIdentity = $identity;
+        }
     }
 
     public function restart(): self
@@ -242,6 +287,7 @@ class SearchService
         $this->setIsComplete(false);
         Cache::forget($this->getCacheKey('urls', (string) $this->searchQuery));
         Cache::forget($this->getCacheKey('leads', (string) $this->searchQuery));
+        Cache::forget($this->getCacheKey('tavily-results', $this->getLookupQuery()));
         for ($page = 1; $page <= $this->getMaxPages(); $page++) {
             $this->flushRawResultsCache($page);
         }
@@ -330,7 +376,8 @@ class SearchService
 
         try {
             $discovery = resolve(ProductDiscoveryService::class);
-            $results = $discovery->search($this->getLookupQuery(), $this->preferences());
+            $identity = Arr::only($this->searchIdentity, ['upc', 'part_number']);
+            $results = $discovery->search($this->getLookupQuery(), $this->preferences(), $identity);
             $this->results = $this->results->merge($results);
             $this->providerDiagnostics = $discovery->diagnostics;
             $failures = collect($discovery->diagnostics)->filter(fn ($provider) => ($provider['status'] ?? 'ok') !== 'ok');
@@ -386,14 +433,110 @@ class SearchService
         return $this;
     }
 
-    protected function getRawResultsForPage(int $page): array
+    private function searchRelatedQueries(): void
+    {
+        $minimumStores = min((int) config('search_offers.followup_min_stores'), $this->getMaxPricedResults());
+        $maxQueries = max(0, (int) config('search_offers.followup_max_queries'));
+        if ($maxQueries === 0 || ! $this->preferences()->uses('searxng') || ! IntegrationHelper::isSearchEnabled()
+            || $this->verifiedStoreCount() >= $minimumStores) {
+            return;
+        }
+
+        $query = $this->getLookupQuery();
+        $identity = $this->searchIdentity;
+        $number = $identity['part_number'] ?? $identity['model'] ?? null;
+        $lead = $this->leads->firstWhere('kind', 'offer');
+        $domain = parse_url($lead['url'] ?? (string) $this->searchQuery, PHP_URL_HOST);
+        $queries = collect([
+            $identity['upc'] ?? null,
+            $number ? trim(($identity['brand'] ?? '').' '.$number) : null,
+            $domain && ! str_contains(Str::lower($query), 'site:') ? 'site:'.$domain.' '.$query : null,
+        ])->filter(fn (?string $value): bool => filled($value) && strcasecmp($value, $query) !== 0)
+            ->unique(fn (string $value): string => Str::lower($value))->take($maxQueries);
+
+        foreach ($queries as $followup) {
+            $this->log('Trying an additional product search: :query', parameters: ['query' => $followup]);
+            $this->verifyAdditionalResults($this->getRawResultsForPage(1, $followup), (int) config('search_offers.followup_max_candidates'));
+            if ($this->verifiedStoreCount() >= $minimumStores) {
+                break;
+            }
+        }
+    }
+
+    private function verifiedStoreCount(): int
+    {
+        return $this->results->map(fn (array $result): string => Url::normalizeHost((string) parse_url($result['url'], PHP_URL_HOST)))
+            ->filter()->unique()->count();
+    }
+
+    private function searchWithFallback(): void
+    {
+        if ($this->results->isNotEmpty() || ! $this->preferences()->uses('searxng') || ! TavilySearchService::isEnabled()) {
+            return;
+        }
+
+        $query = $this->getLookupQuery();
+        $key = $this->getCacheKey('tavily-results', $query);
+        $result = Cache::get($key);
+        if (! is_array($result)) {
+            $result = app(TavilySearchService::class)->search($query);
+            if ($result['status'] === 'ok') {
+                Cache::put($key, $result, now()->addMinutes(self::CACHE_TTL_MINS));
+            }
+        }
+
+        $this->providerDiagnostics[] = ['provider' => 'tavily', 'status' => $result['status'], 'results' => count($result['candidates'])];
+        if ($result['status'] !== 'ok') {
+            $this->providerFailed = true;
+            $this->log(match ($result['status']) {
+                'quota_exhausted' => 'The free Tavily quota is exhausted',
+                'requires_free_plan' => 'Tavily backup search requires the free plan with pay-as-you-go disabled',
+                default => 'Tavily backup search is temporarily unavailable',
+            }, ['icon' => Icons::Warning->value]);
+
+            return;
+        }
+
+        $this->log('Tavily backup search returned :count links', parameters: ['count' => count($result['candidates'])]);
+        $this->verifyAdditionalResults($result['candidates'], (int) config('services.tavily.max_results'));
+    }
+
+    private function verifyAdditionalResults(array $candidates, int $maximum): void
+    {
+        $previous = $this->results;
+        $remaining = $this->getMaxPricedResults() - $previous->count();
+        if ($remaining <= 0 || $maximum <= 0) {
+            return;
+        }
+
+        $candidates = collect($candidates)->filter(function ($candidate): bool {
+            $rawUrl = data_get($candidate, 'url');
+            $url = is_string($rawUrl) ? OfferUrl::normalize($rawUrl) : null;
+
+            return $url !== null && ! isset($this->checkedUrls[$url]);
+        });
+        if ($candidates->isEmpty()) {
+            return;
+        }
+
+        $limit = min($maximum, $this->candidateLimit ?? $maximum);
+        $this->results = $candidates;
+        try {
+            $newResults = $this->filterResults($limit)->normalizeStructure()->addStores()->hydrateWithScrapedData($limit, $remaining)->results;
+        } finally {
+            $this->results = $previous;
+        }
+        $this->results = $previous->concat($newResults)->unique('url')->values();
+    }
+
+    protected function getRawResultsForPage(int $page, ?string $query = null): array
     {
         if (blank($this->getSearchUrl())) {
             return [];
         }
 
         try {
-            $key = $this->getRawResultsCacheKey($page);
+            $key = $this->getRawResultsCacheKey($page, $query);
             $cached = Cache::get($key);
             if (is_array($cached)) {
                 return $cached;
@@ -410,7 +553,7 @@ class SearchService
             $response = $request
                 ->get($this->getSearchUrl(), [
                     'format' => 'json',
-                    'q' => $this->getLookupQuery(),
+                    'q' => $query ?? $this->getLookupQuery(),
                     'pageno' => $page,
                     'language' => $this->preferences()->get('language'),
                 ])
@@ -489,37 +632,40 @@ class SearchService
         return $this;
     }
 
-    private function getRawResultsCacheKey(int $page): string
+    private function getRawResultsCacheKey(int $page, ?string $query = null): string
     {
-        return $this->getCacheKey('searxng-results', $this->searchQuery).':page-'.$page;
+        return $this->getCacheKey('searxng-results', $this->searchQuery).':page-'.$page.($query === null ? '' : ':'.sha1($query));
     }
 
-    public function filterResults(): self
+    public function filterResults(?int $limit = null): self
     {
         $this->log('Filtering incompatible results');
-        $usedUrls = [];
+        $byUrl = [];
 
-        $this->results = $this->results->filter(function ($result) use (&$usedUrls) {
+        foreach ($this->results as $result) {
             $url = data_get($result, 'url');
 
             if (! is_string($url) || ! app(SearchOfferVerifier::class)->permitsUrl($url)
                 || ! $this->preferences()->allowsResult((string) data_get($result, 'title', ''), $url)) {
-                return false;
+                continue;
             }
 
             $url = OfferUrl::normalize($url) ?? $url;
-            if (in_array($url, $usedUrls)) {
-                return false;
+            $extension = strtolower(pathinfo((string) parse_url($url, PHP_URL_PATH), PATHINFO_EXTENSION));
+            if (in_array($extension, $this->ignoredExtensions, true)) {
+                continue;
             }
 
-            $usedUrls[] = $url;
-            $extension = strtolower(pathinfo((string) parse_url($url, PHP_URL_PATH), PATHINFO_EXTENSION));
+            $byUrl[$url] ??= $result;
+            if (isset($result['discovery_quote'])) {
+                $byUrl[$url]['discovery_quote'] ??= $result['discovery_quote'];
+            }
+        }
+        $this->results = collect($byUrl)->values();
 
-            return empty($extension) || ! in_array($extension, $this->ignoredExtensions);
-        })->values();
-
-        if ($this->candidateLimit !== null) {
-            $this->results = $this->results->take($this->candidateLimit)->values();
+        $limit ??= $this->candidateLimit;
+        if ($limit !== null) {
+            $this->results = $this->results->take($limit)->values();
         }
 
         return $this;
@@ -535,6 +681,7 @@ class SearchService
                 'thumbnail' => data_get($result, 'thumbnail'),
                 'domain' => parse_url(data_get($result, 'url'), PHP_URL_HOST),
                 'relevance' => $idx,
+                'discovery_quote' => data_get($result, 'discovery_quote'),
             ];
         });
 
@@ -565,20 +712,22 @@ class SearchService
         return $this;
     }
 
-    public function hydrateWithScrapedData(): self
+    public function hydrateWithScrapedData(?int $candidateLimit = null, ?int $pricedLimit = null): self
     {
         $this->log('Hydrating results');
 
         $existing = $this->getUrlResearch();
-        $maxPricedResults = $this->getMaxPricedResults();
+        $candidateLimit ??= $this->candidateLimit;
+        $maxPricedResults = $pricedLimit ?? $this->getMaxPricedResults();
         $pricedResultsCount = 0;
         $hydratedResults = collect();
 
         $pending = $this->results->all();
         $seen = array_fill_keys($this->results->pluck('url')->all(), true);
         $linked = 0;
-        for ($index = 0; $index < count($pending) && ($this->candidateLimit === null || $index < $this->candidateLimit); $index++) {
+        for ($index = 0; $index < count($pending) && ($candidateLimit === null || $index < $candidateLimit); $index++) {
             $result = $pending[$index];
+            $this->checkedUrls[$result['url']] = true;
             $originalTitle = $result['title'] ?? null;
             $logArgs = collect($result)->only(['title', 'url', 'domain'])->all();
             $cachedResult = $existing->get($result['url']);
@@ -590,7 +739,7 @@ class SearchService
 
                 $result = array_merge($result, Arr::only($cachedResult->toArray(), [
                     'html', 'title', 'image', 'price', 'store_id', 'strategies', 'execution_time',
-                    'verified_offer', 'availability', 'price_currency', 'verified_at', 'verification_version', 'verification_reason', 'product_identifiers',
+                    'verified_offer', 'availability', 'price_currency', 'verified_at', 'verification_version', 'verification_reason', 'product_identifiers', 'product_identity',
                 ]));
                 // toArray serializes dates as UTC. Preserve the cast date object
                 // so saving a cached row cannot shift a local SQL DATETIME.
@@ -609,7 +758,7 @@ class SearchService
                     }
                     $logArgs = ['title' => $result['title'] ?? $originalTitle, 'url' => $result['url'], 'domain' => $canonicalDomain];
 
-                    if (! empty($result['verified_offer']) && $this->matchesIdentity((string) ($result['title'] ?? ''), $result['product_identifiers'] ?? [])) {
+                    if (! empty($result['verified_offer']) && $this->matchesIdentity((string) ($result['title'] ?? ''), $result['product_identifiers'] ?? [], data_get($result, 'product_identity.part_number'))) {
                         $this->replaceLastLogEntry('Price found ":title" (:domain)', ['icon' => Icons::Success->value, 'subtitle' => $result['url']], $logArgs);
                     } elseif (filled($result['price'] ?? null)) {
                         $this->replaceLastLogEntry('Product data read ":title" (:domain). Offer verification is required.', ['icon' => Icons::Warning->value], $logArgs);
@@ -639,10 +788,11 @@ class SearchService
             // Preserve the search engine's evidence without accepting its price.
             if (blank($result['title'] ?? null)) { $result['title'] = $originalTitle; }
             $result['url'] = $result['canonical_url'] ?? $result['url'];
+            $this->checkedUrls[$result['url']] = true;
             if (empty($result['verified_offer']) && empty($result['from_mention']) && filled($result['html'] ?? null)) {
                 foreach (app(SearchLeadExtractor::class)->links($result['html'], $result['url'], $this->getLookupQuery(), $this->preferences()) as $candidate) {
                     if ($linked >= max(0, (int) config('search_offers.max_linked_candidates', 8))) { break; }
-                    if (isset($seen[$candidate['url']])) { continue; }
+                    if (isset($seen[$candidate['url']]) || isset($this->checkedUrls[$candidate['url']])) { continue; }
                     $seen[$candidate['url']] = true;
                     array_splice($pending, $index + 1, 0, [$candidate]);
                     $linked++;
@@ -651,8 +801,11 @@ class SearchService
             $hydratedResults->push($result);
             $this->persistUrlResearchResult($result);
 
-            $matches = $this->matchesIdentity((string) ($result['title'] ?? ''), $result['product_identifiers'] ?? [])
+            $matches = $this->matchesIdentity((string) ($result['title'] ?? ''), $result['product_identifiers'] ?? [], data_get($result, 'product_identity.part_number'))
                 && $this->preferences()->allowsResult((string) ($result['title'] ?? ''), $result['url']);
+            if ($matches && in_array($result['verification_reason'] ?? '', ['confirmed', 'unavailable', 'unknown_availability', 'unconfirmed_price'], true)) {
+                $this->captureSearchIdentity($result);
+            }
             if (empty($result['verified_offer']) || ! $matches) {
                 $this->rememberLead($result);
                 $this->log('Rejected offer: :reason', ['icon' => Icons::Warning->value, 'subtitle' => $result['url']], [
@@ -703,7 +856,7 @@ class SearchService
         try {
             $payload = collect($result)->only([
                 'html', 'title', 'image', 'price', 'store_id', 'strategies', 'execution_time',
-                'verified_offer', 'availability', 'price_currency', 'verified_at', 'verification_version', 'verification_reason', 'product_identifiers',
+                'verified_offer', 'availability', 'price_currency', 'verified_at', 'verification_version', 'verification_reason', 'product_identifiers', 'product_identity',
             ])->all();
 
             // Every scraped string can carry a legacy encoding, not just the body.
@@ -899,6 +1052,7 @@ class SearchService
     {
         return ProductDiscoveryService::isEnabled()
             || IntegrationHelper::isSearchEnabled()
+            || TavilySearchService::isEnabled()
             || ProductSource::userScopedQuery()->count() > 0;
     }
 }

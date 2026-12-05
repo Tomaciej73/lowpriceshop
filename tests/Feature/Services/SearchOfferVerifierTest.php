@@ -167,6 +167,7 @@ class SearchOfferVerifierTest extends TestCase
             'settings' => ['scraper_service' => ScraperService::Api->value, 'locale_settings' => ['locale' => 'pl_PL', 'currency' => 'PLN']],
         ]);
         $html = '<main itemscope itemtype="https://schema.org/Product"><h1 itemprop="name">Smartmi Humidifier 3 Lite</h1>'
+            .'<meta itemprop="gtin13" content="6970403203459"><meta itemprop="mpn" content="HU519001EU">'
             .'<div itemprop="offers" itemscope itemtype="https://schema.org/Offer"><meta itemprop="price" content="599.00">'
             .'<meta itemprop="priceCurrency" content="PLN"><link itemprop="availability" href="https://schema.org/InStock"></div></main>';
         Http::fake(['shop.example.test/*' => Http::response($html)]);
@@ -174,6 +175,8 @@ class SearchOfferVerifierTest extends TestCase
         $result = app(SearchOfferVerifier::class)->verifyUrl('https://shop.example.test/p/1');
         $this->assertTrue($result['verified_offer']);
         $this->assertSame(599.0, $result['price']);
+        $this->assertSame(['6970403203459'], $result['product_identifiers']);
+        $this->assertSame('HU519001EU', $result['product_identity']['part_number']);
         Http::assertSentCount(1);
     }
 
