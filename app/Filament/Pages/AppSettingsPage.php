@@ -26,6 +26,7 @@ use App\Services\Helpers\LocaleHelper;
 use App\Services\Helpers\ScheduleHelper;
 use App\Services\Helpers\SettingsHelper;
 use App\Services\OllamaService;
+use App\Services\SearchFallbackService;
 use App\Services\SearchService;
 use App\Settings\AppSettings;
 use Filament\Forms\Components\Actions;
@@ -40,6 +41,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Tabs;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Forms\Components\ViewField;
 use Filament\Forms\Form;
 use Filament\Forms\Get;
 use Filament\Notifications\Notification;
@@ -367,6 +369,12 @@ class AppSettingsPage extends SettingsPage
                         ->schema([
                             $this->getScrapeSection(),
                             $this->getSearXngSettings(),
+                            self::makeSection('Backup search sources', null, [
+                                ViewField::make('backup_search_status')
+                                    ->view('filament.pages.backup-search-status')
+                                    ->viewData(fn (): array => ['providers' => app(SearchFallbackService::class)->statuses()])
+                                    ->dehydrated(false),
+                            ], columns: 1),
                         ]),
 
                     Tabs\Tab::make(__('Notifications'))

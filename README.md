@@ -82,24 +82,8 @@ kluczach Discovery zwróci `provider_not_configured`, a aplikacja nadal
 może szukać w źródłach włączonych w preferencjach, takich jak SearXNG.
 Katalog sesji przeglądarki może w tym trybie być pusty.
 
-Oficjalne API Brave można podłączyć przez silnik `braveapi` w SearXNG.
-Skopiuj repozytoryjne `settings.yml` SearXNG do katalogu `.local/`.
-Wskaż kopię przez `SEARXNG_SETTINGS_FILE` w `.env`. W kopii zastąp
-`use_default_settings.engines.remove` poniższą listą `keep_only` i dodaj
-konfigurację silnika z własnym kluczem. Format `json` w `search.formats`
-jest wymagany do komunikacji z aplikacją.
-
-```yaml
-use_default_settings:
-  engines:
-    keep_only:
-      - braveapi
-engines:
-  - name: braveapi
-    engine: braveapi
-    inactive: false
-    api_key: 'KLUCZ_API_BRAVE'
-```
+SearXNG korzysta z włączonych silników i udostępnia format `json` w `search.formats`.
+Jeśli `SEARXNG_SETTINGS_FILE` wskazuje własny plik z poprzednią konfiguracją API Brave, usuń z niego wpisy z `engine: braveapi` wraz z kluczem. Gdy w `keep_only` masz tylko `braveapi`, przywróć ustawienia silników z `services/searxng/settings.yml`. Następnie odtwórz kontener SearXNG. Oficjalne API Brave działa z konfiguracji aplikacji i podlega limitowi Cenowca.
 
 Wyniki SearXNG są adresami do weryfikacji ofert. Zasięg `ALL` w Discovery
 wynika z listy obsługiwanych rynków w `services/discovery/countries.json`.
@@ -113,17 +97,19 @@ frazy po identyfikatorach i domenie znalezionej oferty.
 
 ### Bezpłatne wyszukiwanie zapasowe
 
-Aby włączyć Tavily, ustaw `TAVILY_API_KEY` w `.env` aplikacji. Użyj klucza
-z planu Researcher i pozostaw wyłączone Pay as you go. Plan obejmuje 1000
-kredytów miesięcznie, a aplikacja używa trybu podstawowego za jeden kredyt.
-Przed wyszukiwaniem sprawdza plan i pozostałe kredyty na koncie. Szczegóły
-planu są w [dokumentacji Tavily](https://docs.tavily.com/documentation/api-credits).
+Opcja **Wyszukiwarki internetowe** w preferencjach umożliwia użycie zapasowych API.
+Cenowiec najpierw sprawdza wybrane źródła podstawowe i dodatkowe frazy.
+Gdy żadna pasująca oferta nie ma potwierdzonej ceny i dostępności, próbuje Brave
+Search API, a w razie potrzeby Tavily. Oba API dostarczają linki do weryfikacji.
+`SEARCH_FALLBACK_ORDER=tavily,brave` odwraca kolejność.
 
-Tavily działa w ramach opcji **Wyszukiwarki internetowe** w preferencjach.
-Jest uruchamiane po sprawdzeniu innych wybranych źródeł i dodatkowych fraz,
-jeśli żadna pasująca oferta nie ma potwierdzonej ceny i dostępności. To
-wyszukiwanie korzysta z globalnego indeksu Tavily i sprawdza zwrócone karty
-tym samym weryfikatorem co pozostałe źródła.
+- **Brave Search API.** Na koncie z planem Search w trybie prepaid wybierz doładowanie 0 USD, wyłącz Auto-reload i ustaw dodatkowy miesięczny limit wydatków na 0 USD. W `.env` ustaw `BRAVE_SEARCH_API_KEY` oraz `BRAVE_SEARCH_MONTHLY_LIMIT` od 1 do 1000. Wartość 0 wyłącza API w Cenowcu. Licznik w aplikacji obejmuje każdą próbę wysłania zapytania i resetuje się na początku miesiąca UTC. Bezpłatne 5 USD odpowiada 1000 zapytań Web Search przy obecnej stawce. [Cennik Brave](https://api-dashboard.search.brave.com/app/plans?tab=normal) · [Ustawienia doładowań i limitów](https://api-dashboard.search.brave.com/documentation/resources/help-feedback)
+- **Tavily.** Ustaw `TAVILY_API_KEY` z planu Researcher i pozostaw wyłączone Pay as you go. Przed wyszukiwaniem Cenowiec sprawdza plan oraz pozostałe kredyty konta i klucza. Wyszukiwanie podstawowe zużywa jeden z 1000 miesięcznych kredytów. [Dokumentacja Tavily](https://docs.tavily.com/documentation/api-credits)
+
+W **Ustawienia → Pobieranie danych → Zapasowe źródła wyszukiwania** administrator
+widzi stan i pozostałą pulę każdego API. Wyczerpany limit wyłącza dane API do
+kolejnego miesiąca. Przy obu wyłączonych źródłach wyszukiwanie nadal korzysta
+ze źródeł podstawowych.
 
 ## Diagnostyka i rozwój
 

@@ -2,10 +2,12 @@
 
 namespace Tests\Feature\Services;
 
+use App\Filament\Pages\AppSettingsPage;
 use App\Filament\Resources\ProductResource\Widgets\CreateViaSearchTable;
 use App\Models\Price;
 use App\Models\UrlResearch;
 use App\Models\User;
+use App\Services\SearchFallbackService;
 use App\Services\SearchService;
 use App\Services\TavilySearchService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -37,6 +39,10 @@ class ExtendedOfferSearchTest extends TestCase
             'services.discovery.api_key' => 'test-discovery-key',
             'services.searxng.enabled' => false,
             'services.searxng.url' => 'https://searx.example.test/search',
+            'services.search_fallback.order' => 'brave,tavily',
+            'services.brave.api_key' => null,
+            'services.brave.base_url' => 'https://brave.example.test',
+            'services.brave.monthly_limit' => 1000,
             'services.tavily.api_key' => null,
             'services.tavily.base_url' => 'https://tavily.example.test',
         ]);
@@ -116,7 +122,7 @@ class ExtendedOfferSearchTest extends TestCase
 
     public function test_related_queries_can_confirm_a_product_before_using_the_backup(): void
     {
-        config(['services.searxng.enabled' => true, 'services.tavily.api_key' => 'test-key']);
+        config(['services.searxng.enabled' => true, 'services.brave.api_key' => 'test-key', 'services.tavily.api_key' => 'test-key']);
         $soldOut = 'https://sold.example.test/p/sold';
         $available = 'https://store.example.test/p/available';
         Http::fake([
@@ -130,18 +136,21 @@ class ExtendedOfferSearchTest extends TestCase
         $search = SearchService::new()->build(self::TITLE);
 
         $this->assertSame([$available], $search->getResults()->pluck('url')->all());
-        Http::assertSent(fn (Request $request): bool => str_contains($request->url(), 'searx.example.test') && $request['q'] === self::EAN);
-        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'tavily.example.test'));
+        Http::assertSent(fn (Request $request): bool => str_contains($request->url(), 'searx.example.test')
+            && $request['q'] === self::EAN && str_contains($request['disabled_engines'], 'braveapi__general'));
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'brave.example.test')
+            || str_contains($request->url(), 'tavily.example.test'));
     }
 
     public function test_backup_search_runs_only_after_normal_results_fail_verification(): void
     {
-        config(['services.searxng.enabled' => true, 'services.tavily.api_key' => 'test-key']);
+        config(['services.searxng.enabled' => true, 'services.brave.api_key' => 'test-key', 'services.tavily.api_key' => 'test-key']);
         $blocked = 'https://blocked.example.test/p/unreadable';
         $available = 'https://backup.example.test/p/available';
         Http::fake([
             'searx.example.test/*' => Http::response(['results' => [['title' => self::TITLE, 'url' => $blocked]]]),
             'blocked.example.test/*' => Http::response('Access denied', 403),
+            'brave.example.test/*' => Http::response(['web' => ['results' => [['title' => self::TITLE, 'url' => $blocked]]]]),
             'tavily.example.test/usage' => Http::response($this->usage()),
             'tavily.example.test/search' => Http::response(['results' => [
                 ['title' => self::TITLE, 'url' => $blocked],
@@ -155,10 +164,121 @@ class ExtendedOfferSearchTest extends TestCase
         $this->assertSame([$available], $search->getResults()->pluck('url')->all());
         $requests = Http::recorded()->pluck('0');
         $visited = $requests->map(fn (Request $request): string => $request->url())->all();
-        $this->assertContains($blocked, array_slice($visited, 0, array_search('https://tavily.example.test/usage', $visited, true)));
+        $brave = $requests->search(fn (Request $request): bool => str_contains($request->url(), 'brave.example.test'));
+        $this->assertIsInt($brave);
+        $this->assertLessThan(array_search('https://tavily.example.test/usage', $visited, true), $brave);
+        $this->assertContains($blocked, array_slice($visited, 0, $brave));
         $this->assertSame(1, count(array_keys($visited, $blocked, true)));
         Http::assertSent(fn (Request $request): bool => $request->url() === 'https://tavily.example.test/search'
             && $request['search_depth'] === 'basic' && $request['auto_parameters'] === false && ! isset($request['country']));
+    }
+
+    public function test_brave_returns_a_verified_offer_without_spending_tavily_credits(): void
+    {
+        config(['services.brave.api_key' => 'test-brave-key', 'services.tavily.api_key' => 'test-tavily-key']);
+        $url = 'https://brave-offer.example.test/p/available';
+        Http::fake([
+            'brave.example.test/*' => Http::response(['web' => ['results' => [['url' => $url, 'title' => self::TITLE]]]]),
+            'brave-offer.example.test/*' => Http::response($this->offer()),
+        ]);
+
+        $search = SearchService::new()->build(self::TITLE);
+
+        $this->assertSame([$url], $search->getResults()->pluck('url')->all());
+        Http::assertSent(fn (Request $request): bool => str_starts_with($request->url(), 'https://brave.example.test/res/v1/web/search?')
+            && $request->hasHeader('X-Subscription-Token', 'test-brave-key') && $request['country'] === 'ALL');
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'tavily.example.test'));
+    }
+
+    public function test_brave_exhaustion_switches_to_tavily_and_both_off_stays_visible_to_admin(): void
+    {
+        $this->travelTo(now('UTC')->setDate(2026, 12, 12));
+        config(['services.brave.api_key' => 'test-brave-key', 'services.tavily.api_key' => 'test-tavily-key']);
+        $url = 'https://tavily-offer.example.test/p/available';
+        Http::fake([
+            'brave.example.test/*' => Http::sequence()->push(['error' => ['code' => 'CREDIT_EXHAUSTED']], 402),
+            'tavily.example.test/usage' => Http::sequence()->push($this->usage(['plan_usage' => 999])),
+            'tavily.example.test/search' => Http::sequence()->push(['results' => [['url' => $url, 'title' => self::TITLE]]]),
+            'tavily-offer.example.test/*' => Http::response($this->offer()),
+        ]);
+
+        $search = SearchService::new()->build(self::TITLE);
+        $this->assertSame([$url], $search->getResults()->pluck('url')->all());
+        $this->assertSame(['quota_exhausted', 'ok'], array_column($search->providerDiagnostics, 'status'));
+
+        Cache::flush();
+        $search = SearchService::new()->build(self::TITLE);
+        $this->assertSame(['quota_exhausted', 'quota_exhausted'], array_column($search->providerDiagnostics, 'status'));
+        Http::assertSentCount(4);
+
+        $this->actingAs(User::factory()->admin()->create())->withSession(['ui_locale' => 'pl'])
+            ->get(AppSettingsPage::getUrl())
+            ->assertOk()
+            ->assertSeeText('Oba zapasowe źródła wyszukiwania są wyłączone')
+            ->assertSeeText('Wykorzystano bezpłatną pulę')
+            ->assertSeeText('2027-01-01')
+            ->assertDontSee('test-brave-key')
+            ->assertDontSee('test-tavily-key');
+        Http::assertSentCount(4);
+    }
+
+    public function test_tavily_first_switches_to_brave_when_the_key_quota_is_exhausted(): void
+    {
+        config([
+            'services.search_fallback.order' => 'tavily,brave',
+            'services.brave.api_key' => 'test-brave-key',
+            'services.tavily.api_key' => 'test-tavily-key',
+        ]);
+        Http::fake([
+            'tavily.example.test/usage' => Http::response($this->usage() + ['key' => ['limit' => 20, 'usage' => 20]]),
+            'brave.example.test/*' => Http::response(['web' => ['results' => []]]),
+        ]);
+
+        $search = SearchService::new()->build(self::TITLE);
+
+        $this->assertSame(['tavily', 'brave'], array_column($search->providerDiagnostics, 'provider'));
+        $this->assertSame(['quota_exhausted', 'ok'], array_column($search->providerDiagnostics, 'status'));
+        Http::assertSentCount(2);
+        Http::assertNotSent(fn (Request $request): bool => $request->url() === 'https://tavily.example.test/search');
+    }
+
+    public function test_brave_local_limit_survives_cache_flush_and_resets_in_utc(): void
+    {
+        $this->travelTo(now('UTC')->setDate(2026, 12, 31)->setTime(23, 59, 0));
+        config(['services.brave.api_key' => 'test-key', 'services.brave.monthly_limit' => 0]);
+        Http::fake(['brave.example.test/*' => Http::response(['web' => ['results' => []]])]);
+        $fallback = app(SearchFallbackService::class);
+
+        $this->assertSame('disabled', $fallback->search('brave', self::TITLE)['status']);
+        Http::assertNothingSent();
+
+        config(['services.brave.monthly_limit' => 1]);
+        $this->assertSame('ok', $fallback->search('brave', self::TITLE)['status']);
+        Cache::flush();
+        $this->assertSame('quota_exhausted', $fallback->search('brave', self::TITLE)['status']);
+        $this->assertSame('quota_exhausted', $fallback->statuses()['brave']['status']);
+        Http::assertSentCount(1);
+
+        $this->travel(1)->minute();
+        $this->assertSame('ok', $fallback->search('brave', self::TITLE)['status']);
+        Http::assertSentCount(2);
+    }
+
+    public function test_brave_per_second_rate_limit_is_temporary_and_monthly_zero_header_can_mean_unlimited(): void
+    {
+        $this->freezeTime();
+        config(['services.brave.api_key' => 'test-key']);
+        Http::fake(['brave.example.test/*' => Http::sequence()
+            ->push(['error' => ['code' => 'RATE_LIMITED']], 429, ['X-RateLimit-Reset' => '1, 200'])
+            ->push(['web' => ['results' => []]], 200, ['X-RateLimit-Limit' => '50, 0', 'X-RateLimit-Remaining' => '0, 0'])]);
+        $fallback = app(SearchFallbackService::class);
+
+        $this->assertSame('rate_limited', $fallback->search('brave', self::TITLE)['status']);
+        $this->assertSame('rate_limited', $fallback->search('brave', self::TITLE)['status']);
+        $this->travel(1)->second();
+        $this->assertSame('ok', $fallback->search('brave', self::TITLE)['status']);
+        $this->assertSame('ok', $fallback->statuses()['brave']['status']);
+        Http::assertSentCount(2);
     }
 
     public function test_a_paid_or_exhausted_tavily_account_never_sends_a_search(): void
@@ -174,6 +294,28 @@ class ExtendedOfferSearchTest extends TestCase
         $this->assertSame('requires_free_plan', $fallback->search(self::TITLE)['status']);
         $this->assertSame('quota_exhausted', $fallback->search(self::TITLE)['status']);
         Http::assertNotSent(fn (Request $request): bool => $request->url() === 'https://tavily.example.test/search');
+    }
+
+    public function test_tavily_can_recheck_credits_after_its_monthly_reset(): void
+    {
+        $this->travelTo(now('UTC')->setDate(2027, 1, 1)->setTime(0, 5));
+        config(['services.tavily.api_key' => 'test-key']);
+        Http::fake([
+            'tavily.example.test/usage' => Http::sequence()
+                ->push($this->usage(['plan_usage' => 1000]))
+                ->push($this->usage(['plan_usage' => 0])),
+            'tavily.example.test/search' => Http::response(['results' => []]),
+        ]);
+        $fallback = app(SearchFallbackService::class);
+
+        $this->assertSame('quota_exhausted', $fallback->search('tavily', self::TITLE)['status']);
+        $this->assertSame('quota_exhausted', $fallback->search('tavily', self::TITLE)['status']);
+        Http::assertSentCount(1);
+
+        $this->travel(1)->hour();
+        $this->assertSame('ok', $fallback->search('tavily', self::TITLE)['status']);
+        $this->assertSame(999, (int) $fallback->statuses()['tavily']['remaining']);
+        Http::assertSentCount(3);
     }
 
     private function offer(string $title = self::TITLE, string $stock = 'InStock', string $currency = 'PLN'): string

@@ -16,7 +16,7 @@ class TavilySearchService
     }
 
     /**
-     * @return array{status: string, candidates: array<int, array{title: string, url: string, content: string}>}
+     * @return array{status: string, candidates: array, limit?: int, remaining?: int, retry_after?: int}
      */
     public function search(string $query): array
     {
@@ -32,25 +32,41 @@ class TavilySearchService
             ->connectTimeout($timeout)
             ->timeout($timeout);
 
+        $quota = [];
         try {
             $usage = (clone $client)->get($baseUrl.'/usage')->throw()->json();
-            $plan = strtolower(trim((string) data_get($usage, 'account.current_plan')));
-            if ($plan === '') {
+            $account = data_get($usage, 'account');
+            $plan = strtolower(trim((string) data_get($account, 'current_plan')));
+            if ($plan === '' || ! is_array($account) || ! array_key_exists('paygo_limit', $account)) {
                 return ['status' => 'unavailable', 'candidates' => []];
             }
             if (! in_array($plan, ['researcher', 'free'], true)
-                || ! in_array(data_get($usage, 'account.paygo_limit'), [null, 0, '0'], true)
-                || (int) data_get($usage, 'account.paygo_usage') !== 0) {
+                || ! in_array($account['paygo_limit'], [null, 0, '0'], true)
+                || ! in_array($account['paygo_usage'] ?? null, [0, '0'], true)) {
                 return ['status' => 'requires_free_plan', 'candidates' => []];
             }
 
-            $used = filter_var(data_get($usage, 'account.plan_usage'), FILTER_VALIDATE_INT);
-            $limit = filter_var(data_get($usage, 'account.plan_limit'), FILTER_VALIDATE_INT);
+            $used = filter_var($account['plan_usage'] ?? null, FILTER_VALIDATE_INT);
+            $limit = filter_var($account['plan_limit'] ?? null, FILTER_VALIDATE_INT);
             if ($used === false || $used < 0 || ! $limit || $limit < 0) {
                 return ['status' => 'unavailable', 'candidates' => []];
             }
-            if ($used >= $limit) {
-                return ['status' => 'quota_exhausted', 'candidates' => []];
+
+            $remaining = $limit - $used;
+            $keyLimit = filter_var(data_get($usage, 'key.limit'), FILTER_VALIDATE_INT);
+            if ($keyLimit !== false && $keyLimit >= 0) {
+                $keyUsed = filter_var(data_get($usage, 'key.usage'), FILTER_VALIDATE_INT);
+                if ($keyUsed === false || $keyUsed < 0) {
+                    return ['status' => 'unavailable', 'candidates' => []];
+                }
+                if ($keyLimit - $keyUsed < $remaining) {
+                    $remaining = $keyLimit - $keyUsed;
+                    $limit = $keyLimit;
+                }
+            }
+            $quota = ['limit' => $limit, 'remaining' => max(0, $remaining)];
+            if ($remaining <= 0) {
+                return ['status' => 'quota_exhausted', 'candidates' => []] + $quota;
             }
 
             $results = $client->post($baseUrl.'/search', [
@@ -62,8 +78,9 @@ class TavilySearchService
                 'max_results' => max(1, min(20, (int) config('services.tavily.max_results'))),
             ])->throw()->json('results');
 
+            $quota['remaining']--;
             if (! is_array($results)) {
-                return ['status' => 'unavailable', 'candidates' => []];
+                return ['status' => 'unavailable', 'candidates' => []] + $quota;
             }
 
             $candidates = collect($results)
@@ -74,12 +91,21 @@ class TavilySearchService
                     'content' => is_string($row['content'] ?? null) ? $row['content'] : '',
                 ])->values()->all();
 
-            return ['status' => 'ok', 'candidates' => $candidates];
+            return ['status' => 'ok', 'candidates' => $candidates] + $quota;
         } catch (RequestException|ConnectionException $error) {
-            $status = $error instanceof RequestException ? $error->response->status() : null;
-            logger()->warning('Nie udało się pobrać wyników z zapasowej wyszukiwarki.', ['provider' => 'tavily', 'http_status' => $status]);
+            $response = $error instanceof RequestException ? $error->response : null;
+            $status = match ($response?->status()) {
+                432, 433 => 'quota_exhausted',
+                429 => 'rate_limited',
+                default => 'unavailable',
+            };
+            if ($status === 'quota_exhausted' && $quota !== []) {
+                $quota['remaining'] = 0;
+            }
+            $retryAfter = filter_var($response?->header('Retry-After'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 
-            return ['status' => $status === 432 ? 'quota_exhausted' : 'unavailable', 'candidates' => []];
+            return ['status' => $status, 'candidates' => []] + $quota
+                + ($retryAfter === false ? [] : ['retry_after' => $retryAfter]);
         }
     }
 }

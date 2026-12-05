@@ -59,6 +59,19 @@ return [
         'timeout' => (int) env('SEARXNG_TIMEOUT', 15),
     ],
 
+    'search_fallback' => [
+        'order' => env('SEARCH_FALLBACK_ORDER', 'brave,tavily'),
+        'retry_delay' => (int) env('SEARCH_FALLBACK_RETRY_DELAY', 60),
+    ],
+
+    'brave' => [
+        'api_key' => env('BRAVE_SEARCH_API_KEY'),
+        'base_url' => env('BRAVE_SEARCH_BASE_URL', 'https://api.search.brave.com'),
+        'monthly_limit' => (int) env('BRAVE_SEARCH_MONTHLY_LIMIT', 0),
+        'timeout' => (int) env('BRAVE_SEARCH_TIMEOUT', 10),
+        'max_results' => (int) env('BRAVE_SEARCH_MAX_RESULTS', 8),
+    ],
+
     'tavily' => [
         'api_key' => env('TAVILY_API_KEY'),
         'base_url' => env('TAVILY_BASE_URL', 'https://api.tavily.com'),

@@ -287,7 +287,9 @@ class SearchService
         $this->setIsComplete(false);
         Cache::forget($this->getCacheKey('urls', (string) $this->searchQuery));
         Cache::forget($this->getCacheKey('leads', (string) $this->searchQuery));
-        Cache::forget($this->getCacheKey('tavily-results', $this->getLookupQuery()));
+        foreach (SearchFallbackService::providers() as $provider) {
+            Cache::forget($this->getCacheKey($provider.'-results', $this->getLookupQuery()));
+        }
         for ($page = 1; $page <= $this->getMaxPages(); $page++) {
             $this->flushRawResultsCache($page);
         }
@@ -471,34 +473,45 @@ class SearchService
 
     private function searchWithFallback(): void
     {
-        if ($this->results->isNotEmpty() || ! $this->preferences()->uses('searxng') || ! TavilySearchService::isEnabled()) {
+        if ($this->results->isNotEmpty() || ! $this->preferences()->uses('searxng')) {
             return;
         }
 
         $query = $this->getLookupQuery();
-        $key = $this->getCacheKey('tavily-results', $query);
-        $result = Cache::get($key);
-        if (! is_array($result)) {
-            $result = app(TavilySearchService::class)->search($query);
-            if ($result['status'] === 'ok') {
-                Cache::put($key, $result, now()->addMinutes(self::CACHE_TTL_MINS));
+        $fallback = app(SearchFallbackService::class);
+        foreach (SearchFallbackService::providers() as $provider) {
+            if (! $fallback->isConfigured($provider)) {
+                continue;
+            }
+            $key = $this->getCacheKey($provider.'-results', $query);
+            $result = Cache::get($key);
+            if (! is_array($result)) {
+                $result = $fallback->search($provider, $query);
+                if ($result['status'] === 'ok') {
+                    Cache::put($key, $result, now()->addMinutes(self::CACHE_TTL_MINS));
+                }
+            }
+
+            $count = count($result['candidates']);
+            $this->providerDiagnostics[] = ['provider' => $provider, 'status' => $result['status'], 'results' => $count];
+            $parameters = ['provider' => ucfirst($provider)];
+            if ($result['status'] !== 'ok') {
+                $this->providerFailed = true;
+                $this->log(match ($result['status']) {
+                    'quota_exhausted' => 'The free :provider quota is exhausted',
+                    'requires_free_plan' => 'Tavily backup search requires the free plan with pay-as-you-go disabled',
+                    'rate_limited' => ':provider has temporarily limited the search rate',
+                    default => ':provider backup search is temporarily unavailable',
+                }, ['icon' => Icons::Warning->value], $parameters);
+
+                continue;
+            }
+            $this->log(':provider backup search returned :count links', parameters: $parameters + ['count' => $count]);
+            $this->verifyAdditionalResults($result['candidates'], (int) config("services.{$provider}.max_results"));
+            if ($this->results->isNotEmpty()) {
+                break;
             }
         }
-
-        $this->providerDiagnostics[] = ['provider' => 'tavily', 'status' => $result['status'], 'results' => count($result['candidates'])];
-        if ($result['status'] !== 'ok') {
-            $this->providerFailed = true;
-            $this->log(match ($result['status']) {
-                'quota_exhausted' => 'The free Tavily quota is exhausted',
-                'requires_free_plan' => 'Tavily backup search requires the free plan with pay-as-you-go disabled',
-                default => 'Tavily backup search is temporarily unavailable',
-            }, ['icon' => Icons::Warning->value]);
-
-            return;
-        }
-
-        $this->log('Tavily backup search returned :count links', parameters: ['count' => count($result['candidates'])]);
-        $this->verifyAdditionalResults($result['candidates'], (int) config('services.tavily.max_results'));
     }
 
     private function verifyAdditionalResults(array $candidates, int $maximum): void
@@ -553,9 +566,10 @@ class SearchService
             $response = $request
                 ->get($this->getSearchUrl(), [
                     'format' => 'json',
-                    'q' => $query ?? $this->getLookupQuery(),
+                    'q' => trim(preg_replace('/(?<!\S)[!?]braveapi(?=\s|$)/i', '', $query ?? $this->getLookupQuery())),
                     'pageno' => $page,
                     'language' => $this->preferences()->get('language'),
+                    'disabled_engines' => 'braveapi__general,braveapi__web,braveapi__shopping',
                 ])
                 ->throw();
 
@@ -1052,7 +1066,7 @@ class SearchService
     {
         return ProductDiscoveryService::isEnabled()
             || IntegrationHelper::isSearchEnabled()
-            || TavilySearchService::isEnabled()
+            || SearchFallbackService::canSearch()
             || ProductSource::userScopedQuery()->count() > 0;
     }
 }
