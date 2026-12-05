@@ -6,6 +6,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Symfony\Component\Intl\Countries;
 
 class TavilySearchService
 {
@@ -18,7 +19,7 @@ class TavilySearchService
     /**
      * @return array{status: string, candidates: array, limit?: int, remaining?: int, retry_after?: int}
      */
-    public function search(string $query): array
+    public function search(string $query, string $country = 'ALL', ?string $language = null): array
     {
         if (! self::isEnabled() || blank($query)) {
             return ['status' => 'unavailable', 'candidates' => []];
@@ -69,14 +70,23 @@ class TavilySearchService
                 return ['status' => 'quota_exhausted', 'candidates' => []] + $quota;
             }
 
-            $results = $client->post($baseUrl.'/search', [
+            $parameters = [
                 'query' => Str::limit(trim($query), 400, end: ''),
                 'search_depth' => 'basic',
                 'auto_parameters' => false,
                 'include_answer' => false,
                 'include_raw_content' => false,
                 'max_results' => max(1, min(20, (int) config('services.tavily.max_results'))),
-            ])->throw()->json('results');
+            ];
+            if ($country !== 'ALL') {
+                $parameters['country'] = Str::lower(Countries::getName($country, 'en'));
+                $parameters['topic'] = 'general';
+            }
+            if ($language !== null) {
+                $parameters['language'] = Str::before($language, '-');
+                $parameters['filter_by_language'] = true;
+            }
+            $results = $client->post($baseUrl.'/search', $parameters)->throw()->json('results');
 
             $quota['remaining']--;
             if (! is_array($results)) {

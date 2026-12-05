@@ -19,6 +19,7 @@ use Filament\Forms\Contracts\HasForms;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use Filament\Widgets\Widget;
+use Illuminate\Support\Facades\Gate;
 
 /**
  * @property Form $form
@@ -98,6 +99,10 @@ class CreateViaSearchForm extends Widget implements HasForms
 
     public function save(bool $force = true)
     {
+        if ($this->product) {
+            Gate::authorize('view', $this->product);
+        }
+
         $this->form->validate();
         $formSearchQuery = $this->getSearchKeywordFromForm();
         session()->put($this->searchSessionKey(), $formSearchQuery);
@@ -117,7 +122,7 @@ class CreateViaSearchForm extends Widget implements HasForms
             return;
         }
 
-        $service = SearchService::new($this->searchQuery);
+        $service = $this->makeProgressSearchService($this->searchQuery);
         if ($force && ! $service->getInProgress()) {
             $service->restart();
             $this->isComplete = false;
@@ -150,7 +155,7 @@ class CreateViaSearchForm extends Widget implements HasForms
         $this->progressLog[] = \App\Services\Localization\UiMessage::entry('Dispatching search job for ":query"', ['query' => $this->searchQuery]);
         $this->isComplete = false;
 
-        CacheSearchResults::dispatch($this->searchQuery);
+        CacheSearchResults::dispatch($this->searchQuery, productId: $this->product?->getKey());
 
         Notification::make('searchJobDispatched')
             ->title(__('Search job dispatched'))
@@ -161,6 +166,11 @@ class CreateViaSearchForm extends Widget implements HasForms
     protected function resolveProgressSearchQuery(): ?string
     {
         return $this->searchQuery ?: $this->getSearchKeywordFromForm();
+    }
+
+    protected function makeProgressSearchService(string $searchQuery): SearchService
+    {
+        return SearchService::new($searchQuery)->forAdditionalStores($this->product);
     }
 
     protected function getSearchKeywordFromForm(): string

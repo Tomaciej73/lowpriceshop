@@ -3,8 +3,11 @@
 namespace Tests\Feature\Services;
 
 use App\Filament\Pages\AppSettingsPage;
+use App\Filament\Resources\ProductResource\Widgets\CreateViaSearchForm;
 use App\Filament\Resources\ProductResource\Widgets\CreateViaSearchTable;
+use App\Jobs\CacheSearchResults;
 use App\Models\Price;
+use App\Models\Product;
 use App\Models\UrlResearch;
 use App\Models\User;
 use App\Services\SearchFallbackService;
@@ -14,6 +17,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -190,6 +194,103 @@ class ExtendedOfferSearchTest extends TestCase
         Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'tavily.example.test'));
     }
 
+    public function test_backup_uses_the_accounts_priority_market_and_language_before_going_global(): void
+    {
+        $owner = auth()->user();
+        $owner->forceFill(['search_preferences' => ['countries' => ['ALL'], 'primary_country' => 'PL', 'language' => 'pl-PL']])->save();
+        config(['services.brave.api_key' => 'test-key', 'services.tavily.api_key' => 'test-key']);
+        $local = 'https://local.example.test/p/available';
+        $world = 'https://world.example.test/p/available';
+        $singapore = 'https://singapore.example.test/p/available';
+        Http::fake([
+            'brave.example.test/*' => Http::sequence()
+                ->push(['web' => ['results' => [['url' => $local, 'title' => self::TITLE]]]])
+                ->push(['web' => ['results' => [['url' => $world, 'title' => self::TITLE]]]]),
+            'local.example.test/*' => Http::response($this->offer()),
+            'world.example.test/*' => Http::response($this->offer()),
+            'tavily.example.test/usage' => Http::response($this->usage()),
+            'tavily.example.test/search' => Http::response(['results' => [['url' => $singapore, 'title' => self::TITLE]]]),
+            'singapore.example.test/*' => Http::response($this->offer(currency: 'SGD')),
+        ]);
+
+        $search = SearchService::new()->build(self::TITLE);
+
+        $this->assertSame([$local, $world], $search->getResults()->pluck('url')->all());
+
+        $other = User::factory()->create();
+        $other->forceFill(['search_preferences' => ['countries' => ['SG'], 'language' => 'en-SG']])->save();
+        $this->actingAs($other);
+        $search = SearchService::new()->build(self::TITLE);
+
+        $this->assertSame([$singapore], $search->getCachedResultUrls());
+        $braveRequests = Http::recorded(fn (Request $request): bool => str_starts_with($request->url(), 'https://brave.example.test/'))->pluck('0');
+        $this->assertSame(['PL', 'ALL'], $braveRequests->map(fn (Request $request): string => $request['country'])->all());
+        $this->assertSame(['pl', 'pl'], $braveRequests->map(fn (Request $request): string => $request['search_lang'])->all());
+        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://tavily.example.test/search'
+            && $request['country'] === 'singapore' && $request['language'] === 'en' && $request['filter_by_language'] === true);
+    }
+
+    public function test_finding_more_stores_uses_backups_and_keeps_the_products_results_in_its_own_search(): void
+    {
+        config(['services.searxng.enabled' => true, 'services.brave.api_key' => 'test-key', 'services.tavily.api_key' => 'test-key']);
+        $owner = auth()->user();
+        $product = Product::factory()->create(['title' => self::TITLE, 'user_id' => $owner->id]);
+        $known = 'https://known.example.test/p/available';
+        $extra = 'https://extra.example.test/p/available';
+        Http::fake([
+            'searx.example.test/*' => Http::response(['results' => [['url' => $known, 'title' => self::TITLE]]]),
+            'known.example.test/*' => Http::response($this->offer()),
+            'brave.example.test/*' => Http::response(['web' => ['results' => [['url' => $known, 'title' => self::TITLE]]]]),
+            'tavily.example.test/usage' => Http::response($this->usage()),
+            'tavily.example.test/search' => Http::response(['results' => [['url' => $extra, 'title' => self::TITLE]]]),
+            'extra.example.test/*' => Http::response($this->offer()),
+        ]);
+
+        $ordinary = SearchService::new()->build(self::TITLE);
+        $this->assertSame([$known], $ordinary->getCachedResultUrls());
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'brave.example.test'));
+
+        Queue::fake();
+        $form = Livewire::test(CreateViaSearchForm::class, ['product' => $product]);
+        $job = Queue::pushed(CacheSearchResults::class)->sole();
+        $this->assertSame($product->id, $job->productId);
+        $this->assertNotSame((new CacheSearchResults(self::TITLE))->uniqueId(), $job->uniqueId());
+
+        auth()->logout();
+        $job->handle();
+        $this->actingAs($owner);
+        $form->call('refreshProgress')->assertSee($extra);
+
+        $this->assertSame([$known], $ordinary->getCachedResultUrls());
+        $this->assertSame([$known, $extra], SearchService::new(self::TITLE)->forAdditionalStores($product)->getCachedResultUrls());
+        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://tavily.example.test/search');
+    }
+
+    public function test_price_from_the_store_is_visible_while_availability_is_unconfirmed(): void
+    {
+        config(['services.searxng.enabled' => true]);
+        $url = 'https://shop.example.test/p/unknown-stock';
+        Http::fake([
+            'searx.example.test/*' => Http::response(['results' => [['url' => $url, 'title' => self::TITLE]]]),
+            'shop.example.test/*' => Http::response($this->offer(stock: null)),
+        ]);
+
+        $search = SearchService::new()->build(self::TITLE);
+
+        $this->assertSame([], $search->getCachedResultUrls());
+        $lead = collect($search->getCachedLeads())->sole();
+        $this->assertSame('unknown_availability', $lead['reason']);
+        $this->assertSame(379.0, $lead['price']);
+        $this->assertSame('PLN', $lead['currency']);
+        app()->setLocale('pl');
+        Livewire::test(CreateViaSearchTable::class, ['searchQuery' => self::TITLE])
+            ->assertSee('Dostępność niepotwierdzona')->assertSee('Cena podana przez sklep')
+            ->call('trackLead', hash('sha256', $url))->assertRedirect();
+
+        $this->assertDatabaseHas('urls', ['url' => $url, 'store_id' => null]);
+        $this->assertSame(0, Price::count());
+    }
+
     public function test_brave_exhaustion_switches_to_tavily_and_both_off_stays_visible_to_admin(): void
     {
         $this->travelTo(now('UTC')->setDate(2026, 12, 12));
@@ -318,13 +419,13 @@ class ExtendedOfferSearchTest extends TestCase
         Http::assertSentCount(3);
     }
 
-    private function offer(string $title = self::TITLE, string $stock = 'InStock', string $currency = 'PLN'): string
+    private function offer(string $title = self::TITLE, ?string $stock = 'InStock', string $currency = 'PLN'): string
     {
         return '<script type="application/ld+json">'.json_encode([
             '@type' => 'Product', 'name' => $title, 'gtin13' => self::EAN,
             'mpn' => self::MPN, 'brand' => ['@type' => 'Brand', 'name' => 'Example'],
             'offers' => ['@type' => 'Offer', 'price' => 379, 'priceCurrency' => $currency,
-                'availability' => 'https://schema.org/'.$stock],
+                'availability' => $stock === null ? null : 'https://schema.org/'.$stock],
         ], JSON_THROW_ON_ERROR).'</script>';
     }
 

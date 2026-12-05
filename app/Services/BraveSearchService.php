@@ -10,6 +10,13 @@ class BraveSearchService
 {
     private const int FREE_MONTHLY_REQUESTS = 1000;
 
+    // Country values accepted by the Brave Web Search API.
+    private const array COUNTRIES = [
+        'AR', 'AU', 'AT', 'BE', 'BR', 'CA', 'CL', 'DK', 'FI', 'FR', 'DE', 'GR', 'HK',
+        'IN', 'ID', 'IT', 'JP', 'KR', 'MY', 'MX', 'NL', 'NZ', 'NO', 'CN', 'PL', 'PT',
+        'PH', 'RU', 'SA', 'ZA', 'ES', 'SE', 'CH', 'TW', 'TR', 'GB', 'US', 'ALL',
+    ];
+
     public static function isConfigured(): bool
     {
         return filled(config('services.brave.api_key'))
@@ -21,28 +28,40 @@ class BraveSearchService
         return max(0, min(self::FREE_MONTHLY_REQUESTS, (int) config('services.brave.monthly_limit')));
     }
 
+    public static function supportsCountry(string $country): bool
+    {
+        return in_array($country, self::COUNTRIES, true);
+    }
+
     /**
      * The caller reserves a request against the local monthly limit before calling Brave.
      *
      * @return array{status: string, candidates: array, limit?: int, remaining?: int, retry_after?: int}
      */
-    public function search(string $query): array
+    public function search(string $query, string $country = 'ALL', ?string $language = null): array
     {
         $timeout = max(1, (int) config('services.brave.timeout'));
+        $parameters = [
+            'q' => Str::limit(Str::words(trim($query), 75, end: ''), 600, end: ''),
+            'country' => $country,
+            'count' => max(1, min(20, (int) config('services.brave.max_results'))),
+            'result_filter' => 'web',
+            'text_decorations' => 'false',
+            'spellcheck' => 'false',
+        ];
+        if ($language !== null) {
+            $parameters['search_lang'] = in_array($language, ['en-gb', 'pt-br', 'pt-pt', 'zh-hans', 'zh-hant'], true)
+                ? $language
+                : Str::before($language, '-');
+        }
+
         try {
             $response = Http::acceptJson()
                 ->withHeaders(['X-Subscription-Token' => (string) config('services.brave.api_key')])
                 ->withoutRedirecting()
                 ->connectTimeout($timeout)
                 ->timeout($timeout)
-                ->get(rtrim((string) config('services.brave.base_url'), '/').'/res/v1/web/search', [
-                    'q' => Str::limit(Str::words(trim($query), 75, end: ''), 600, end: ''),
-                    'country' => 'ALL',
-                    'count' => max(1, min(20, (int) config('services.brave.max_results'))),
-                    'result_filter' => 'web',
-                    'text_decorations' => 'false',
-                    'spellcheck' => 'false',
-                ]);
+                ->get(rtrim((string) config('services.brave.base_url'), '/').'/res/v1/web/search', $parameters);
         } catch (ConnectionException) {
             return ['status' => 'unavailable', 'candidates' => []];
         }

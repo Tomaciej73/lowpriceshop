@@ -54,6 +54,31 @@ class SearchPreferences
         return in_array($provider, $this->values['providers'], true);
     }
 
+    /** @return list<string> */
+    public function fallbackCountries(): array
+    {
+        $countries = $this->values['countries'];
+        $primary = strtoupper(trim((string) $this->values['primary_country']));
+        $supported = array_keys(self::countryMetadata());
+
+        if (array_intersect($countries, ['ALL', '*']) !== []) {
+            return in_array($primary, $supported, true) ? [$primary, 'ALL'] : ['ALL'];
+        }
+
+        $countries = array_values(array_intersect($countries, $supported));
+
+        return in_array($primary, $countries, true)
+            ? array_merge([$primary], array_values(array_diff($countries, [$primary])))
+            : $countries;
+    }
+
+    public function fallbackLanguage(): ?string
+    {
+        $language = strtolower(str_replace('_', '-', trim((string) $this->values['language'])));
+
+        return in_array($language, ['', 'all'], true) ? null : $language;
+    }
+
     public function allowsResult(string $title, string $url): bool
     {
         $title = Str::lower(Str::ascii($title));

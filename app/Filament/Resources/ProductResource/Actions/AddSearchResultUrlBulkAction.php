@@ -44,7 +44,7 @@ class AddSearchResultUrlBulkAction extends BulkAction
         $this->color('primary');
 
         $this->action(function (): void {
-            $search = SearchService::new($this->searchQuery)->setProductSource($this->productSource);
+            $search = SearchService::new($this->searchQuery)->setProductSource($this->productSource)->forAdditionalStores($this->product);
             $searchQuery = $search->getLookupQuery();
             $product = $this->product;
             $succeeded = false;

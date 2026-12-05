@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Models\Product;
 use App\Models\ProductSource;
 use App\Services\SearchService;
 use App\Services\SearchPreferences;
@@ -45,14 +46,16 @@ class CacheSearchResults implements ShouldQueue, ShouldBeUnique
     protected SearchService $searchService;
 
     public ?int $userId = null;
+    public ?int $productId = null;
     public array $searchPreferences = [];
 
     /**
      * Create a new job instance.
      */
-    public function __construct(public string $searchQuery, public ?int $productSourceId = null)
+    public function __construct(public string $searchQuery, public ?int $productSourceId = null, ?int $productId = null)
     {
         $this->userId = auth()->id();
+        $this->productId = $productId;
         $this->searchPreferences = SearchPreferences::forUser($this->userId)->toArray();
     }
 
@@ -61,7 +64,16 @@ class CacheSearchResults implements ShouldQueue, ShouldBeUnique
      */
     public function handle(): void
     {
+        $product = null;
+        if ($this->productId !== null) {
+            $product = Product::query()->where('user_id', $this->userId)->find($this->productId);
+            if ($this->userId === null || ! $product) {
+                return;
+            }
+        }
+
         $this->searchService = SearchService::new($this->searchQuery)->forUser($this->userId)
+            ->forAdditionalStores($product)
             ->usingPreferences($this->searchPreferences !== [] ? new SearchPreferences($this->searchPreferences) : SearchPreferences::forUser($this->userId));
 
         try {
@@ -94,7 +106,9 @@ class CacheSearchResults implements ShouldQueue, ShouldBeUnique
      */
     public function uniqueId(): string
     {
+        $product = $this->productId === null ? '' : ':product:'.$this->productId;
+
         return ($this->userId ?? 'public').':'.($this->productSourceId ?? 'all').':'.hash('sha256', $this->searchQuery)
-            .':'.(new SearchPreferences($this->searchPreferences))->fingerprint();
+            .':'.(new SearchPreferences($this->searchPreferences))->fingerprint().$product;
     }
 }

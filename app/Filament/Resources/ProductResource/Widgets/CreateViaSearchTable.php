@@ -62,7 +62,7 @@ class CreateViaSearchTable extends BaseWidget
     public function table(Table $table): Table
     {
         $query = UrlResearch::query()
-            ->searchQuery($this->searchQuery, $this->productSource)
+            ->searchQuery($this->searchQuery, $this->productSource, $this->product)
             ->orderByRaw('price IS NULL, price ASC')
             ->orderByDesc('store_id')
             ->orderByDesc('id');
@@ -108,13 +108,14 @@ class CreateViaSearchTable extends BaseWidget
 
     public function getSearchLeads(): array
     {
-        return SearchService::new($this->searchQuery)->setProductSource($this->productSource)->getCachedLeads();
+        return $this->makeSearchService()->getCachedLeads();
     }
 
     public function leadStatus(string $reason): string
     {
         return CheckFailureReason::tryFrom($reason)?->label() ?? __(match ($reason) {
             'unavailable' => 'Product unavailable',
+            'unknown_availability' => 'Availability unconfirmed',
             'fetch_failed' => 'Page could not be verified',
             'non_offer_page', 'ambiguous_product', 'aggregate_or_multiple_offers' => 'Product mention or comparison',
             default => 'Price or availability unconfirmed',
@@ -127,7 +128,7 @@ class CreateViaSearchTable extends BaseWidget
         abort_unless($owner && (! $this->productSource || $this->productSource->user_id === $owner), 403);
         $this->product ? Gate::authorize('update', $this->product) : Gate::authorize('create', Product::class);
 
-        $search = SearchService::new($this->searchQuery)->setProductSource($this->productSource);
+        $search = $this->makeSearchService();
         $lead = collect($search->getCachedLeads())->first(fn (array $candidate): bool => ($candidate['kind'] ?? '') === 'offer'
             && hash('sha256', $candidate['url']) === $key);
         $url = $lead ? Url::trackPendingOffer($lead['url'], $owner, $this->product?->id, $search->getLookupQuery()) : false;
@@ -140,6 +141,11 @@ class CreateViaSearchTable extends BaseWidget
         $message = $url->store_id === null ? __('Offer saved. Waiting for the first price.') : __('URL added');
         Notification::make()->title($message)->success()->send();
         $this->redirect($url->product_url);
+    }
+
+    private function makeSearchService(): SearchService
+    {
+        return SearchService::new($this->searchQuery)->setProductSource($this->productSource)->forAdditionalStores($this->product);
     }
 
     public function reRenderTable(?string $searchQuery): void

@@ -57,13 +57,16 @@ class SearchFallbackService
     /**
      * @return array{status: string, candidates: array}
      */
-    public function search(string $provider, string $query): array
+    public function search(string $provider, string $query, string $country = 'ALL', ?string $language = null): array
     {
         if ($status = self::configurationStatus($provider)) {
             return ['status' => $status, 'candidates' => []];
         }
         if (blank($query)) {
             return ['status' => 'unavailable', 'candidates' => []];
+        }
+        if ($provider === 'brave' && ! BraveSearchService::supportsCountry($country)) {
+            return ['status' => 'unsupported_country', 'candidates' => []];
         }
 
         $now = now('UTC');
@@ -84,8 +87,8 @@ class SearchFallbackService
         }
 
         $result = $provider === 'brave'
-            ? app(BraveSearchService::class)->search($query)
-            : app(TavilySearchService::class)->search($query);
+            ? app(BraveSearchService::class)->search($query, $country, $language)
+            : app(TavilySearchService::class)->search($query, $country, $language);
         $status = ($result['remaining'] ?? null) === 0 ? 'quota_exhausted' : $result['status'];
         $retryAt = match ($status) {
             'ok' => null,

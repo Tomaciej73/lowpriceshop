@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\Icons;
+use App\Models\Product;
 use App\Models\ProductSource;
 use App\Models\Store;
 use App\Models\Url;
@@ -36,6 +37,8 @@ class SearchService
     public ?string $searchQuery = null;
 
     protected ?ProductSource $productSource = null;
+
+    private ?Product $additionalStoresProduct = null;
 
     protected bool $useLaravelLog = false;
 
@@ -85,6 +88,13 @@ class SearchService
     public function setProductSource(?ProductSource $productSource): self
     {
         $this->productSource = $productSource;
+
+        return $this;
+    }
+
+    public function forAdditionalStores(?Product $product): self
+    {
+        $this->additionalStoresProduct = $product;
 
         return $this;
     }
@@ -237,7 +247,8 @@ class SearchService
             'kind' => OfferUrl::isListing($url) || preg_match('~/(?:click|redirect)/offer/?~i', (string) parse_url($url, PHP_URL_PATH))
                 || in_array($reason, ['non_offer_page', 'aggregate_or_multiple_offers', 'ambiguous_product'], true) ? 'reference' : 'offer',
         ];
-        if ($lead['kind'] === 'offer' && $reason === 'unavailable' && ! empty($result['price_currency']) && ($result['price'] ?? 0) > 0) {
+        if ($lead['kind'] === 'offer' && in_array($reason, ['unavailable', 'unknown_availability'], true)
+            && ! empty($result['price_currency']) && ($result['price'] ?? 0) > 0) {
             $lead['price'] = (float) $result['price'];
             $lead['currency'] = $result['price_currency'];
         }
@@ -287,8 +298,12 @@ class SearchService
         $this->setIsComplete(false);
         Cache::forget($this->getCacheKey('urls', (string) $this->searchQuery));
         Cache::forget($this->getCacheKey('leads', (string) $this->searchQuery));
+        $lookupQuery = $this->getLookupQuery();
+        $countries = $this->preferences()->fallbackCountries();
         foreach (SearchFallbackService::providers() as $provider) {
-            Cache::forget($this->getCacheKey($provider.'-results', $this->getLookupQuery()));
+            foreach ($countries as $country) {
+                Cache::forget($this->getCacheKey($provider.'-results:'.$country, $lookupQuery));
+            }
         }
         for ($page = 1; $page <= $this->getMaxPages(); $page++) {
             $this->flushRawResultsCache($page);
@@ -465,53 +480,85 @@ class SearchService
         }
     }
 
-    private function verifiedStoreCount(): int
+    private function verifiedStoreCount(array $trackedHosts = []): int
     {
         return $this->results->map(fn (array $result): string => Url::normalizeHost((string) parse_url($result['url'], PHP_URL_HOST)))
-            ->filter()->unique()->count();
+            ->concat($trackedHosts)->filter()->unique()->count();
     }
 
     private function searchWithFallback(): void
     {
-        if ($this->results->isNotEmpty() || ! $this->preferences()->uses('searxng')) {
+        $preferences = $this->preferences();
+        if (! $preferences->uses('searxng') || ($this->results->isNotEmpty() && $this->additionalStoresProduct === null)) {
+            return;
+        }
+
+        $fallback = app(SearchFallbackService::class);
+        $providers = array_filter(SearchFallbackService::providers(), $fallback->isConfigured(...));
+        if ($providers === []) {
             return;
         }
 
         $query = $this->getLookupQuery();
-        $fallback = app(SearchFallbackService::class);
-        foreach (SearchFallbackService::providers() as $provider) {
-            if (! $fallback->isConfigured($provider)) {
-                continue;
-            }
-            $key = $this->getCacheKey($provider.'-results', $query);
-            $result = Cache::get($key);
-            if (! is_array($result)) {
-                $result = $fallback->search($provider, $query);
-                if ($result['status'] === 'ok') {
-                    Cache::put($key, $result, now()->addMinutes(self::CACHE_TTL_MINS));
+        $language = $preferences->fallbackLanguage();
+        $trackedHosts = $this->additionalStoresProduct?->urls()->pluck('url')
+            ->map(fn ($url): string => Url::normalizeHost((string) parse_url((string) $url, PHP_URL_HOST)))->all() ?? [];
+
+        foreach ($preferences->fallbackCountries() as $country) {
+            $knownStoreCount = $this->verifiedStoreCount($trackedHosts);
+            foreach ($providers as $index => $provider) {
+                if ($this->results->count() >= $this->getMaxPricedResults()) {
+                    return;
+                }
+
+                $result = $this->fallbackResults($fallback, $provider, $query, $country, $language);
+                if ($result['status'] === 'unsupported_country') {
+                    continue;
+                }
+                if ($result['status'] !== 'ok') {
+                    unset($providers[$index]);
+
+                    continue;
+                }
+
+                $this->verifyAdditionalResults($result['candidates'], (int) config("services.{$provider}.max_results"));
+                if ($this->verifiedStoreCount($trackedHosts) > $knownStoreCount) {
+                    break;
                 }
             }
+        }
+    }
 
-            $count = count($result['candidates']);
-            $this->providerDiagnostics[] = ['provider' => $provider, 'status' => $result['status'], 'results' => $count];
-            $parameters = ['provider' => ucfirst($provider)];
-            if ($result['status'] !== 'ok') {
-                $this->providerFailed = true;
-                $this->log(match ($result['status']) {
-                    'quota_exhausted' => 'The free :provider quota is exhausted',
-                    'requires_free_plan' => 'Tavily backup search requires the free plan with pay-as-you-go disabled',
-                    'rate_limited' => ':provider has temporarily limited the search rate',
-                    default => ':provider backup search is temporarily unavailable',
-                }, ['icon' => Icons::Warning->value], $parameters);
-
-                continue;
-            }
-            $this->log(':provider backup search returned :count links', parameters: $parameters + ['count' => $count]);
-            $this->verifyAdditionalResults($result['candidates'], (int) config("services.{$provider}.max_results"));
-            if ($this->results->isNotEmpty()) {
-                break;
+    private function fallbackResults(SearchFallbackService $fallback, string $provider, string $query, string $country, ?string $language): array
+    {
+        $key = $this->getCacheKey($provider.'-results:'.$country, $query);
+        $result = Cache::get($key);
+        if (! is_array($result)) {
+            $result = $fallback->search($provider, $query, $country, $language);
+            if ($result['status'] === 'ok') {
+                Cache::put($key, $result, now()->addMinutes(self::CACHE_TTL_MINS));
             }
         }
+        if ($result['status'] === 'unsupported_country') {
+            return $result;
+        }
+
+        $count = count($result['candidates']);
+        $this->providerDiagnostics[] = ['provider' => $provider, 'country' => $country, 'status' => $result['status'], 'results' => $count];
+        $parameters = ['provider' => ucfirst($provider)];
+        if ($result['status'] === 'ok') {
+            $this->log(':provider backup search returned :count links', parameters: $parameters + ['count' => $count]);
+        } else {
+            $this->providerFailed = true;
+            $this->log(match ($result['status']) {
+                'quota_exhausted' => 'The free :provider quota is exhausted',
+                'requires_free_plan' => 'Tavily backup search requires the free plan with pay-as-you-go disabled',
+                'rate_limited' => ':provider has temporarily limited the search rate',
+                default => ':provider backup search is temporarily unavailable',
+            }, ['icon' => Icons::Warning->value], $parameters);
+        }
+
+        return $result;
     }
 
     private function verifyAdditionalResults(array $candidates, int $maximum): void
@@ -936,7 +983,9 @@ class SearchService
 
     protected function getCacheKey(string $type, string $key): string
     {
-        return self::CACHE_KEY.'v6:'.$type.':'.($this->userId ?? 'public').':'.($this->productSource?->id ?? 'all').':'.$this->preferences()->fingerprint().':'.md5($key);
+        $product = $this->additionalStoresProduct ? ':product:'.$this->additionalStoresProduct->getKey() : '';
+
+        return self::CACHE_KEY.'v6:'.$type.':'.($this->userId ?? 'public').':'.($this->productSource?->id ?? 'all').$product.':'.$this->preferences()->fingerprint().':'.md5($key);
     }
 
     protected function getInProgressKey(): string

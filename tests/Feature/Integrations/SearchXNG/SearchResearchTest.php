@@ -155,18 +155,20 @@ class SearchResearchTest extends TestCase
 
         $product = Product::factory()->createOne([
             'title' => $this->searchTerm,
+            'user_id' => $this->user->id,
         ]);
 
         Livewire::test(CreateViaSearchForm::class)
             ->set('product', $product)
             ->set('data.keyword', $this->searchTerm)
             ->call('save')
-            ->assertSee('Product name')
+            ->assertSee('Product name or offer URL')
             ->assertDontSee('Search via the web')
             ->assertHasNoErrors();
 
-        Queue::assertPushed(function (CacheSearchResults $job) {
+        Queue::assertPushed(function (CacheSearchResults $job) use ($product) {
             $this->assertSame($this->searchTerm, $job->searchQuery);
+            $this->assertSame($product->id, $job->productId);
 
             return true;
         });

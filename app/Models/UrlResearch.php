@@ -68,7 +68,7 @@ class UrlResearch extends Model
         return $this->belongsTo(Store::class);
     }
 
-    public function scopeSearchQuery(Builder $query, ?string $searchQuery, ?ProductSource $productSource = null): Builder
+    public function scopeSearchQuery(Builder $query, ?string $searchQuery, ?ProductSource $productSource = null, ?Product $product = null): Builder
     {
         $query->where('user_id', auth()->id());
         if (empty($searchQuery)) {
@@ -76,12 +76,7 @@ class UrlResearch extends Model
         }
 
         // Rendering a table must not start another search or omit a discovery provider.
-        $service = SearchService::new($searchQuery)->setQuiet(true);
-
-        // If a specific product source is provided, filter by it
-        if ($productSource) {
-            $service->setProductSource($productSource);
-        }
+        $service = SearchService::new($searchQuery)->setQuiet(true)->setProductSource($productSource)->forAdditionalStores($product);
 
         $urls = $service->getCachedResultUrls();
 
