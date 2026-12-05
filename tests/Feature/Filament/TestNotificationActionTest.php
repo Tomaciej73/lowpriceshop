@@ -69,8 +69,11 @@ class TestNotificationActionTest extends TestCase
     public function test_sends_test_stock_alert(): void
     {
         Notification::fake();
+        $selected = $this->product->urls()->firstOrFail();
+        $selected->update(['notify_when_available' => true]);
 
         Livewire::test(ProductNotifications::class, ['record' => $this->product])
+            ->assertSeeText('1 selected offer')
             ->callAction('testNotification', arguments: ['type' => 'stock'])
             ->assertNotified('Test notification sent');
 
@@ -78,6 +81,7 @@ class TestNotificationActionTest extends TestCase
             $this->user,
             StockAlertNotification::class,
             fn (StockAlertNotification $notification) => str_starts_with($notification->toArray($this->user)['title'], 'Test: Back in stock')
+                && array_column($notification->toArray($this->user)['offers'], 'url') === [$selected->buy_url]
         );
     }
 
@@ -197,7 +201,8 @@ class TestNotificationActionTest extends TestCase
         Livewire::test(ProductNotifications::class, ['record' => $this->product->fresh()])
             ->assertSeeText('Target price')
             ->assertSeeText('10% below the first price')
-            ->assertSeeText('Back in stock')
+            ->assertSeeText('Availability alerts')
+            ->assertSeeText('All monitored offers')
             ->assertDontSeeText('Price change')
             ->assertActionVisible('testNotification');
     }
@@ -214,7 +219,7 @@ class TestNotificationActionTest extends TestCase
         Livewire::test(ProductNotifications::class, ['record' => $this->product->fresh()])
             ->assertDontSeeText('Target price')
             ->assertDontSeeText('Price drop')
-            ->assertSeeText('Back in stock');
+            ->assertSeeText('Availability alerts');
     }
 
     public function test_shows_a_target_price_with_all_its_decimals(): void

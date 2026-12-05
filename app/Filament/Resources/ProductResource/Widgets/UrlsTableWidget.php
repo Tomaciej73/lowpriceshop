@@ -204,11 +204,19 @@ class UrlsTableWidget extends BaseWidget
     public static function checkStatus(?PriceCacheDto $cache, ?Url $url = null): ?string
     {
         if ($cache === null) {
+            if ($url?->last_check_failed) {
+                return $url->last_check_reason?->label() ?? __('Check failed');
+            }
+
+            if ($url?->getAvailabilityStatus()?->isUnavailable()) {
+                return $url->getAvailabilityStatus()->getLabel();
+            }
+
             if ($url && $url->store_id === null) {
                 return __('Waiting for the first price');
             }
 
-            return $url?->last_check_failed ? __('Check failed') : __('Not checked yet');
+            return __('Not checked yet');
         }
 
         $short = fn (?CarbonInterface $date): ?string => $date?->diffForHumans(syntax: CarbonInterface::DIFF_RELATIVE_TO_NOW, short: true);

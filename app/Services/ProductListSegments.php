@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Dto\PriceCacheDto;
 use App\Dto\ProductCardDto;
+use App\Enums\AvailabilityAlertScope;
 use App\Models\Product;
 use App\Models\User;
 use Illuminate\Support\Facades\Cache;
@@ -138,7 +139,7 @@ class ProductListSegments
             'lowest' => ProductCardDto::for($product)->isAtLowest,
             'pricey' => in_array(ProductCardDto::for($product)->verdictTone, ['pricey', 'wait'], true),
             'alerts' => ! empty($product->notify_price) || ! empty($product->notify_percent)
-                || $product->notify_in_stock || $product->notify_on_change,
+                || $product->notify_on_change || $product->availabilityAlertScope() !== AvailabilityAlertScope::Off,
             'attention' => ! $product->paused && self::hasFailingListing($product),
             'paused' => (bool) $product->paused,
             default => false,
@@ -146,9 +147,7 @@ class ProductListSegments
     }
 
     /**
-     * Whether the last check of a listing failed, or a listing has no price
-     * yet. A listing without a price has no cache row. This is the rule of
-     * the Needs attention panel.
+     * Include failed checks on offers that are still waiting for a price.
      */
     private static function hasFailingListing(Product $product): bool
     {
@@ -158,6 +157,6 @@ class ProductListSegments
             return true;
         }
 
-        return $product->urlsWithoutPriceCache()->isNotEmpty();
+        return $product->failedUrlsWithoutPriceCache()->isNotEmpty();
     }
 }

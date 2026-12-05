@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\ProductResource\Pages;
 
+use App\Enums\AvailabilityAlertScope;
 use App\Enums\Icons;
 use App\Filament\Actions\BaseAction;
 use App\Filament\Resources\ProductResource;
@@ -10,7 +11,10 @@ use App\Models\Product;
 use Filament\Actions;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
 use Illuminate\Support\HtmlString;
+use Illuminate\Validation\ValidationException;
 
 class EditProduct extends EditRecord
 {
@@ -60,6 +64,49 @@ class EditProduct extends EditRecord
     protected function getRedirectUrl(): string
     {
         return $this->getResource()::getUrl('view', ['record' => $this->record]);
+    }
+
+    protected function mutateFormDataBeforeFill(array $data): array
+    {
+        /** @var Product $product */
+        $product = $this->getRecord();
+        $data['availability_alert_scope'] = $product->availabilityAlertScope()->value;
+        $data['availability_alert_urls'] = $product->urls()->where('notify_when_available', true)->pluck('id')
+            ->map(strval(...))->all();
+
+        return $data;
+    }
+
+    protected function handleRecordUpdate(Model $record, array $data): Model
+    {
+        /** @var Product $record */
+        $scope = AvailabilityAlertScope::tryFrom((string) Arr::pull($data, 'availability_alert_scope'));
+        $selected = collect(Arr::pull($data, 'availability_alert_urls', []))->map(strval(...))->unique();
+        if ($scope === null) {
+            throw ValidationException::withMessages(['data.availability_alert_scope' => __('Choose an availability alert scope.')]);
+        }
+
+        $record->withPriceHistoryLock(function (Product $product) use ($data, $scope, $selected): void {
+            $product->update([...$data, 'notify_in_stock' => $scope === AvailabilityAlertScope::All]);
+            if ($scope === AvailabilityAlertScope::All) {
+                return;
+            }
+
+            $listings = $product->urls()->get();
+            if ($scope === AvailabilityAlertScope::Selected
+                && ($selected->isEmpty() || $selected->diff($listings->modelKeys())->isNotEmpty())) {
+                throw ValidationException::withMessages(['data.availability_alert_urls' => __('Select offers tracked for this product.')]);
+            }
+
+            foreach ($listings as $listing) {
+                $enabled = $scope === AvailabilityAlertScope::Selected && $selected->containsStrict((string) $listing->getKey());
+                if ($listing->notify_when_available !== $enabled) {
+                    $listing->saveAvailabilityAlert($enabled, $product->user_id);
+                }
+            }
+        });
+
+        return $record->refresh();
     }
 
     protected function afterSave(): void

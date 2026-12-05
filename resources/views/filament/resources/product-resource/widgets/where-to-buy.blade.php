@@ -125,7 +125,13 @@
                                                     <x-filament::icon icon="heroicon-m-bell" class="h-4 w-4" />{{ __('Notify when available') }}
                                                 </button>
                                             @endif
-                                            @include('filament.resources.product-resource.widgets.where-to-buy-menu', ['urlId' => $row['urlId'], 'store' => $row['store'], 'offerAlertEnabled' => $listingAlertEnabled])
+                                            @include('filament.resources.product-resource.widgets.where-to-buy-menu', [
+                                                'urlId' => $row['urlId'],
+                                                'store' => $row['store'],
+                                                'offerAlertEnabled' => $listingAlertEnabled,
+                                                'allOffersAlertEnabled' => $productAlertEnabled,
+                                                'unavailable' => $unavailable,
+                                            ])
                                         @endif
                                     </div>
                                 </td>

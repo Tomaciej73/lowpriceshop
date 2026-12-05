@@ -3,6 +3,7 @@
 namespace Tests\Feature\Services;
 
 use App\Enums\Role;
+use App\Enums\StockStatus;
 use App\Events\PriceCreatedEvent;
 use App\Filament\Resources\ProductResource\Pages\CreateProduct;
 use App\Jobs\DiscoverProductOffersJob;
@@ -16,6 +17,7 @@ use App\Notifications\PriceAlertNotification;
 use App\Notifications\StockAlertNotification;
 use App\Services\ProductOfferMonitor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Mail\Markdown;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
@@ -43,14 +45,14 @@ class OfferEntryAndAlertTest extends TestCase
             'services.searxng.url' => 'https://searx.example.test/search']);
     }
 
-    private function offerHtml(float $price, string $currency = 'GBP'): string
+    private function offerHtml(float $price, string $currency = 'GBP', string $availability = 'InStock'): string
     {
         return '<meta property="og:title" content="'.self::TITLE.'">'
             .'<meta property="og:price:amount" content="'.$price.'">'
             .'<meta property="og:image" content="https://cdn.example.test/product.png">'
             .'<script type="application/ld+json">'.json_encode([
                 '@type' => 'Product', 'name' => self::TITLE, 'offers' => ['@type' => 'Offer',
-                    'price' => $price, 'priceCurrency' => $currency, 'availability' => 'https://schema.org/InStock'],
+                    'price' => $price, 'priceCurrency' => $currency, 'availability' => 'https://schema.org/'.$availability],
             ]).'</script>';
     }
 
@@ -269,6 +271,69 @@ class OfferEntryAndAlertTest extends TestCase
         $url->updatePrice(379, ['price' => 379, 'availability' => 'InStock']);
         Notification::assertSentTo(auth()->user(), StockAlertNotification::class, 1);
         Notification::assertNotSentTo(auth()->user(), PriceAlertNotification::class);
+    }
+
+    public function test_a_product_check_sends_one_availability_alert_for_three_returning_offers(): void
+    {
+        $product = $this->product(['notify_in_stock' => true]);
+        $listings = collect(['x-kom.example.test', 'morele.example.test', 'eltrox.example.test'])
+            ->map(fn (string $host): Url => $this->listing($product, $host));
+        $listings->each->update(['availability' => StockStatus::OutOfStock]);
+        $this->fakeSearch([
+            'x-kom.example.test' => 379,
+            'morele.example.test' => 375,
+            'eltrox.example.test' => 360,
+        ]);
+
+        $this->assertTrue($product->updatePrices()->isEmpty());
+        $this->assertTrue($product->fresh()->updatePrices()->isEmpty());
+
+        $user = auth()->user();
+        Notification::assertSentToTimes($user, StockAlertNotification::class, 1);
+        $notification = Notification::sent($user, StockAlertNotification::class)->sole();
+        $links = $listings->map(fn (Url $listing): string => $listing->buy_url)->all();
+        $this->assertSame($links, array_column($notification->toArray($user)['offers'], 'url'));
+
+        app()->setLocale('pl');
+        $message = $notification->toMail($user);
+        $html = (string) app(Markdown::class)->theme($message->theme)->render($message->markdown, $message->data());
+        foreach ($links as $link) {
+            $this->assertStringContainsString('href="'.$link.'"', $html);
+        }
+        $this->assertStringContainsString('wrócił do sprzedaży w sklepach', $html);
+    }
+
+    public function test_only_selected_offers_that_return_in_each_check_are_reported(): void
+    {
+        $product = $this->product(['notify_in_stock' => false]);
+        $first = $this->listing($product, 'first.example.test');
+        $later = $this->listing($product, 'later.example.test');
+        $unselected = $this->listing($product, 'unselected.example.test');
+        foreach ([$first, $later, $unselected] as $listing) {
+            $listing->update(['availability' => StockStatus::OutOfStock]);
+        }
+        $first->update(['notify_when_available' => true]);
+        $later->update(['notify_when_available' => true]);
+
+        Http::fake([
+            $first->url => Http::response($this->offerHtml(379)),
+            $later->url => Http::sequence()->push($this->offerHtml(379, availability: 'OutOfStock'))
+                ->whenEmpty(Http::response($this->offerHtml(379))),
+            $unselected->url => Http::response($this->offerHtml(379)),
+        ]);
+
+        $product->updatePrices();
+        $user = auth()->user();
+        Notification::assertSentToTimes($user, StockAlertNotification::class, 1);
+        $firstAlert = Notification::sent($user, StockAlertNotification::class)->sole()->toArray($user);
+        $this->assertSame([$first->buy_url], array_column($firstAlert['offers'], 'url'));
+        $this->assertNull($unselected->fresh()->availability);
+
+        $product->fresh()->updatePrices();
+        $product->fresh()->updatePrices();
+        Notification::assertSentToTimes($user, StockAlertNotification::class, 2);
+        $nextAlert = Notification::sent($user, StockAlertNotification::class)->last()->toArray($user);
+        $this->assertSame([$later->buy_url], array_column($nextAlert['offers'], 'url'));
     }
 
     public function test_cheaper_offer_mail_is_localized_and_increase_mail_uses_the_correct_direction(): void

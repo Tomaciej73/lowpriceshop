@@ -8,6 +8,7 @@ use App\Models\Store;
 use App\Models\Url;
 use App\Models\User;
 use App\Services\Dashboard\DashboardSections;
+use App\Services\ProductListSegments;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 use Tests\Traits\DealScoreTrait;
@@ -341,7 +342,11 @@ class DashboardSectionsTest extends TestCase
         $cache = $product->price_cache;
         $cache[0]['last_scrape'] = now()->subHour()->toDateTimeString();
         $product->forceFill(['price_cache' => $cache])->saveQuietly();
-        Url::factory()->for($product)->create(['url' => 'https://example.org/never']);
+        Url::factory()->for($product)->create([
+            'url' => 'https://example.org/never',
+            'last_checked_at' => now(),
+            'last_check_failed' => true,
+        ]);
 
         $sections = new DashboardSections($this->user);
         $rows = $sections->failedListings();
@@ -350,6 +355,25 @@ class DashboardSectionsTest extends TestCase
         $this->assertCount(1, $rows);
         $this->assertSame('Kettle', $rows[0]['title']);
         $this->assertSame('no price found yet', $rows[0]['detail']);
+    }
+
+    public function test_confirmed_unavailability_and_pending_checks_do_not_require_attention(): void
+    {
+        $product = Product::factory()->for($this->user)->create(['paused' => false]);
+        Url::factory()->for($product)->create(['store_id' => null]);
+        Url::factory()->for($product)->create([
+            'url' => 'https://eltrox.example.test/p/smartmi-3-lite',
+            'store_id' => null,
+            'availability' => StockStatus::OutOfStock,
+            'last_checked_at' => now(),
+            'last_check_failed' => false,
+            'pending_offer_quote' => ['price' => 330.89, 'currency' => 'PLN', 'checked_at' => now()->toIso8601String()],
+        ]);
+
+        $sections = new DashboardSections($this->user);
+        $this->assertSame(0, $sections->failedListingCount());
+        $this->assertSame([], $sections->failedListings());
+        $this->assertFalse(ProductListSegments::productMatches('attention', $product));
     }
 
     /**

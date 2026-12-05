@@ -16,8 +16,10 @@ use App\Services\CurrencyConverter;
 use App\Services\Helpers\AffiliateHelper;
 use App\Services\Helpers\CurrencyHelper;
 use App\Services\OfferUrl;
+use App\Services\ProductListSegments;
 use App\Services\ScrapeUrl;
 use App\Services\SearchOfferVerifier;
+use App\Services\StockAlertBatch;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Database\Factories\UrlFactory;
@@ -161,6 +163,11 @@ class Url extends Model
         return Attribute::make(
             get: fn () => Str::limit(($this->store->name ?? 'Missing store'), 100)
         );
+    }
+
+    public function offerStoreName(): string
+    {
+        return $this->store?->name ?? self::normalizeHost((string) parse_url((string) $this->url, PHP_URL_HOST));
     }
 
     protected function buyUrl(): Attribute
@@ -558,16 +565,29 @@ class Url extends Model
             : UrlResearch::observationsFor($userId, [$key])->get($key)?->offerObservation();
     }
 
-    public function setAvailabilityAlert(bool $enabled): void
+    public function setAvailabilityAlert(bool $enabled): bool
     {
-        $this->product?->withPriceHistoryLock(function (Product $product) use ($enabled): void {
-            $url = $product->urls()->findOrFail($this->getKey());
-            if ($enabled && $url->store_id === null && ($observation = $url->lastResearchObservation($product->user_id))) {
-                $url->applyPendingObservation($observation);
+        return $this->product?->withPriceHistoryLock(function (Product $product) use ($enabled): bool {
+            if ($product->notify_in_stock) {
+                return false;
             }
-            $url->notify_when_available = $enabled;
-            $url->save();
-        });
+
+            $url = $product->urls()->findOrFail($this->getKey());
+            $url->saveAvailabilityAlert($enabled, $product->user_id);
+            ProductListSegments::forget((int) $product->user_id);
+
+            return true;
+        }) ?? false;
+    }
+
+    public function saveAvailabilityAlert(bool $enabled, ?int $ownerId): void
+    {
+        if ($enabled && $this->store_id === null && ($observation = $this->lastResearchObservation($ownerId))) {
+            $this->applyPendingObservation($observation);
+        }
+
+        $this->notify_when_available = $enabled;
+        $this->save();
     }
 
     /**
@@ -894,7 +914,12 @@ class Url extends Model
      * @param  bool  $rebuildInsights  False requires a final caller rebuild, including failed prices with stock changes.
      * @return Price|Model|true|null A new/latest price, true for unavailable with no history, or null for failure.
      */
-    public function updatePrice(int|float|string|null $price = null, ?array $scrapeResult = null, bool $rebuildInsights = true): Price|Model|true|null
+    public function updatePrice(
+        int|float|string|null $price = null,
+        ?array $scrapeResult = null,
+        bool $rebuildInsights = true,
+        ?StockAlertBatch $stockAlerts = null,
+    ): Price|Model|true|null
     {
         $product = $this->product;
         if (! $product) {
@@ -963,7 +988,7 @@ class Url extends Model
         $priceFloat = $missingPrice ? null : CurrencyHelper::toFloat($price, locale: $store?->locale, iso: $store?->currency);
         $failureReason = CheckFailureReason::tryFrom(ScrapeUrl::requestFailure($scrapeResult ?? []) ?? '');
 
-        return $product->withPriceHistoryLock(function (Product $product) use ($scrapeResult, $missingPrice, $priceFloat, $rebuildInsights, $awaitingStore, $store, $failureReason): Price|Model|true|null {
+        return $product->withPriceHistoryLock(function (Product $product) use ($scrapeResult, $missingPrice, $priceFloat, $rebuildInsights, $awaitingStore, $store, $failureReason, $stockAlerts): Price|Model|true|null {
             /** @var ?Url $url */
             $url = $this->newQuery()->whereKey($this->getKey())->where('product_id', $product->getKey())->lockForUpdate()->first();
             if (! $url || $url->url !== $this->url) {
@@ -1010,7 +1035,7 @@ class Url extends Model
                 if ($availabilityChanged) {
                     $url->availability = $availability;
                     $url->save();
-                    AvailabilityChangedEvent::dispatch($url, $previousAvailability, $availability);
+                    AvailabilityChangedEvent::dispatch($url, $previousAvailability, $availability, $stockAlerts);
                     $this->forceFill($url->only(['availability', 'updated_at']))->syncOriginalAttributes(['availability', 'updated_at']);
                 }
             }

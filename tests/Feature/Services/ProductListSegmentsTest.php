@@ -168,16 +168,19 @@ class ProductListSegmentsTest extends TestCase
     }
 
     /**
-     * A listing with no price yet has no cache row. The attention filter
-     * counts it, as the Needs attention panel does.
+     * The attention filter includes a failed check before the first price.
      */
-    public function test_attention_segment_holds_a_product_with_a_listing_without_any_price(): void
+    public function test_attention_segment_includes_a_failed_listing_without_any_price(): void
     {
         $product = $this->productWithVerdict('average');
         $cache = $product->price_cache;
         $cache[0]['last_scrape'] = now()->toDateTimeString();
         $product->forceFill(['price_cache' => $cache])->saveQuietly();
-        Url::factory()->for($product)->create(['url' => 'https://example.org/never']);
+        Url::factory()->for($product)->create([
+            'url' => 'https://example.org/never',
+            'last_checked_at' => now(),
+            'last_check_failed' => true,
+        ]);
 
         $this->assertSame([$product->id], (new ProductListSegments($this->user))->ids('attention'));
     }

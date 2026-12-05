@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\ProductResource\Widgets;
 
+use App\Enums\AvailabilityAlertScope;
 use App\Filament\Resources\ProductResource;
 use App\Filament\Resources\ProductResource\Actions\TestNotificationAction;
 use App\Filament\Traits\HasLoadingMessage;
@@ -33,6 +34,10 @@ class ProductNotifications extends Widget implements HasActions, HasForms
     use InteractsWithActions;
     use InteractsWithForms;
 
+    public const string AVAILABILITY_UPDATED_EVENT = 'availability-alerts-updated';
+
+    protected $listeners = [self::AVAILABILITY_UPDATED_EVENT => '$refresh'];
+
     protected static string $view = 'filament.resources.product-resource.widgets.product-notifications';
 
     protected int|string|array $columnSpan = 'full';
@@ -48,6 +53,7 @@ class ProductNotifications extends Widget implements HasActions, HasForms
     {
         /** @var Product $product */
         $product = $this->record;
+        $scope = $product->availabilityAlertScope();
 
         return array_values(array_filter([
             // Match Product::shouldNotifyOnPrice(), which ignores a zero threshold.
@@ -66,9 +72,11 @@ class ProductNotifications extends Widget implements HasActions, HasForms
                 'value' => __('Every time the price goes up or down'),
                 'type' => TestNotificationAction::TYPE_PRICE,
             ] : null,
-            $product->notify_in_stock ? [
-                'label' => __('Back in stock'),
-                'value' => __('When a listing is available again'),
+            $scope !== AvailabilityAlertScope::Off ? [
+                'label' => __('Availability alerts'),
+                'value' => $scope === AvailabilityAlertScope::All
+                    ? __('All monitored offers')
+                    : trans_choice(':count selected offer|:count selected offers', $product->availabilityAlertUrls()->count()),
                 'type' => TestNotificationAction::TYPE_STOCK,
             ] : null,
         ]));

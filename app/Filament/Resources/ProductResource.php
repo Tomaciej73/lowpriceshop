@@ -5,6 +5,7 @@ namespace App\Filament\Resources;
 use App\Dto\ProductCardDto;
 use App\Dto\ProductPageDto;
 use App\Dto\VariantFilterDto;
+use App\Enums\AvailabilityAlertScope;
 use App\Enums\Icons;
 use App\Enums\Statuses;
 use App\Filament\Actions\RowActionMenu;
@@ -23,6 +24,7 @@ use App\Jobs\UpdateAllPricesJob;
 use App\Http\Middleware\RequireActiveAccount;
 use App\Models\Product;
 use App\Models\Tag;
+use App\Models\Url;
 use App\Providers\Filament\AdminPanelProvider;
 use App\Rules\PublicHttpUrl;
 use App\Rules\StoreUrl;
@@ -316,9 +318,26 @@ class ProductResource extends Resource
                                     ->suffix('%')
                                     ->hintIcon(Icons::Help->value, __('Notify you when the price is this percentage below the first price recorded')),
 
-                                Forms\Components\Toggle::make('notify_in_stock')
-                                    ->label(__('Back in stock'))
-                                    ->helperText(__('Notify you when a URL that was out of stock is available again.'))
+                                Forms\Components\Radio::make('availability_alert_scope')
+                                    ->label(__('Availability alerts'))
+                                    ->options(AvailabilityAlertScope::class)
+                                    ->default(AvailabilityAlertScope::Off->value)
+                                    ->required()
+                                    ->rule('string')
+                                    ->live()
+                                    ->helperText(__('A check sends one availability alert listing the chosen offers that came back in stock.'))
+                                    ->columnSpanFull(),
+
+                                Forms\Components\CheckboxList::make('availability_alert_urls')
+                                    ->label(__('Offers to notify me about'))
+                                    ->options(fn (?Product $record): array => $record?->urls()->with('store')->oldest('id')->get()
+                                        ->mapWithKeys(fn (Url $url): array => [
+                                            $url->getKey() => collect([$url->offerStoreName(), $url->variantLabel()])->filter()->implode(' · '),
+                                        ])->all() ?? [])
+                                    ->visible(fn (Get $get): bool => $get('availability_alert_scope') === AvailabilityAlertScope::Selected->value)
+                                    ->required()
+                                    ->rule('array')
+                                    ->nestedRecursiveRules(['integer'])
                                     ->columnSpanFull(),
 
                                 Forms\Components\Toggle::make('notify_on_change')

@@ -2,13 +2,19 @@
 
 namespace Tests\Feature\Filament;
 
+use App\Enums\AvailabilityAlertScope;
+use App\Enums\StockStatus;
 use App\Filament\Resources\ProductResource;
+use App\Filament\Resources\ProductResource\Pages\EditProduct;
+use App\Filament\Resources\ProductResource\Widgets\ProductNotifications;
+use App\Filament\Resources\ProductResource\Widgets\ProductUrlStats;
 use App\Filament\Resources\ProductResource\Widgets\UrlsTableWidget;
 use App\Models\Product;
 use App\Models\Url;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -113,6 +119,81 @@ class EditProductUrlsAndAlertsTest extends TestCase
     public function test_the_panel_warns_before_leaving_unsaved_changes(): void
     {
         $this->assertTrue(Filament::getPanel('admin')->hasUnsavedChangesAlerts());
+    }
+
+    public function test_product_edit_sets_the_same_availability_scope_as_the_offer_action(): void
+    {
+        Notification::fake();
+        $product = Product::factory()->for($this->user)->create(['notify_in_stock' => true]);
+        $first = Url::factory()->for($product)->create([
+            'store_id' => null,
+            'availability' => StockStatus::OutOfStock,
+            'notify_when_available' => true,
+        ]);
+        $second = Url::factory()->for($product)->withPrices([100, 90])->create();
+
+        Livewire::test(ProductUrlStats::class, ['record' => $product])
+            ->assertSeeText('Availability alert settings')
+            ->assertDontSeeText('Disable this availability alert')
+            ->callAction('stockAlert', arguments: ['url' => $first->id, 'enabled' => false])
+            ->assertNotified('Availability alerts cover all monitored offers');
+        $this->assertTrue($first->fresh()->notify_when_available);
+        Livewire::test(EditProduct::class, ['record' => $product->getRouteKey()])
+            ->assertSet('data.availability_alert_scope', AvailabilityAlertScope::All->value)
+            ->fillForm([
+                'availability_alert_scope' => AvailabilityAlertScope::Selected->value,
+                'availability_alert_urls' => [(string) $second->id],
+            ])
+            ->call('save')->assertHasNoFormErrors();
+
+        $this->assertSame([$second->id], $product->fresh()->availabilityAlertUrls()->pluck('id')->all());
+        Livewire::test(ProductUrlStats::class, ['record' => $product->fresh()])
+            ->callAction('stockAlert', arguments: ['url' => $first->id, 'enabled' => true])
+            ->assertDispatchedTo(ProductNotifications::class, ProductNotifications::AVAILABILITY_UPDATED_EVENT);
+        $this->assertTrue($first->fresh()->notify_when_available);
+        Livewire::test(EditProduct::class, ['record' => $product->getRouteKey()])
+            ->assertSet('data.availability_alert_scope', AvailabilityAlertScope::Selected->value)
+            ->fillForm(['availability_alert_scope' => AvailabilityAlertScope::Off->value])
+            ->call('save')->assertHasNoFormErrors();
+
+        $this->assertSame(AvailabilityAlertScope::Off, $product->fresh()->availabilityAlertScope());
+        $this->assertFalse($first->fresh()->notify_when_available);
+        $this->assertFalse($second->fresh()->notify_when_available);
+        Notification::assertNothingSent();
+    }
+
+    public function test_product_edit_rejects_an_alert_for_another_accounts_offer(): void
+    {
+        $product = Product::factory()->for($this->user)->create(['notify_in_stock' => true]);
+        $own = Url::factory()->for($product)->create();
+        $other = Url::factory()->create();
+
+        Livewire::test(EditProduct::class, ['record' => $product->getRouteKey()])
+            ->fillForm([
+                'availability_alert_scope' => AvailabilityAlertScope::Selected->value,
+                'availability_alert_urls' => [(string) $other->id],
+            ])
+            ->call('save')->assertHasFormErrors(['availability_alert_urls']);
+
+        $this->assertSame(AvailabilityAlertScope::All, $product->fresh()->availabilityAlertScope());
+        $this->assertSame([$own->id], $product->fresh()->availabilityAlertUrls()->pluck('id')->all());
+        $this->assertFalse($other->fresh()->notify_when_available);
+    }
+
+    public function test_a_confirmed_unavailable_offer_without_history_shows_its_stock_state(): void
+    {
+        $product = Product::factory()->for($this->user)->create();
+        Url::factory()->for($product)->create([
+            'store_id' => null,
+            'availability' => StockStatus::OutOfStock,
+            'last_checked_at' => now(),
+            'last_check_failed' => false,
+        ]);
+
+        Livewire::test(UrlsTableWidget::class, ['record' => $product])
+            ->assertSee('Out of stock')
+            ->assertDontSee('Waiting for the first price')
+            ->assertDontSee('Check failed');
     }
 
     /**

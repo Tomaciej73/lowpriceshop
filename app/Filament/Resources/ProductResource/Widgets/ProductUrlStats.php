@@ -296,7 +296,12 @@ class ProductUrlStats extends BaseWidget implements HasActions, HasForms
             Gate::authorize('update', $url->product);
 
             $enabled = (bool) ($arguments['enabled'] ?? false);
-            $url->setAvailabilityAlert($enabled);
+            if (! $url->setAvailabilityAlert($enabled)) {
+                Notification::make()->title(__('Availability alerts cover all monitored offers'))->info()->send();
+                return;
+            }
+
+            $this->dispatch(ProductNotifications::AVAILABILITY_UPDATED_EVENT)->to(ProductNotifications::class);
             Notification::make()->title($enabled ? __('Availability alert enabled') : __('Availability alert disabled'))->success()->send();
         });
     }

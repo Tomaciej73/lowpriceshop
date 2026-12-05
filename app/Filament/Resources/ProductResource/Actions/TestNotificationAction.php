@@ -9,6 +9,7 @@ use App\Notifications\StockAlertNotification;
 use App\Services\Helpers\NotificationsHelper;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -54,13 +55,18 @@ class TestNotificationAction extends Action
             /** @var Product $product */
             $product = $this->getRecord();
             $user = auth()->user();
+            Gate::authorize('update', $product);
+            $stock = ($arguments['type'] ?? self::TYPE_PRICE) === self::TYPE_STOCK;
 
+            $listings = $stock
+                ? $product->availabilityAlertUrls()->with('store')->orderBy('id')->get()
+                : $product->urls()->limit(1)->get();
             /** @var ?Url $url */
-            $url = $product->urls()->first();
+            $url = $listings->shift();
 
             if (! $url) {
                 Notification::make()
-                    ->title(__('Add a URL to this product to send a test notification'))
+                    ->title($stock ? __('Choose monitored offers to test availability alerts') : __('Add a URL to this product to send a test notification'))
                     ->warning()
                     ->send();
 
@@ -79,8 +85,8 @@ class TestNotificationAction extends Action
 
             RateLimiter::hit('test-notification:'.$user->getKey(), 60);
 
-            $notification = ($arguments['type'] ?? self::TYPE_PRICE) === self::TYPE_STOCK
-                ? (new StockAlertNotification($url))->asTest()
+            $notification = $stock
+                ? (new StockAlertNotification($url, $listings->all()))->asTest()
                 : (new PriceAlertNotification($url))->asTest();
 
             $results = NotificationsHelper::sendTest($user, $notification);

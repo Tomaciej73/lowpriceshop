@@ -4,6 +4,7 @@ namespace App\Events;
 
 use App\Enums\StockStatus;
 use App\Models\Url;
+use App\Services\StockAlertBatch;
 use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
@@ -22,6 +23,7 @@ class AvailabilityChangedEvent implements ShouldDispatchAfterCommit
         public Url $url,
         public ?StockStatus $previous,
         public ?StockStatus $current,
+        public ?StockAlertBatch $stockAlerts = null,
     ) {}
 
     /**
@@ -29,6 +31,6 @@ class AvailabilityChangedEvent implements ShouldDispatchAfterCommit
      */
     public function isBackInStock(): bool
     {
-        return $this->previous !== null && $this->current === null;
+        return $this->previous?->isUnavailable() === true && $this->current === null;
     }
 }

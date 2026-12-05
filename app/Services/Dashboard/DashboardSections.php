@@ -197,10 +197,7 @@ class DashboardSections
     }
 
     /**
-     * The failing listings of one product: each price cache row whose last
-     * check failed, and each listing with no cache row. A listing gets a
-     * cache row only when a check finds a price or a stock status, so a
-     * listing without one has never had a good check.
+     * The failing listings of one product, including failed checks before the first price.
      *
      * @return list<array{store:string, reason:?string, lastGood:?string}>
      */
@@ -217,8 +214,8 @@ class DashboardSections
             ->values()
             ->all();
 
-        foreach ($product->urlsWithoutPriceCache() as $url) {
-            $failing[] = ['store' => $url->store?->name ?? (string) parse_url((string) $url->url, PHP_URL_HOST), 'reason' => $url->last_check_reason?->label(), 'lastGood' => null];
+        foreach ($product->failedUrlsWithoutPriceCache() as $url) {
+            $failing[] = ['store' => $url->offerStoreName(), 'reason' => $url->last_check_reason?->label(), 'lastGood' => null];
         }
 
         return $failing;

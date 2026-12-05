@@ -27,7 +27,8 @@ class StockAlertNotification extends Notification
 
     protected bool $isTest = false;
 
-    public function __construct(protected Url $url)
+    /** @param list<Url> $additionalListings */
+    public function __construct(protected Url $url, protected array $additionalListings = [])
     {
         $this->product = $url->product;
     }
@@ -67,18 +68,20 @@ class StockAlertNotification extends Notification
 
     protected function databaseData($notifiable): array
     {
+        $actions = [
+            Action::make('view')
+                ->url(parse_url($this->url->product_url, PHP_URL_PATH), false)
+                ->label(__('View product')),
+        ];
+        if ($this->additionalListings === []) {
+            $actions[] = Action::make('buy')->url($this->url->buy_url, true)->label(__('Buy'));
+        }
+
         return DatabaseNotification::make()
             ->title($this->getTitle())
-            ->body($this->getSummary())
+            ->body(e($this->getSummary()))
             ->status('success')
-            ->actions([
-                Action::make('view')
-                    ->url(parse_url($this->url->product_url, PHP_URL_PATH), false)
-                    ->label(__('View product')),
-                Action::make('buy')
-                    ->url($this->url->buy_url, true)
-                    ->label(__('Buy')),
-            ])
+            ->actions($actions)
             ->getDatabaseMessage();
     }
 
@@ -91,8 +94,12 @@ class StockAlertNotification extends Notification
             'title' => $this->getTitle(),
             'summary' => $this->getSummary(),
             'buyUrl' => $this->url->buy_url,
-            'buyText' => __('Buy now from :store', ['store' => $this->url->store_name]),
-            'storeName' => $this->url->store_name,
+            'buyText' => __('Buy now from :store', ['store' => $this->url->offerStoreName()]),
+            'storeName' => $this->url->offerStoreName(),
+            'offers' => array_map(fn (Url $listing): array => [
+                'label' => collect([$listing->offerStoreName(), $listing->variantLabel()])->filter()->implode(' · '),
+                'url' => $listing->buy_url,
+            ], [$this->url, ...$this->additionalListings]),
             'productUrl' => $this->getUrl(),
             'productName' => Str::limit(($this->product->title ?? 'Unknown product'), 100),
             'imgUrl' => $this->product?->absoluteImageUrl(),
@@ -103,7 +110,7 @@ class StockAlertNotification extends Notification
     {
         return PushoverMessage::create($this->getSummary())
             ->title($this->getTitle())
-            ->url($this->url->buy_url, __('View product'));
+            ->url($this->getActionUrl(), __('View product'));
     }
 
     public function toGotify($notifiable)
@@ -123,7 +130,10 @@ class StockAlertNotification extends Notification
 
     public function toDiscord($notifiable): DiscordProductMessage
     {
-        $message = DiscordProductMessage::forStockAlert($this->url, $notifiable instanceof User ? $notifiable : null);
+        $message = $this->additionalListings === []
+            ? DiscordProductMessage::forStockAlert($this->url, $notifiable instanceof User ? $notifiable : null)
+            : (new DiscordProductMessage(DiscordProductMessage::escapeMarkdown($this->getSummary())))
+                ->title(__('Back in stock'))->url($this->getUrl());
 
         return $this->isTest ? $message->asTest() : $message;
     }
@@ -137,7 +147,7 @@ class StockAlertNotification extends Notification
     {
         return GenericNotificationMessage::create($this->getSummary())
             ->title($this->getTitle())
-            ->url($this->url->buy_url)
+            ->url($this->getActionUrl())
             ->priority(5);
     }
 
@@ -148,10 +158,27 @@ class StockAlertNotification extends Notification
 
     protected function getSummary(): string
     {
+        if ($this->additionalListings !== []) {
+            $stores = array_unique(array_map(
+                fn (Url $listing): string => $listing->offerStoreName(),
+                [$this->url, ...$this->additionalListings],
+            ));
+
+            return __(':product is back in stock at :stores', [
+                'product' => $this->url->product_name_short,
+                'stores' => implode(', ', $stores),
+            ]);
+        }
+
         return __(':store has :product back in stock', [
             'product' => $this->url->product_name_short,
-            'store' => $this->url->store_name,
+            'store' => $this->url->offerStoreName(),
         ]);
+    }
+
+    private function getActionUrl(): string
+    {
+        return $this->additionalListings === [] ? $this->url->buy_url : $this->getUrl();
     }
 
     /**

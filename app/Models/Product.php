@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Dto\PriceCacheDto;
+use App\Enums\AvailabilityAlertScope;
 use App\Enums\CheckFailureReason;
 use App\Enums\Statuses;
 use App\Enums\StockStatus;
@@ -15,6 +16,7 @@ use App\Services\Helpers\SettingsHelper;
 use App\Services\Insights\ProductInsights;
 use App\Services\ProductListSegments;
 use App\Services\ScrapeUrl;
+use App\Services\StockAlertBatch;
 use Carbon\Carbon;
 use Cron\CronExpression;
 use Database\Factories\ProductFactory;
@@ -700,8 +702,7 @@ class Product extends Model
     }
 
     /**
-     * The listings without a price cache row. A listing gets a row only when a
-     * check finds a price or a stock status, so these never had a good check.
+     * The listings without a price cache row, including offers with no saved price.
      *
      * @return Collection<int, Url>
      */
@@ -713,6 +714,31 @@ class Product extends Model
         $urls = $this->urls;
 
         return $urls->reject(fn (Url $url): bool => in_array($url->id, $cachedUrlIds, true))->values();
+    }
+
+    /** @return Collection<int, Url> */
+    public function failedUrlsWithoutPriceCache(): Collection
+    {
+        return $this->urlsWithoutPriceCache()->filter(fn (Url $url): bool => $url->last_check_failed === true);
+    }
+
+    /** @return HasMany<Url, $this> */
+    public function availabilityAlertUrls(): HasMany
+    {
+        return $this->urls()->when(! $this->notify_in_stock, fn ($urls) => $urls->where('notify_when_available', true));
+    }
+
+    public function availabilityAlertScope(): AvailabilityAlertScope
+    {
+        if ($this->notify_in_stock) {
+            return AvailabilityAlertScope::All;
+        }
+
+        $selected = $this->relationLoaded('urls')
+            ? $this->urls->contains('notify_when_available', true)
+            : $this->availabilityAlertUrls()->exists();
+
+        return $selected ? AvailabilityAlertScope::Selected : AvailabilityAlertScope::Off;
     }
 
     /**
@@ -939,14 +965,19 @@ class Product extends Model
      */
     public function updatePrices(): EloquentCollection
     {
-        $failed = $this->urls
-            ->filter(fn (Url $url) => $url->updatePrice(rebuildInsights: false) === null) // @pun-ignore analyse/types/argument
-            ->values();
+        $stockAlerts = new StockAlertBatch($this);
+        try {
+            $failed = $this->urls
+                ->filter(fn (Url $url) => $url->updatePrice(rebuildInsights: false, stockAlerts: $stockAlerts) === null) // @pun-ignore analyse/types/argument
+                ->values();
 
-        $this->updatePriceCache();
-        $this->updateInsightsCache();
+            $this->updatePriceCache();
+            $this->updateInsightsCache();
 
-        return $failed; // @pun-ignore analyse/types/return
+            return $failed; // @pun-ignore analyse/types/return
+        } finally {
+            $stockAlerts->sendAfterCommit();
+        }
     }
 
     /**

@@ -25,9 +25,21 @@
         <x-filament::dropdown.list.item icon="heroicon-m-pencil-square" wire:click="mountAction('edit', { url: {{ (int) $urlId }} })">
             {{ __('Edit listing') }}
         </x-filament::dropdown.list.item>
-        @if ($offerAlertEnabled ?? false)
+        @if ($allOffersAlertEnabled ?? false)
+            <x-filament::dropdown.list.item
+                tag="a"
+                icon="heroicon-m-bell"
+                :href="\App\Filament\Resources\ProductResource::getUrl('edit', ['record' => $this->record])"
+            >
+                {{ __('Availability alert settings') }}
+            </x-filament::dropdown.list.item>
+        @elseif ($offerAlertEnabled ?? false)
             <x-filament::dropdown.list.item icon="heroicon-m-bell-slash" wire:click="mountAction('stockAlert', { url: {{ (int) $urlId }}, enabled: false })">
                 {{ __('Disable this availability alert') }}
+            </x-filament::dropdown.list.item>
+        @elseif (! $unavailable)
+            <x-filament::dropdown.list.item icon="heroicon-m-bell" wire:click="mountAction('stockAlert', { url: {{ (int) $urlId }}, enabled: true })">
+                {{ __('Notify when available') }}
             </x-filament::dropdown.list.item>
         @endif
     </x-filament::dropdown.list>
