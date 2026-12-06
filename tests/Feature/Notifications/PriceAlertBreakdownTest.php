@@ -45,7 +45,9 @@ class PriceAlertBreakdownTest extends TestCase
                 'price_adjustments' => $adjustments,
             ],
         ]);
-        $product = Product::factory()->create(['title' => 'Ryzen & Co 5800X3D', 'user_id' => $this->user->id]);
+        $product = Product::factory()->create([
+            'title' => 'Ryzen & Co 5800X3D', 'user_id' => $this->user->id, 'notify_price' => null,
+        ]);
         $url = Url::factory()->for($store)->for($product)->create(['url' => 'https://example.com/product']);
 
         return [$url, $url->updatePrice(324.80)];

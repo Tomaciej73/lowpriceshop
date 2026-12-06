@@ -111,6 +111,7 @@ class PriceAlertNotification extends Notification
             'productName' => Str::limit(($this->product->title ?? 'Unknown product'), 100),
             'imgUrl' => $this->product?->absoluteImageUrl(),
             'newPrice' => $this->getPriceFormatted($notifiable),
+            'targetPrice' => $this->getTargetPriceFormatted($notifiable),
             'priceBreakdown' => $this->getPriceBreakdown(),
             'averagePrice' => $this->product?->formattedPriceAggregates($notifiable instanceof User ? $notifiable : null)->get('avg'),
         ];
@@ -118,14 +119,14 @@ class PriceAlertNotification extends Notification
 
     public function toPushover($notifiable)
     {
-        return PushoverMessage::create($this->getSummary($notifiable))
+        return PushoverMessage::create($this->getSummaryWithTarget($notifiable))
             ->title($this->getTitle($notifiable))
             ->url($this->getUrl(), $this->ctaText);
     }
 
     public function toGotify($notifiable)
     {
-        return GenericNotificationMessage::create($this->getSummary($notifiable))
+        return GenericNotificationMessage::create($this->getSummaryWithTarget($notifiable))
             ->title($this->getTitle($notifiable))
             ->url($this->getUrl())
             ->priority(5);
@@ -133,7 +134,7 @@ class PriceAlertNotification extends Notification
 
     public function toApprise($notifiable)
     {
-        return GenericNotificationMessage::create($this->getSummary($notifiable))
+        return GenericNotificationMessage::create($this->getSummaryWithTarget($notifiable))
             ->title($this->getTitle($notifiable))
             ->url($this->getUrl())
             ->priority(5);
@@ -141,7 +142,7 @@ class PriceAlertNotification extends Notification
 
     public function toTelegram($notifiable)
     {
-        return GenericNotificationMessage::create($this->getSummary($notifiable))
+        return GenericNotificationMessage::create($this->getSummaryWithTarget($notifiable))
             ->title($this->getTitle($notifiable))
             ->url($this->getUrl())
             ->priority(5);
@@ -160,7 +161,7 @@ class PriceAlertNotification extends Notification
 
     public function toNtfy($notifiable)
     {
-        return GenericNotificationMessage::create($this->getSummary($notifiable))
+        return GenericNotificationMessage::create($this->getSummaryWithTarget($notifiable))
             ->title($this->getTitle($notifiable))
             ->url($this->getUrl())
             ->priority(5);
@@ -199,15 +200,31 @@ class PriceAlertNotification extends Notification
         return $summary;
     }
 
-    /**
-     * The bell and the notification history show the body as HTML, where a newline is
-     * only a space, so the breakdown's line break is a <br>.
-     */
-    protected function getDatabaseBody(?object $notifiable = null): string
+    protected function getSummaryWithTarget(?object $notifiable = null): string
     {
         $summary = $this->getSummary($notifiable);
+        $target = $this->getTargetPriceFormatted($notifiable);
 
-        return $this->getPriceBreakdown() === null ? $summary : nl2br(e($summary), false);
+        return $target === null ? $summary : $summary."\n".__('Target price :price', ['price' => $target]);
+    }
+
+    protected function getDatabaseBody(?object $notifiable = null): string
+    {
+        $summary = $this->getSummaryWithTarget($notifiable);
+
+        return str_contains($summary, "\n") ? nl2br(e($summary), false) : $summary;
+    }
+
+    protected function getTargetPriceFormatted(?object $notifiable = null): ?string
+    {
+        if ($this->product === null || (float) $this->product->notify_price <= 0) {
+            return null;
+        }
+
+        return $this->product->formattedTargetPrice(
+            $notifiable instanceof User ? $notifiable : null,
+            $this->getObservedPrice()?->created_at,
+        );
     }
 
     /**
@@ -215,10 +232,7 @@ class PriceAlertNotification extends Notification
      */
     protected function getPriceBreakdown(): ?string
     {
-        // The same price as getPriceFormatted(): a threshold alert shows the latest one.
-        /** @var ?Price $price */
-        $price = $this->price ?? $this->url->latestPrice()->first();
-        $adjusted = $price?->adjusted_price;
+        $adjusted = $this->getObservedPrice()?->adjusted_price;
 
         if (! $adjusted?->isAdjusted()) {
             return null;
@@ -229,15 +243,19 @@ class PriceAlertNotification extends Notification
         ]);
     }
 
-    /**
-     * The price that triggered the alert. A threshold alert has none, so it shows the latest price.
-     */
     protected function getPriceFormatted(?object $notifiable = null): string
+    {
+        $price = $this->getObservedPrice();
+
+        return $this->formatAmount((float) ($price->price ?? 0), $price?->created_at, $notifiable);
+    }
+
+    private function getObservedPrice(): ?Price
     {
         /** @var ?Price $price */
         $price = $this->price ?? $this->url->latestPrice()->first();
 
-        return $this->formatAmount((float) ($price->price ?? 0), $price?->created_at, $notifiable);
+        return $price;
     }
 
     private function formatAmount(float $amount, ?CarbonInterface $date, ?object $notifiable): string

@@ -18,6 +18,7 @@ use App\Services\ProductListSegments;
 use App\Services\ScrapeUrl;
 use App\Services\StockAlertBatch;
 use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Cron\CronExpression;
 use Database\Factories\ProductFactory;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
@@ -262,12 +263,9 @@ class Product extends Model
         return strtoupper($this->notify_price_currency ?? CurrencyHelper::getCurrency());
     }
 
-    public function formattedTargetPrice(?User $viewer = null): string
+    public function formattedTargetPrice(?User $viewer = null, CarbonInterface|string|null $date = null): string
     {
-        $amount = (float) $this->notify_price;
-        $precision = strlen(Str::after(rtrim(number_format($amount, 6, '.', ''), '0'), '.'));
-
-        return CurrencyConverter::new()->formatAmount($amount, $this->targetPriceCurrency(), locale: $viewer?->preferredLocale(), precision: $precision);
+        return CurrencyConverter::new()->targetPriceDisplay((float) $this->notify_price, $this->targetPriceCurrency(), $viewer, $date)->text();
     }
 
     public function priceRangeCurrency(): string
@@ -1184,7 +1182,7 @@ class Product extends Model
         if (! empty($this->notify_price)) {
             $amount = $converter->convertBetween(
                 (float) $price->price,
-                $currency ?? $price->store?->currency ?? $converter->targetCurrency(),
+                $currency ?? $price->store->currency ?? $converter->targetCurrency(),
                 $this->targetPriceCurrency(),
                 $price->created_at,
             );

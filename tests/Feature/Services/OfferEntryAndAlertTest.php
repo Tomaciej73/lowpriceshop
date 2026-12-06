@@ -60,6 +60,7 @@ class OfferEntryAndAlertTest extends TestCase
     {
         return Product::factory()->create(array_merge([
             'title' => self::TITLE, 'user_id' => auth()->id(), 'notify_price' => null,
+            'notify_price_currency' => 'GBP',
             'notify_percent' => null, 'notify_on_change' => false, 'auto_discovery_enabled' => true,
         ], $attributes));
     }

@@ -51,12 +51,13 @@ class ProductNotifications extends Widget implements HasActions, HasForms
         /** @var Product $product */
         $product = $this->record;
         $scope = $product->availabilityAlertScope();
+        $date = $product->getPriceCache()->first()?->getLastScrapeDate();
 
         return array_values(array_filter([
             // Match Product::shouldNotifyOnPrice(), which ignores a zero threshold.
             ! empty($product->notify_price) ? [
                 'label' => __('Target price'),
-                'value' => __('At or below :price', ['price' => $product->formattedTargetPrice(auth()->user())]),
+                'value' => __('At or below :price', ['price' => $product->formattedTargetPrice(auth()->user(), $date)]),
                 'type' => TestNotificationAction::TYPE_PRICE,
             ] : null,
             ! empty($product->notify_percent) ? [

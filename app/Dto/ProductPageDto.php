@@ -188,7 +188,7 @@ class ProductPageDto
         $onMeter = $high > 0 && $cheapest !== null && ! $cheapest->hasPriceFactor() && $meterTarget !== null;
 
         return [
-            'price' => $product->formattedTargetPrice($viewer),
+            'price' => $product->formattedTargetPrice($viewer, $date),
             'note' => match (true) {
                 $reached && $cheapest->hasPriceFactor() => __('Reached at :store (:price pack)', ['store' => $cheapest->getStoreName(), 'price' => $viewer?->primary_currency === null ? $cheapest->getPriceFormatted() : $cheapest->displayPrice($viewer, unit: false)->text()]),
                 $reached => __('Reached at :store', ['store' => $cheapest->getStoreName()]),

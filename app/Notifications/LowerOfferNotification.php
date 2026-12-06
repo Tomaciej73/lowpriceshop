@@ -36,7 +36,7 @@ class LowerOfferNotification extends PriceAlertNotification
 
     protected function getDatabaseBody(?object $notifiable = null): string
     {
-        return nl2br(e($this->getSummary($notifiable)), false);
+        return nl2br(e($this->getSummaryWithTarget($notifiable)), false);
     }
 
     protected function getUrl(): string

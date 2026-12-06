@@ -151,7 +151,7 @@ class ProductCardDto
             avgPosition: self::meterPosition($avg, $meterMin, $meterMax),
             storeCount: $prices->map(fn (PriceCacheDto $price): ?int => $price->getStoreId())->unique()->count(),
             checkedAgo: $lastScrape?->diffForHumans(syntax: CarbonInterface::DIFF_RELATIVE_TO_NOW, short: true),
-            alertText: self::alertText($product, $viewer),
+            alertText: self::alertText($product, $viewer, $latestPrice?->getLastScrapeDate()),
             deltaPercent: self::deltaPercent($current, $avg),
             sparkline: self::sparklinePath(
                 $insights->dailyBest->filter(fn ($value, $date): bool => (string) $date >= $since90)->values()->all()
@@ -519,14 +519,14 @@ class ProductCardDto
         };
     }
 
-    private static function alertText(Product $product, ?User $viewer): ?string
+    private static function alertText(Product $product, ?User $viewer, ?CarbonInterface $date): ?string
     {
         if ($product->is_notified_price) {
             return __('Target price hit');
         }
 
         if (! empty($product->notify_price)) {
-            return __('Alert at :price', ['price' => $product->formattedTargetPrice($viewer)]);
+            return __('Alert at :price', ['price' => $product->formattedTargetPrice($viewer, $date)]);
         }
 
         if (! empty($product->notify_percent)) {

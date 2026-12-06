@@ -1438,6 +1438,8 @@
     "Filter by the amount recorded in the store currency.": "Filtruj według kwoty zapisanej w walucie sklepu.",
     ":currency is the base for exchange rates and comparing offers. Price thresholds use the currency selected on each product.": ":currency jest walutą bazową dla kursów i porównywania ofert. Progi cenowe używają waluty wybranej dla danego produktu.",
     "Target price currency": "Waluta ceny docelowej",
+    "Target price :price": "Cena docelowa :price",
+    "saved as :price": "zapisano :price",
     "Price range currency": "Waluta przedziału cenowego",
     "The target amount stays in the currency selected here.": "Próg jest zapisany w wybranej walucie. Cenowiec przeliczy do niej cenę oferty przy sprawdzaniu alertu.",
     "Compare prices using :currency": "Używaj :currency do porównywania cen",

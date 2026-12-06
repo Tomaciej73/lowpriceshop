@@ -26,6 +26,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Number;
+use Illuminate\Support\Str;
 use Symfony\Component\Intl\Currencies;
 
 /**
@@ -374,6 +375,28 @@ class CurrencyConverter
     {
         return $this->formatForAccount($viewer, $amount, $currency, $locale, $date, $precision)?->text()
             ?? $this->formatCurrency($amount, $currency ?? $this->targetCurrency(), $locale, $precision);
+    }
+
+    public function targetPriceDisplay(float $amount, string $currency, ?User $viewer = null, CarbonInterface|string|null $date = null): OfferPriceDisplay
+    {
+        $locale = $viewer?->preferredLocale();
+        $precision = strlen(Str::after(rtrim(number_format($amount, 6, '.', ''), '0'), '.'));
+        $saved = $this->formatCurrency($amount, $currency, $locale, $precision);
+        $preferredCurrency = $viewer?->primary_currency;
+
+        if ($preferredCurrency === null || $preferredCurrency === $currency) {
+            return new OfferPriceDisplay($saved, currency: $currency);
+        }
+
+        $equivalent = $this->convertBetween($amount, $currency, $preferredCurrency, $date);
+
+        return $equivalent === null
+            ? new OfferPriceDisplay($saved, currency: $currency)
+            : new OfferPriceDisplay(
+                '≈ '.$this->formatCurrency($equivalent, $preferredCurrency, $locale, null),
+                __('saved as :price', ['price' => $saved]),
+                currency: $preferredCurrency,
+            );
     }
 
     private function formatCurrency(float $amount, string $currency, ?string $locale, ?int $precision): string

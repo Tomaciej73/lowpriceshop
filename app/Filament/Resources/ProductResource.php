@@ -28,6 +28,7 @@ use App\Models\Url;
 use App\Providers\Filament\AdminPanelProvider;
 use App\Rules\PublicHttpUrl;
 use App\Rules\StoreUrl;
+use App\Services\CurrencyConverter;
 use App\Services\Helpers\LocaleHelper;
 use Closure;
 use Filament\Forms;
@@ -46,6 +47,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Routing\Redirector;
+use Symfony\Component\Intl\Currencies;
 
 class ProductResource extends Resource
 {
@@ -302,10 +304,23 @@ class ProductResource extends Resource
 
                                 TextInput::make('notify_price')
                                     ->label(__('Target price'))
-                                    ->helperText(__('Compares the price you pay, not the unit price.'))
+                                    ->helperText(function (Get $get, mixed $state): string {
+                                        $help = __('Compares the price you pay, not the unit price.');
+                                        $currency = $get('notify_price_currency');
+                                        $amount = is_numeric($state) ? (float) $state : null;
+                                        if ($amount === null || $amount <= 0 || ! is_finite($amount)
+                                            || ! is_string($currency) || ! Currencies::exists($currency)) {
+                                            return $help;
+                                        }
+
+                                        $display = CurrencyConverter::new()->targetPriceDisplay($amount, $currency, auth()->user());
+
+                                        return $display->secondary === null ? $help : $display->text().' · '.$help;
+                                    })
                                     ->nullable()
                                     ->numeric()
                                     ->minValue(0)
+                                    ->live(onBlur: true)
                                     ->prefix(fn (Get $get): ?string => $get('notify_price_currency'))
                                     ->hintIcon(Icons::Help->value, __('Notify you when the price is at or below this amount')),
 

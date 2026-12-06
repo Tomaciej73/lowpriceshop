@@ -26,7 +26,9 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Number;
 use Livewire\Livewire;
 use Tests\TestCase;
 use Tests\Traits\CurrencyConversionTrait;
@@ -302,6 +304,57 @@ class CurrencyPreferencesTest extends TestCase
         $this->assertSame('€50.00 ($62.50)', $alert->toArray($owner)['newPrice']);
         $this->assertStringContainsString('€50.00 ($62.50)', $alert->toMail($owner)->subject);
         $this->assertSame(250.0, (float) $price->price);
+    }
+
+    public function test_changing_account_currency_displays_the_saved_target_equivalent_in_the_panel_and_alerts(): void
+    {
+        $this->travelTo(now()->subDay()->startOfDay());
+        Http::preventStrayRequests();
+        Notification::fake();
+        $this->enableCurrencyConversion(currency: 'PLN', enabled: false);
+        $this->addExchangeRate(now()->toDateString(), 4.05, 'USD', 'PLN');
+        $this->addExchangeRate(now()->toDateString(), 1.5, 'GEL', 'PLN');
+        $this->addExchangeRate(now()->addDay()->toDateString(), 1.35, 'GEL', 'PLN');
+
+        $owner = User::factory()->create(['primary_currency' => 'USD', 'secondary_currency' => null, 'ui_locale' => 'en']);
+        $this->actingAs($owner);
+        $product = Product::factory()->for($owner)->create([
+            'title' => 'Laptop', 'notify_price' => 90, 'notify_price_currency' => 'USD',
+            'notify_percent' => null, 'notify_on_change' => false,
+        ]);
+        $url = Url::factory()->for($product)->for($this->storeInCurrency('USD'))->create();
+        $url->updatePrice(100);
+
+        Livewire::test(CurrencyPreferencesPage::class)->fillForm(['primary_currency' => 'GEL', 'secondary_currency' => 'USD'])
+            ->call('save')->assertHasNoFormErrors();
+        $owner->refresh();
+
+        $convertedTarget = Number::currency(243, in: 'GEL', locale: 'en');
+        $target = '≈ '.$convertedTarget.' (saved as $90.00)';
+        Livewire::test(EditProduct::class, ['record' => $product->getRouteKey()])
+            ->assertSet('data.notify_price_currency', 'USD')
+            ->assertSet('data.notify_price', 90)
+            ->assertSeeText($target);
+        $this->get(ProductResource::getUrl('view', ['record' => $product]))->assertOk()
+            ->assertSeeText(Number::currency(270, in: 'GEL', locale: 'en'))
+            ->assertSeeText($target);
+
+        $this->travel(1)->minutes();
+        $url->updatePrice(95);
+        Notification::assertNothingSent();
+
+        $this->travel(1)->minutes();
+        $url->updatePrice(90);
+        $alert = Notification::sent($owner, PriceAlertNotification::class)->sole();
+        $this->travel(1)->days();
+
+        $this->assertSame($convertedTarget.' ($90.00)', $alert->toArray($owner)['newPrice']);
+        $this->assertSame($target, $alert->toArray($owner)['targetPrice']);
+        $this->assertStringContainsString('Target price '.$target, (string) $alert->toMail($owner)->render());
+        $this->assertStringContainsString('Target price '.$target, $alert->toDatabase($owner)['body']);
+        $this->assertSame($target, array_column($alert->toDiscord($owner)->fields, 'value', 'name')['Your target price']);
+        $this->assertSame(90.0, (float) $product->fresh()->notify_price);
+        $this->assertSame('USD', $product->fresh()->notify_price_currency);
     }
 
     private function setAccountRates(): void

@@ -23,6 +23,9 @@
 <tr>
 <td align="center">
 <div class="text-biggest product-price-value">{{ $newPrice }}</div>
+@if (! empty($targetPrice))
+<p class="product-subtext">{{ __('Target price :price', ['price' => $targetPrice]) }}</p>
+@endif
 @if (! empty($priceBreakdown))
 <p class="product-subtext">{{ $priceBreakdown }}</p>
 @endif

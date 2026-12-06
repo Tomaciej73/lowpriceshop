@@ -59,7 +59,7 @@ class DiscordProductMessage extends GenericNotificationMessage
         }
 
         if ($url->product?->notify_price > 0) {
-            $message->field(__('Your target price'), $url->product->formattedTargetPrice($viewer));
+            $message->field(__('Your target price'), $url->product->formattedTargetPrice($viewer, $current?->created_at));
         }
 
         if ($url->product?->notify_percent > 0) {
