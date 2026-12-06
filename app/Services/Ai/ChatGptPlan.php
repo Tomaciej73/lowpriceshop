@@ -235,11 +235,11 @@ class ChatGptPlan
         });
     }
 
-    public function export(User $user): array
+    public function export(User $user, string $recipient): string
     {
         abort_unless($this->allowsLocal($user), 403);
 
-        return $this->lock((string) $user->getKey())->block(5, function () use ($user): array {
+        return $this->lock((string) $user->getKey())->block(5, function () use ($user, $recipient): string {
             $connection = $this->connection($user);
             if ($connection === null || ($connection->credentials['mode'] ?? self::LOCAL) !== self::LOCAL
                 || $connection->credentials['expires_at'] <= now()->timestamp) {
@@ -247,6 +247,9 @@ class ChatGptPlan
             }
 
             $saved = $connection->credentials;
+            $bundle = Arr::only($saved, ['client_id', 'access_token', 'refresh_token', 'expires_at', 'scope', 'id_token', 'model']);
+            $package = base64_encode(sodium_crypto_box_seal(json_encode($bundle, JSON_THROW_ON_ERROR), $recipient));
+
             $connection->update([
                 'revision' => (string) Str::uuid(),
                 'credentials' => array_replace($saved, ['use_in_search' => false]),
@@ -254,7 +257,7 @@ class ChatGptPlan
             $user->newQuery()->whereKey($user->getKey())->where('personal_ai_method', UserAiConnection::CHATGPT_PLAN)
                 ->update(['personal_ai_method' => UserAiConnection::OFF]);
 
-            return Arr::only($saved, ['client_id', 'access_token', 'refresh_token', 'expires_at', 'scope', 'id_token', 'model']);
+            return $package;
         });
     }
 

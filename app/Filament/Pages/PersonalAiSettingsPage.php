@@ -4,6 +4,7 @@ namespace App\Filament\Pages;
 
 use App\Models\UserAiConnection;
 use App\Services\Ai\ChatGptPlan;
+use App\Services\Ai\ChatGptPlanTransfer;
 use App\Services\Ai\PersonalAiOAuth;
 use App\Services\Ai\PersonalAiSearch;
 use Filament\Pages\Page;
@@ -40,10 +41,12 @@ class PersonalAiSettingsPage extends Page
         $plan = app(ChatGptPlan::class);
         $ai = app(PersonalAiSearch::class);
         $oauth = app(PersonalAiOAuth::class);
+        $transfer = app(ChatGptPlanTransfer::class);
         $connections = $user->aiConnections()->get()->keyBy('kind');
         $key = $connections->get(UserAiConnection::API_KEY);
         $planConnection = $connections->get(UserAiConnection::CHATGPT_PLAN);
         $origin = request()->getSchemeAndHttpHost();
+        $canReceiveChatGpt = $transfer->canReceiveInBrowser($user, $origin);
         $oauthOrigin = PersonalAiOAuth::webOrigin();
         $planOrigin = PersonalAiOAuth::webOrigin(allowLoopback: false);
         $oauthProviders = [];
@@ -68,9 +71,11 @@ class PersonalAiSettingsPage extends Page
             'isAdmin' => $user->isAdmin(),
             'planEnabled' => $plan->connection($user) !== null,
             'planSignIn' => $plan->modeAt($user, $origin) !== null,
-            'localPlanEnabled' => $plan->allowsLocal($user),
             'planCallback' => $planOrigin === null ? null : $planOrigin.route('personal-ai.plan.callback', absolute: false),
             'planSettings' => Arr::only($planConnection->credentials ?? [], ['email', 'model', 'models', 'limit_reached']),
+            'canReceiveChatGpt' => $canReceiveChatGpt,
+            'canExportChatGpt' => $planConnection !== null && $transfer->canExportInBrowser($user, $origin),
+            'chatGptPublicKey' => $canReceiveChatGpt ? $transfer->existingPublicKey($user) : null,
             'oauthProviders' => $oauthProviders,
         ];
     }

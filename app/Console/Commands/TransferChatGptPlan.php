@@ -5,11 +5,8 @@ namespace App\Console\Commands;
 use App\Enums\Role;
 use App\Models\User;
 use App\Services\Ai\ChatGptPlan;
-use Illuminate\Cache\DatabaseStore;
+use App\Services\Ai\ChatGptPlanTransfer;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Crypt;
-use Illuminate\Support\Facades\File;
 use RuntimeException;
 use Throwable;
 
@@ -22,7 +19,7 @@ class TransferChatGptPlan extends Command
 
     protected $description = 'Przenosi autoryzację planu ChatGPT administratora w zaszyfrowanej postaci.';
 
-    public function handle(ChatGptPlan $plan): int
+    public function handle(ChatGptPlan $plan, ChatGptPlanTransfer $transfer): int
     {
         $admins = User::query()->where('role', Role::Admin)->whereNotNull('email_verified_at');
         if ($id = $this->option('admin')) {
@@ -38,9 +35,9 @@ class TransferChatGptPlan extends Command
 
         try {
             match ($this->argument('operation')) {
-                'public-key' => $this->line(base64_encode(sodium_crypto_box_publickey($this->transferKey()))),
-                'export' => $this->exportConnection($plan, $user),
-                'import' => $this->importConnection($plan, $user),
+                'public-key' => $this->line($transfer->createPublicKey($user)),
+                'export' => $this->line($transfer->export($user, (string) $this->option('recipient'))),
+                'import' => $this->importConnection($transfer, $user),
                 default => throw new RuntimeException('Invalid transfer operation.'),
             };
         } catch (Throwable) {
@@ -52,47 +49,10 @@ class TransferChatGptPlan extends Command
         return self::SUCCESS;
     }
 
-    private function exportConnection(ChatGptPlan $plan, User $user): void
+    private function importConnection(ChatGptPlanTransfer $transfer, User $user): void
     {
-        $recipient = base64_decode((string) $this->option('recipient'), true);
-        if ($recipient === false || strlen($recipient) !== SODIUM_CRYPTO_BOX_PUBLICKEYBYTES) {
-            throw new RuntimeException('Invalid recipient public key.');
-        }
-
-        $json = json_encode($plan->export($user), JSON_THROW_ON_ERROR);
-        $this->line(base64_encode(sodium_crypto_box_seal($json, $recipient)));
-    }
-
-    private function importConnection(ChatGptPlan $plan, User $user): void
-    {
-        $ciphertext = base64_decode(trim((string) stream_get_contents(STDIN, 131_072)), true);
-        $json = $ciphertext === false ? false : sodium_crypto_box_seal_open($ciphertext, $this->transferKey());
-        if ($json === false || ! is_array($bundle = json_decode($json, true, flags: JSON_THROW_ON_ERROR))) {
-            throw new RuntimeException('Invalid encrypted connection.');
-        }
-
-        $plan->import($user, $bundle);
+        $package = stream_get_contents(STDIN, (int) config('chatgpt_plan.transfer_max_kib') * 1024 + 1);
+        $transfer->import($user, (string) $package, allowLegacyKey: true);
         $this->info('Połączono plan ChatGPT administratora.');
-    }
-
-    private function transferKey(): string
-    {
-        /** @var DatabaseStore $store */
-        $store = Cache::store('database')->getStore();
-
-        return $store->lock('chatgpt-plan:transfer-key', 10)->block(5, function (): string {
-            $path = config('chatgpt_plan.transfer_key_file');
-            if (! File::exists($path)) {
-                File::ensureDirectoryExists(dirname($path), 0755, true);
-                File::replace($path, Crypt::encryptString(base64_encode(sodium_crypto_box_keypair())), 0600);
-            }
-
-            $key = base64_decode(Crypt::decryptString(File::get($path)), true);
-            if ($key === false || strlen($key) !== SODIUM_CRYPTO_BOX_KEYPAIRBYTES) {
-                throw new RuntimeException('Invalid local transfer key.');
-            }
-
-            return $key;
-        });
     }
 }

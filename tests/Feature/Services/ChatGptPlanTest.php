@@ -6,10 +6,12 @@ use App\Enums\Role;
 use App\Models\User;
 use App\Models\UserAiConnection;
 use App\Services\Ai\ChatGptPlan;
+use App\Services\Ai\ChatGptPlanTransfer;
 use App\Services\Ai\PersonalAiSearch;
 use Firebase\JWT\JWT;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -87,6 +89,9 @@ class ChatGptPlanTest extends TestCase
         $user = User::factory()->create();
         $this->actingAs($user);
         $origin = config('app.url');
+        $this->get($origin.route('filament.admin.pages.personal-ai', absolute: false))->assertOk()
+            ->assertSeeText('Continue with ChatGPT')->assertDontSeeText('Generate public key');
+        $this->post($origin.route('personal-ai.plan.transfer.key', absolute: false))->assertForbidden();
         $response = $this->post($origin.route('personal-ai.plan.connect', absolute: false))->assertRedirect();
         parse_str(parse_url($response->headers->get('Location'), PHP_URL_QUERY), $parameters);
         $this->assertSame('oaiapp_fixture', $parameters['client_id']);
@@ -209,6 +214,52 @@ class ChatGptPlanTest extends TestCase
         $this->assertFalse($connection->fresh()->credentials['use_in_search']);
         $this->assertSame(UserAiConnection::OFF, $admin->fresh()->personal_ai_method);
         $this->assertNotSame($connection->revision, $connection->fresh()->revision);
+    }
+
+    public function test_administrators_can_transfer_a_local_plan_in_the_browser_with_a_user_scoped_key(): void
+    {
+        config(['app.url' => 'https://receiver.example.test']);
+        $receiver = User::factory()->admin()->create();
+        $sender = User::factory()->admin()->create();
+        $other = User::factory()->admin()->create();
+        $server = config('app.url');
+        $page = $server.route('filament.admin.pages.personal-ai', absolute: false);
+        $keyRoute = $server.route('personal-ai.plan.transfer.key', absolute: false);
+        $importRoute = $server.route('personal-ai.plan.transfer.import', absolute: false);
+        $exportRoute = config('chatgpt_plan.loopback_url').route('personal-ai.plan.transfer.export', absolute: false);
+
+        $this->actingAs($receiver)->get($page)->assertOk()->assertSeeText('Generate public key');
+        $this->post($keyRoute)->assertRedirect();
+        $transfer = app(ChatGptPlanTransfer::class);
+        $recipient = $transfer->existingPublicKey($receiver);
+        $this->assertNotNull($recipient);
+        $receiverKey = $receiver->aiConnections()->sole();
+        $this->get($page)->assertOk()->assertSee($recipient)->assertDontSee($receiverKey->credentials['keypair']);
+
+        $this->actingAs($other)->post($keyRoute)->assertRedirect();
+        $this->assertNotSame($recipient, $transfer->existingPublicKey($other));
+        $signedIdentity = $this->fakeAuthorization('transfer-nonce');
+        $source = $this->planConnection($sender);
+        $source->update(['credentials' => array_replace($source->credentials, ['id_token' => $signedIdentity])]);
+        $sender->forceFill(['personal_ai_method' => UserAiConnection::CHATGPT_PLAN])->save();
+        $this->actingAs($sender);
+        $package = $this->post($exportRoute, ['recipient_key' => $recipient])
+            ->assertDownload('cenowiec-chatgpt.txt')->streamedContent();
+        $this->assertStringNotContainsString('fixture-plan-access', $package);
+        $this->assertSame(UserAiConnection::OFF, $sender->fresh()->personal_ai_method);
+
+        $this->actingAs($other)->post($importRoute, ['transfer_file' => UploadedFile::fake()->createWithContent('transfer.txt', $package)])
+            ->assertRedirect();
+        $this->assertFalse($other->aiConnections()->where('kind', UserAiConnection::CHATGPT_PLAN)->exists());
+        Http::assertNothingSent();
+
+        $this->actingAs($receiver)->post($importRoute, ['transfer_file' => UploadedFile::fake()->createWithContent('transfer.txt', $package)])
+            ->assertRedirect();
+        $this->assertSame('fixture-owner', $receiver->aiConnections()->sole()->credentials['subject']);
+        $this->assertNull($transfer->existingPublicKey($receiver));
+
+        $this->post($importRoute, ['transfer_file' => UploadedFile::fake()->createWithContent('transfer.txt', $package)])->assertRedirect();
+        Http::assertSentCount(2);
     }
 
     public function test_import_revalidates_the_account_and_catalog_without_enabling_paid_usage(): void

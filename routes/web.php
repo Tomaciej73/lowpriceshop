@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ChatGptPlanTransferController;
 use App\Http\Controllers\ManifestController;
 use App\Http\Controllers\PersonalAiController;
 use App\Http\Controllers\ProductController;
@@ -23,6 +24,11 @@ Route::prefix(trim((string) config('cenowiec.panel_path'), '/').'/personal-ai')
         Route::get('/chatgpt/callback', [PersonalAiController::class, 'completePlan'])->name('plan.callback')->block(120, 5);
         Route::post('/chatgpt/model', [PersonalAiController::class, 'selectPlanModel'])->name('plan.model');
         Route::delete('/chatgpt', [PersonalAiController::class, 'disconnectPlan'])->name('plan.disconnect');
+        Route::prefix('/chatgpt/transfer')->name('plan.transfer.')->group(function (): void {
+            Route::post('/key', [ChatGptPlanTransferController::class, 'key'])->name('key');
+            Route::post('/export', [ChatGptPlanTransferController::class, 'export'])->name('export');
+            Route::post('/import', [ChatGptPlanTransferController::class, 'import'])->name('import');
+        });
         Route::prefix('/oauth/{provider}')->where(['provider' => implode('|', array_keys(PersonalAiOAuth::CONNECTIONS))])->name('oauth.')
             ->group(function (): void {
                 Route::post('/connect', [PersonalAiController::class, 'connectOAuth'])->name('connect');

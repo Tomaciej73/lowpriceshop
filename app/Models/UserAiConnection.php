@@ -16,6 +16,8 @@ class UserAiConnection extends Model
 
     public const string CHATGPT_PLAN = 'chatgpt-plan';
 
+    public const string CHATGPT_TRANSFER_KEY = 'chatgpt-transfer-key';
+
     public const string GEMINI_OAUTH = 'gemini-oauth';
 
     public const string CLAUDE_OAUTH = 'claude-oauth';

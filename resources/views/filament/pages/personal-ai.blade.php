@@ -162,8 +162,8 @@
                     @csrf
                     <x-filament::button color="gray" type="submit" data-oai-siwc-button>{{ __('Continue with ChatGPT') }}</x-filament::button>
                 </form>
-            @elseif ($isAdmin && $localPlanEnabled)
-                <p class="text-sm">{{ __('Authorize ChatGPT from your local Cenowiec installation and transfer the connection to this server over SSH.') }}</p>
+            @elseif ($canReceiveChatGpt)
+                <p class="text-sm">{{ __('Connect ChatGPT in your local Cenowiec, then transfer the connection using the forms below.') }}</p>
             @elseif (! $planEnabled)
                 <p class="text-sm">{{ __('Public ChatGPT connections require an OpenAI OAuth client approved for ChatGPT plan usage.') }}</p>
             @endif
@@ -179,4 +179,57 @@
             @endif
         </div>
     </x-filament::section>
+
+    @if ($canReceiveChatGpt || $canExportChatGpt)
+        <x-filament::section id="chatgpt-transfer">
+            <x-slot name="heading">{{ __('Transfer ChatGPT plan') }}</x-slot>
+
+            @if ($canReceiveChatGpt)
+                <x-slot name="description">{{ __('Generate a public key here. In your local Cenowiec, use that key to download an encrypted file, then upload it here.') }}</x-slot>
+
+                @if ($chatGptPublicKey === null)
+                    <form action="{{ route('personal-ai.plan.transfer.key') }}" method="POST">
+                        @csrf
+                        <x-filament::button type="submit">{{ __('Generate public key') }}</x-filament::button>
+                    </form>
+                @else
+                    <div class="space-y-2" x-data="{ copied: false }">
+                        <label class="block text-sm font-medium" for="chatgpt-transfer-key">{{ __('Recipient public key') }}</label>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <x-filament::input.wrapper class="min-w-0 flex-1">
+                                <x-filament::input id="chatgpt-transfer-key" :value="$chatGptPublicKey" x-ref="key" x-on:focus="$el.select()" readonly />
+                            </x-filament::input.wrapper>
+                            <x-filament::button color="gray" type="button" x-on:click="navigator.clipboard.writeText($refs.key.value).then(() => copied = true).catch(() => $refs.key.select())">
+                                {{ __('Copy public key') }}
+                            </x-filament::button>
+                        </div>
+                        <p x-cloak x-show="copied" role="status" class="text-sm">{{ __('Public key copied') }}</p>
+                    </div>
+
+                    <form action="{{ route('personal-ai.plan.transfer.import') }}" method="POST" enctype="multipart/form-data" class="mt-4 space-y-3">
+                        @csrf
+                        <label class="block text-sm font-medium" for="chatgpt-transfer-file">{{ __('Encrypted ChatGPT file') }}</label>
+                        <x-filament::input.wrapper>
+                            <x-filament::input id="chatgpt-transfer-file" type="file" name="transfer_file" required />
+                        </x-filament::input.wrapper>
+                        @error('transfer_file', 'chatgptTransfer') <p class="text-sm text-danger-600">{{ $message }}</p> @enderror
+                        <x-filament::button type="submit">{{ __('Import connection') }}</x-filament::button>
+                    </form>
+                @endif
+            @endif
+
+            @if ($canExportChatGpt)
+                <x-slot name="description">{{ __('Paste the public key from the destination installation. Downloading the encrypted file pauses plan use on this installation.') }}</x-slot>
+                <form action="{{ route('personal-ai.plan.transfer.export') }}" method="POST" class="space-y-3">
+                    @csrf
+                    <label class="block text-sm font-medium" for="chatgpt-transfer-recipient">{{ __('Recipient public key') }}</label>
+                    <x-filament::input.wrapper>
+                        <x-filament::input id="chatgpt-transfer-recipient" name="recipient_key" :value="old('recipient_key')" maxlength="128" required />
+                    </x-filament::input.wrapper>
+                    @error('recipient_key', 'chatgptTransfer') <p class="text-sm text-danger-600">{{ $message }}</p> @enderror
+                    <x-filament::button type="submit">{{ __('Download encrypted file') }}</x-filament::button>
+                </form>
+            @endif
+        </x-filament::section>
+    @endif
 </x-filament-panels::page>

@@ -8,6 +8,7 @@ return [
     'hosted_client_secret' => env('CHATGPT_HOSTED_OAUTH_CLIENT_SECRET'),
     'host_id_file' => storage_path('app/chatgpt-plan/host-id'),
     'transfer_key_file' => storage_path('app/chatgpt-plan/transfer-key.enc'),
+    'transfer_max_kib' => 128,
     'issuer' => 'https://auth.openai.com',
     'authorize_url' => 'https://auth.openai.com/api/accounts/authorize',
     'token_url' => 'https://auth.openai.com/api/accounts/oauth/token',
