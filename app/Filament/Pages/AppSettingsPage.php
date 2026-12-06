@@ -19,6 +19,7 @@ use App\Jobs\UpdateCurrencyConversionJob;
 use App\Models\Store;
 use App\Models\UrlResearch;
 use App\Rules\ValidCron;
+use App\Services\Ai\ChatGptPlan;
 use App\Services\AiService;
 use App\Services\CurrencyConverter;
 use App\Services\Helpers\CurrencyHelper;
@@ -401,6 +402,7 @@ class AppSettingsPage extends SettingsPage
                         ->icon('heroicon-o-sparkles')
                         ->schema([
                             $this->getAiSettings(),
+                            $this->getChatGptPlanSection(),
                         ]),
                 ]),
         ]);
@@ -776,6 +778,68 @@ class AppSettingsPage extends SettingsPage
             ],
             new HtmlString(e(__('Automatically search for additional product URLs via :service.', ['service' => 'SearXNG']))),
         );
+    }
+
+    protected function getChatGptPlanSection(): Section
+    {
+        $plan = app(ChatGptPlan::class);
+        $user = auth()->user();
+
+        return Section::make(__('ChatGPT Plus test'))
+            ->description(__('Set the weekly app limit below 100% in ChatGPT to use only your included plan allowance.'))
+            ->visible($plan->allows($user))
+            ->schema([
+                Placeholder::make('chatgpt_plan_connection')
+                    ->label(__('Connection'))
+                    ->content(function () use ($plan, $user): string {
+                        $status = $plan->status($user);
+
+                        if ($status === null) {
+                            return __('ChatGPT plan is disconnected');
+                        }
+
+                        $model = $status['models'][$status['model']] ?? $status['model'];
+
+                        return filled($status['email'])
+                            ? __('ChatGPT account: :email. Model: :model', ['email' => $status['email'], 'model' => $model])
+                            : __('Connected model: :model', ['model' => $model]);
+                    }),
+            ])
+            ->footerActions([
+                Action::make('connectChatGptPlan')
+                    ->label(__('Connect with ChatGPT'))
+                    ->url(fn (): string => route('chatgpt-plan.connect')),
+                Action::make('chatGptPlanLimits')
+                    ->label(__('ChatGPT usage limits'))
+                    ->color('gray')
+                    ->url(config('chatgpt_plan.usage_url'), shouldOpenInNewTab: true),
+                Action::make('selectChatGptPlanModel')
+                    ->label(__('Select model'))
+                    ->visible(fn (): bool => $plan->status($user) !== null)
+                    ->fillForm(fn (): array => ['model' => $plan->status($user)['model'] ?? null])
+                    ->form([
+                        Select::make('model')->label(__('Model'))
+                            ->options(fn (): array => $plan->status($user)['models'] ?? [])
+                            ->searchable()->required(),
+                    ])
+                    ->action(fn (array $data) => $plan->selectModel($user, $data['model'])),
+                Action::make('disconnectChatGptPlan')
+                    ->label(__('Disconnect ChatGPT'))
+                    ->color('gray')
+                    ->visible(fn (): bool => $plan->status($user) !== null)
+                    ->action(function () use ($plan, $user): void {
+                        session()->forget('chatgpt-plan.authorization');
+                        $notification = Notification::make()->title(__('ChatGPT plan is disconnected'));
+                        if ($plan->disconnect($user)) {
+                            $notification->success()->send();
+
+                            return;
+                        }
+
+                        $notification->body(__('Check the connection in ChatGPT settings. ChatGPT did not confirm revocation.'))
+                            ->warning()->send();
+                    }),
+            ]);
     }
 
     protected function getAiSettings(): Section
