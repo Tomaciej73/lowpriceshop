@@ -2,13 +2,12 @@
 
 namespace App\Filament\Resources\ProductResource\Widgets;
 
-use App\Enums\Icons;
 use App\Filament\Concerns\InteractsWithSearchProgress;
 use App\Filament\Resources\ProductResource;
 use App\Filament\Traits\HasLoadingMessage;
 use App\Jobs\CacheSearchResults;
 use App\Models\Product;
-use App\Services\Helpers\IntegrationHelper;
+use App\Services\Localization\UiMessage;
 use App\Services\SearchService;
 use Carbon\Carbon;
 use Filament\Forms\Components\Actions\Action;
@@ -19,6 +18,7 @@ use Filament\Forms\Contracts\HasForms;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use Filament\Widgets\Widget;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 
 /**
@@ -46,6 +46,8 @@ class CreateViaSearchForm extends Widget implements HasForms
 
     public ?Product $product = null;
 
+    public string $savedSearchId = '';
+
     public static function canView(): bool
     {
         return SearchService::canSearch();
@@ -53,16 +55,42 @@ class CreateViaSearchForm extends Widget implements HasForms
 
     public function mount(): void
     {
+        if ($this->product) {
+            Gate::authorize('view', $this->product);
+        }
         $this->searchQuery = session()->get($this->searchSessionKey(), $this->product?->title);
 
         // Populate the form and setup the log.
         $this->form->fill(['keyword' => $this->searchQuery]);
-        $this->progressLog[] = \App\Services\Localization\UiMessage::entry('Ready to search');
+        $this->progressLog[] = UiMessage::entry('Ready to search');
 
-        // If query exists, save that kicks off the search.
-        if (! empty($this->searchQuery)) {
+        if ($this->product) {
+            $this->syncProgressFromService();
+            $this->showLog = $this->inProgress !== false;
+        } elseif (! empty($this->searchQuery)) {
             $this->save(false);
         }
+    }
+
+    public function savedSearches(): Collection
+    {
+        if (! $this->product) {
+            return collect();
+        }
+
+        Gate::authorize('view', $this->product);
+
+        return $this->product->offerSearches()->where('user_id', auth()->id())->latest('id')
+            ->limit(max(1, (int) config('search_offers.saved_searches_per_product')))->get();
+    }
+
+    public function showCurrentResults(): bool
+    {
+        if (! $this->isComplete || ! $this->searchQuery || $this->savedSearchId !== '') {
+            return false;
+        }
+
+        return ! $this->product || strtotime($this->isComplete) > now()->subSeconds(max(1, (int) config('search_offers.verification_ttl_seconds')))->timestamp;
     }
 
     public function form(Form $form): Form
@@ -101,6 +129,7 @@ class CreateViaSearchForm extends Widget implements HasForms
     {
         if ($this->product) {
             Gate::authorize('view', $this->product);
+            abort_unless(self::canView(), 403);
         }
 
         $this->form->validate();
@@ -109,12 +138,18 @@ class CreateViaSearchForm extends Widget implements HasForms
 
         // To prevent issues with livewire not refreshing the page we
         // simply redirect to the page to refresh the component.
-        if ($this->searchQuery !== $formSearchQuery && ! empty($formSearchQuery) && ! empty($this->searchQuery)) {
-            $this->redirect($this->product?->view_url ?? ProductResource::getUrl('create'), navigate: true);
+        if (! $this->product && $this->searchQuery !== $formSearchQuery && ! empty($formSearchQuery) && ! empty($this->searchQuery)) {
+            $this->redirect(ProductResource::getUrl('create'), navigate: true);
 
             return;
         }
 
+        if ($this->product && $this->searchQuery !== $formSearchQuery) {
+            $this->inProgress = false;
+            $this->isComplete = false;
+            $this->progressLog = [];
+        }
+        $this->savedSearchId = '';
         $this->searchQuery = $formSearchQuery;
         $this->showLog = ! empty($this->searchQuery);
 
@@ -149,10 +184,10 @@ class CreateViaSearchForm extends Widget implements HasForms
         }
 
         // Avoid empty log.
-        $this->progressLog[] = \App\Services\Localization\UiMessage::entry('Preparing to search');
+        $this->progressLog[] = UiMessage::entry('Preparing to search');
 
         $this->inProgress = now()->toDateTimeString();
-        $this->progressLog[] = \App\Services\Localization\UiMessage::entry('Dispatching search job for ":query"', ['query' => $this->searchQuery]);
+        $this->progressLog[] = UiMessage::entry('Dispatching search job for ":query"', ['query' => $this->searchQuery]);
         $this->isComplete = false;
 
         CacheSearchResults::dispatch($this->searchQuery, productId: $this->product?->getKey());

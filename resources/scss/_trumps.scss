@@ -152,6 +152,11 @@ html:not(.dark) input:checked + label.fi-btn-color-primary {
     background-size: 10px;
 }
 
+.choices[data-type="select-one"] .choices__list--single .choices__button {
+    inset-block-start: 50%;
+    transform: translateY(-50%);
+}
+
 html:not(.dark) .fi-badge.fi-color-success {
     color: rgb(var(--success-700));
 }

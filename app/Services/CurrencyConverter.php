@@ -12,7 +12,9 @@ use App\Models\Store;
 use App\Models\Url;
 use App\Models\UrlResearch;
 use App\Models\User;
+use App\Services\ExchangeRates\FrankfurterGlobalRateSource;
 use App\Services\ExchangeRates\FrankfurterRateSource;
+use App\Services\ExchangeRates\NbpRateSource;
 use App\Services\ExchangeRates\RateSource;
 use App\Services\ExchangeRates\YahooFinanceRateSource;
 use App\Services\Helpers\CurrencyHelper;
@@ -604,6 +606,8 @@ class CurrencyConverter
     protected function rateSource(ExchangeRateProvider $provider): RateSource
     {
         return match ($provider) {
+            ExchangeRateProvider::FrankfurterGlobal => app(FrankfurterGlobalRateSource::class),
+            ExchangeRateProvider::Nbp => app(NbpRateSource::class),
             ExchangeRateProvider::Yahoo => app(YahooFinanceRateSource::class),
             default => app(FrankfurterRateSource::class),
         };

@@ -16,6 +16,7 @@ use App\Filament\Traits\FormHelperTrait;
 use App\Filament\Traits\HasPhoneFormBar;
 use App\Jobs\RegeneratePriceCache;
 use App\Jobs\UpdateCurrencyConversionJob;
+use App\Models\Store;
 use App\Models\UrlResearch;
 use App\Rules\ValidCron;
 use App\Services\AiService;
@@ -390,7 +391,7 @@ class AppSettingsPage extends SettingsPage
                             $this->getNtfySettings(),
                         ]),
 
-                    Tabs\Tab::make(__('Currency'))
+                    Tabs\Tab::make(__('Exchange rates'))
                         ->icon('heroicon-o-currency-dollar')
                         ->schema([
                             $this->getCurrencyConversionSection(),
@@ -450,7 +451,7 @@ class AppSettingsPage extends SettingsPage
 
     protected function getLocaleSection(): Section
     {
-        return self::makeSection('Locale', __('The default locale and currency for reading and showing prices.'), self::getLocaleFormFields('default_locale_settings'));
+        return self::makeSection('Locale', __('Default format for reading numbers and prices.'), [self::localeField('default_locale_settings')]);
     }
 
     protected function getCurrencyConversionSection(): Section
@@ -461,6 +462,7 @@ class AppSettingsPage extends SettingsPage
             ':currency is the base for rates and price thresholds. Each account chooses its display currencies in My currencies.',
             ['currency' => $target]
         ), [
+            self::currencyField('default_locale_settings')->label(__('Base currency')),
             Group::make([
                 Toggle::make('enabled')
                     ->label(__('Compare prices using :currency', ['currency' => $target]))
@@ -490,7 +492,10 @@ class AppSettingsPage extends SettingsPage
                             Select::make('currency')
                                 ->label(__('Currency'))
                                 ->searchable()
-                                ->options(LocaleHelper::getAllCurrencyLocalesAsOptions())
+                                ->options(fn (): array => LocaleHelper::getAllCurrencyLocalesAsOptions(array_keys(
+                                    CurrencyConverter::new()->manualRates() + CurrencyConverter::new()->staleManualRates(),
+                                )))
+                                ->optionsLimit(fn (Select $component): int => count($component->getOptions()))
                                 ->required()
                                 ->distinct(),
                             TextInput::make('rate')
@@ -907,21 +912,29 @@ class AppSettingsPage extends SettingsPage
 
     public static function getLocaleFormFields(string $settingsKey): array
     {
-        return [
-            Select::make($settingsKey.'.locale')
-                ->label(__('Locale'))
-                ->searchable()
-                ->options(fn (): array => LocaleHelper::getAllLocalesAsOptions())
-                ->hintIcon(Icons::Help->value, __('Controls how numbers and prices are read and displayed.'))
-                ->required()
-                ->default(CurrencyHelper::getLocale()),
-            Select::make($settingsKey.'.currency')
-                ->label(__('Currency'))
-                ->searchable()
-                ->options(fn (): array => LocaleHelper::getAllCurrencyLocalesAsOptions())
-                ->hintIcon(Icons::Help->value, __('Default currency for extracting and displaying prices'))
-                ->required()
-                ->default(CurrencyHelper::getCurrency()),
-        ];
+        return [self::localeField($settingsKey), self::currencyField($settingsKey)];
+    }
+
+    private static function localeField(string $settingsKey): Select
+    {
+        return Select::make($settingsKey.'.locale')
+            ->label(__('Locale'))
+            ->searchable()
+            ->options(fn (): array => LocaleHelper::getAllLocalesAsOptions())
+            ->hintIcon(Icons::Help->value, __('Controls how numbers and prices are read and displayed.'))
+            ->required()
+            ->default(CurrencyHelper::getLocale());
+    }
+
+    private static function currencyField(string $settingsKey): Select
+    {
+        return Select::make($settingsKey.'.currency')
+            ->label(__('Currency'))
+            ->searchable()
+            ->options(fn (?Store $record): array => LocaleHelper::getAllCurrencyLocalesAsOptions([$record->currency ?? CurrencyHelper::getCurrency()]))
+            ->optionsLimit(fn (Select $component): int => count($component->getOptions()))
+            ->hintIcon(Icons::Help->value, __('Default currency for extracting and displaying prices'))
+            ->required()
+            ->default(CurrencyHelper::getCurrency());
     }
 }

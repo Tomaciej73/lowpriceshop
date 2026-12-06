@@ -5,15 +5,16 @@ namespace App\Jobs;
 use App\Models\Product;
 use App\Models\ProductSource;
 use App\Services\CurrencyConverter;
-use App\Services\SearchService;
 use App\Services\SearchPreferences;
+use App\Services\SearchService;
 use Exception;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Arr;
 
-class CacheSearchResults implements ShouldQueue, ShouldBeUnique
+class CacheSearchResults implements ShouldBeUnique, ShouldQueue
 {
     use Dispatchable;
     use Queueable;
@@ -47,7 +48,9 @@ class CacheSearchResults implements ShouldQueue, ShouldBeUnique
     protected SearchService $searchService;
 
     public ?int $userId = null;
+
     public ?int $productId = null;
+
     public array $searchPreferences = [];
 
     /**
@@ -90,6 +93,9 @@ class CacheSearchResults implements ShouldQueue, ShouldBeUnique
             $this->searchService
                 ->log('Job dispatched')
                 ->build($this->searchQuery);
+            if ($product !== null) {
+                $this->saveProductSearch($product);
+            }
             CurrencyConverter::new()->requestMissingRates($this->searchService->getResults()->pluck('price_currency')
                 ->concat(collect($this->searchService->getCachedLeads())->pluck('currency')));
         } catch (Exception $e) {
@@ -102,6 +108,35 @@ class CacheSearchResults implements ShouldQueue, ShouldBeUnique
             $this->fail($e);
         }
 
+    }
+
+    private function saveProductSearch(Product $product): void
+    {
+        $offers = $this->searchService->getResults()->whereStrict('verified_offer', true)
+            ->map(fn (array $offer): array => Arr::only($offer, [
+                'url', 'title', 'price', 'price_currency', 'availability', 'verified_at',
+            ]))->values()->all();
+        $leads = array_map(fn (array $lead): array => Arr::only($lead, [
+            'url', 'title', 'kind', 'reason', 'price', 'currency', 'availability', 'checked_at',
+        ]), $this->searchService->getCachedLeads());
+        if ($offers === [] && $leads === [] && $this->searchService->hasProviderFailure()) {
+            return;
+        }
+
+        $product->withPriceHistoryLock(function (Product $locked) use ($offers, $leads): void {
+            if ($locked->user_id !== $this->userId) {
+                return;
+            }
+            $locked->offerSearches()->create([
+                'user_id' => $this->userId,
+                'query' => $this->searchQuery,
+                'offers' => $offers,
+                'leads' => $leads,
+            ]);
+            $keep = $locked->offerSearches()->where('user_id', $this->userId)->latest('id')
+                ->limit(max(1, (int) config('search_offers.saved_searches_per_product')))->pluck('id');
+            $locked->offerSearches()->where('user_id', $this->userId)->whereNotIn('id', $keep)->delete();
+        });
     }
 
     /**

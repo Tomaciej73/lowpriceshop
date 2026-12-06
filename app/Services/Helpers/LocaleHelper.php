@@ -2,6 +2,8 @@
 
 namespace App\Services\Helpers;
 
+use Money\Currencies\ISOCurrencies;
+use Money\Currency;
 use Symfony\Component\Intl\Currencies;
 use Symfony\Component\Intl\Locales;
 
@@ -40,12 +42,20 @@ class LocaleHelper
             ->toArray();
     }
 
-    public static function getAllCurrencyLocalesAsOptions(): array
+    /** Existing settings can still display a retired currency until it is changed. */
+    public static function getAllCurrencyLocalesAsOptions(array $saved = []): array
     {
+        $active = new ISOCurrencies;
+
         return collect(Currencies::getNames(app()->getLocale()))
-            ->mapWithKeys(fn ($name, $iso) => [
-                $iso => $iso.' ('.$name.')',
-            ])
+            ->mapWithKeys(function (string $name, string $iso) use ($active, $saved): array {
+                $isActive = $active->contains(new Currency($iso));
+                if (! $isActive && ! in_array($iso, $saved, true)) {
+                    return [];
+                }
+
+                return [$iso => $iso.' ('.$name.')'.($isActive ? '' : ' · '.__('Historical currency'))];
+            })
             ->sort()
             ->toArray();
     }

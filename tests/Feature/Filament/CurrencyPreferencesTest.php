@@ -20,6 +20,7 @@ use App\Notifications\PriceAlertNotification;
 use App\Services\CurrencyConverter;
 use App\Services\ExchangeRates\FrankfurterRateSource;
 use App\Services\Helpers\CurrencyHelper;
+use App\Services\Helpers\LocaleHelper;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -33,6 +34,15 @@ class CurrencyPreferencesTest extends TestCase
 {
     use CurrencyConversionTrait;
     use RefreshDatabase;
+
+    public function test_currency_options_offer_current_codes_and_keep_saved_legacy_values(): void
+    {
+        $options = LocaleHelper::getAllCurrencyLocalesAsOptions();
+        $this->assertArrayHasKey('VND', $options);
+        $this->assertArrayHasKey('RUB', $options);
+        $this->assertArrayNotHasKey('ADP', $options);
+        $this->assertStringContainsString('Historical currency', LocaleHelper::getAllCurrencyLocalesAsOptions(['ADP'])['ADP']);
+    }
 
     public function test_registration_sets_the_new_account_currencies(): void
     {

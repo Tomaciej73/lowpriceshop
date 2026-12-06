@@ -6,7 +6,7 @@
     $searchEnabled = SearchService::canSearch();
     $canManageHistory = auth()->user()?->can('update', $record) ?? false;
     // The selected section is kept in the user's session, outside the URL.
-    $tabs = array_keys(array_filter(['overview' => true, 'insights' => true, 'history' => $canManageHistory, 'search' => $searchEnabled]));
+    $tabs = array_keys(array_filter(['overview' => true, 'insights' => true, 'history' => $canManageHistory, 'search' => $canManageHistory]));
     $activeTab = in_array($this->productTab, $tabs, true) ? $this->productTab : 'overview';
     $page = ProductPageDto::fromProduct($record, auth()->user());
     $card = $page->card;
@@ -40,13 +40,10 @@
                 </x-filament::tabs.item>
             @endif
 
-            @if ($searchEnabled)
-                {{-- No visible tab: the "Find more stores" button opens this panel. --}}
-                <span x-show="tab === 'search'" x-cloak>
-                    <x-filament::tabs.item icon="heroicon-o-magnifying-glass" @click="tab = 'search'" :alpine-active="'tab === \'search\''" id="pb-tab-search-button" aria-controls="pb-tab-search" x-bind:aria-selected="tab === 'search' ? 'true' : 'false'">
-                        {{ __('Find more stores') }}
-                    </x-filament::tabs.item>
-                </span>
+            @if ($canManageHistory)
+                <x-filament::tabs.item icon="heroicon-o-magnifying-glass" @click="tab = 'search'" :alpine-active="'tab === \'search\''" id="pb-tab-search-button" aria-controls="pb-tab-search" x-bind:aria-selected="tab === 'search' ? 'true' : 'false'">
+                    {{ __('Found stores') }}
+                </x-filament::tabs.item>
             @endif
         </x-filament::tabs>
 
@@ -198,9 +195,9 @@
                                 <dt>{{ __('Tracking since') }}</dt>
                                 <dd>{{ $record->created_at->locale(app()->getLocale())->isoFormat('D MMM YYYY') }}</dd>
                             </dl>
-                            @if ($searchEnabled)
-                                <button type="button" class="pb-btn-neutral pb-details__find" @click="tab = 'search'; window.scrollTo({ top: 0, behavior: 'smooth' })">
-                                    <x-filament::icon icon="heroicon-m-magnifying-glass" class="h-4 w-4" />{{ __('Find more stores') }}
+                            @if ($canManageHistory)
+                                <button type="button" class="pb-btn-neutral pb-details__find" aria-controls="pb-tab-search" @click="tab = 'search'; $nextTick(() => document.getElementById('pb-tab-search-button')?.focus()); window.scrollTo({ top: 0, behavior: 'smooth' })">
+                                    <x-filament::icon icon="heroicon-m-magnifying-glass" class="h-4 w-4" />{{ $searchEnabled ? __('Find more stores') : __('Found stores') }}
                                 </button>
                             @endif
                         </section>
@@ -218,7 +215,7 @@
                 </div>
             @endif
 
-            @if ($searchEnabled)
+            @if ($canManageHistory)
                 <div x-show="tab === 'search'" @if ($activeTab !== 'search') x-cloak @endif id="pb-tab-search" role="tabpanel" aria-labelledby="pb-tab-search-button">
                     @livewire(\App\Filament\Resources\ProductResource\Widgets\CreateViaSearchForm::class, ['product' => $record, 'lazy' => true])
                 </div>

@@ -54,16 +54,20 @@ class CurrencyPreferencesPage extends Page
 
     public function form(Form $form): Form
     {
-        $currencies = LocaleHelper::getAllCurrencyLocalesAsOptions();
+        $user = auth()->user();
+        $currencies = LocaleHelper::getAllCurrencyLocalesAsOptions([$user?->primary_currency, $user?->secondary_currency]);
 
         return $form->statePath('data')->schema([
             Section::make(__('Offer prices'))
-                ->description(__('Use your currencies for offers, price history and alerts. When the main rate is missing, we use the additional currency or the store price.'))
+                ->description(__('Use your currencies for offers, price history and alerts. When the main rate is missing, we use the additional currency or the store price.').' '.__(
+                    'Your account uses exchange rates from :source.', ['source' => CurrencyConverter::new()->provider()->getLabel()],
+                ))
                 ->columns(2)
                 ->schema([
                     Select::make('primary_currency')
                         ->label(__('Main currency'))
                         ->options($currencies)
+                        ->optionsLimit(count($currencies))
                         ->searchable()
                         ->live()
                         ->helperText(fn (Get $get): ?string => $this->rateHint($get('primary_currency')))
@@ -72,6 +76,7 @@ class CurrencyPreferencesPage extends Page
                     Select::make('secondary_currency')
                         ->label(__('Additional currency'))
                         ->options($currencies)
+                        ->optionsLimit(count($currencies))
                         ->searchable()
                         ->live()
                         ->helperText(fn (Get $get): ?string => $this->rateHint($get('secondary_currency')))

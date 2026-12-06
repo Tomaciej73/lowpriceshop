@@ -36,7 +36,10 @@ class AppSettingsCurrencyConversionTest extends TestCase
     public function test_the_currency_tab_renders_with_conversion_off(): void
     {
         Livewire::test(AppSettingsPage::class)
-            ->assertSee('Currency conversion')
+            ->assertSee('Exchange rates')
+            ->assertSee('Base currency')
+            ->assertSee('Frankfurter (global reference rates)')
+            ->assertSee('National Bank of Poland (tables A and B)')
             ->assertFormSet(['currency_conversion.enabled' => false])
             ->assertFormFieldIsVisible('currency_conversion.provider');
     }

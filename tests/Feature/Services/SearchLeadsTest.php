@@ -4,8 +4,12 @@ namespace Tests\Feature\Services;
 
 use App\Enums\CheckFailureReason;
 use App\Enums\StockStatus;
+use App\Filament\Resources\ProductResource;
+use App\Filament\Resources\ProductResource\Pages\ViewProduct;
+use App\Filament\Resources\ProductResource\Widgets\CreateViaSearchForm;
 use App\Filament\Resources\ProductResource\Widgets\CreateViaSearchTable;
 use App\Filament\Resources\ProductResource\Widgets\ProductUrlStats;
+use App\Jobs\CacheSearchResults;
 use App\Models\Product;
 use App\Models\Url;
 use App\Models\UrlResearch;
@@ -15,13 +19,14 @@ use App\Services\Helpers\CurrencyHelper;
 use App\Services\Helpers\NotificationsHelper;
 use App\Services\Helpers\SettingsHelper;
 use App\Services\SearchLeadExtractor;
+use App\Services\SearchOfferVerifier;
 use App\Services\SearchPreferences;
 use App\Services\SearchService;
-use App\Services\SearchOfferVerifier;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 use Symfony\Component\DomCrawler\Crawler;
 use Tests\TestCase;
@@ -49,6 +54,67 @@ class SearchLeadsTest extends TestCase
         return '<script type="application/ld+json">'.json_encode(['@type' => 'Product', 'name' => self::TITLE,
             'offers' => ['@type' => 'Offer', 'price' => $price, 'priceCurrency' => $currency,
                 'availability' => $stock === null ? null : 'https://schema.org/'.$stock]]).'</script>';
+    }
+
+    public function test_opening_found_stores_only_reads_results_and_search_starts_on_submit(): void
+    {
+        $queue = Queue::fake();
+        $product = Product::factory()->create(['title' => 'My tracked humidifier', 'user_id' => auth()->id()]);
+
+        $this->get(ProductResource::getUrl('view', ['record' => $product]))->assertOk()
+            ->assertSeeInOrder(['Price history', 'Found stores'])
+            ->assertSee('aria-controls="pb-tab-search"', false);
+
+        Livewire::test(ViewProduct::class, ['record' => $product->id])->set('productTab', 'search');
+        $tab = Livewire::test(CreateViaSearchForm::class, ['product' => $product]);
+        $tab->assertSet('searchQuery', $product->title)->assertSee('No saved searches yet');
+        $queue->assertNothingPushed();
+        Http::assertNothingSent();
+
+        $tab->fillForm(['keyword' => self::TITLE])->call('save')->assertHasNoErrors()
+            ->assertNoRedirect()->assertSet('searchQuery', self::TITLE);
+
+        $queue->assertPushed(CacheSearchResults::class, fn (CacheSearchResults $job): bool => $job->productId === $product->id && $job->searchQuery === self::TITLE);
+    }
+
+    public function test_previous_product_searches_keep_offers_and_leads_after_cache_expiry(): void
+    {
+        $queue = Queue::fake();
+        $product = Product::factory()->create(['title' => self::TITLE, 'user_id' => auth()->id()]);
+        $available = 'https://ready.example.test/p/smartmi';
+        $unavailable = 'https://sold.example.test/p/smartmi';
+        $older = $product->offerSearches()->create([
+            'user_id' => auth()->id(), 'query' => 'Earlier search',
+            'offers' => [['url' => 'https://early.example.test/item', 'title' => 'Earlier store']], 'leads' => [],
+        ]);
+        Http::fake([
+            'searx.example.test/*' => Http::response(['results' => [
+                ['url' => $available, 'title' => self::TITLE], ['url' => $unavailable, 'title' => self::TITLE],
+            ]]),
+            $available => Http::response($this->offer()),
+            $unavailable => Http::response($this->offer('OutOfStock', 359.99)),
+        ]);
+
+        (new CacheSearchResults(self::TITLE, productId: $product->id))->handle();
+
+        $latest = $product->offerSearches()->latest('id')->firstOrFail();
+        $this->assertSame([$available], array_column($latest->offers, 'url'));
+        $this->assertSame([$unavailable], array_column($latest->leads, 'url'));
+        $this->assertArrayNotHasKey('html', $latest->offers[0]);
+        Cache::flush();
+        UrlResearch::query()->delete();
+
+        $tab = Livewire::test(CreateViaSearchForm::class, ['product' => $product]);
+        $tab->assertSee($available, false)->assertSee($unavailable, false)->assertSee('Previous searches')
+            ->set('savedSearchId', (string) $older->id)->assertSee('Earlier store')->assertDontSee($unavailable, false);
+
+        config(['services.searxng.enabled' => false]);
+        Livewire::test(CreateViaSearchForm::class, ['product' => $product])
+            ->assertSee($available, false)->assertDontSee('Start a search');
+        $queue->assertNotPushed(CacheSearchResults::class);
+
+        $this->actingAs(User::factory()->create());
+        Livewire::test(CreateViaSearchForm::class, ['product' => $product])->assertForbidden();
     }
 
     public function test_search_shows_the_store_currency_first_for_verified_offers_and_leads(): void

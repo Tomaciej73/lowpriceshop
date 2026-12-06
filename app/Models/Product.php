@@ -332,6 +332,12 @@ class Product extends Model
         return $this->hasMany(Url::class)->orderBy('urls.id');
     }
 
+    /** @return HasMany<ProductOfferSearch, $this> */
+    public function offerSearches(): HasMany
+    {
+        return $this->hasMany(ProductOfferSearch::class);
+    }
+
     /**
      * Product has many users.
      */
