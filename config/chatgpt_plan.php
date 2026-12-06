@@ -4,6 +4,8 @@ return [
     'enabled' => (bool) env('CHATGPT_PLAN_ENABLED', false),
     'bind_host' => env('APP_BIND_HOST'),
     'loopback_url' => env('CHATGPT_PLAN_LOOPBACK_URL'),
+    'hosted_client_id' => env('CHATGPT_HOSTED_OAUTH_CLIENT_ID'),
+    'hosted_client_secret' => env('CHATGPT_HOSTED_OAUTH_CLIENT_SECRET'),
     'host_id_file' => storage_path('app/chatgpt-plan/host-id'),
     'transfer_key_file' => storage_path('app/chatgpt-plan/transfer-key.enc'),
     'issuer' => 'https://auth.openai.com',

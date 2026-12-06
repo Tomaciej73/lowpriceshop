@@ -16,6 +16,12 @@ class UserAiConnection extends Model
 
     public const string CHATGPT_PLAN = 'chatgpt-plan';
 
+    public const string GEMINI_OAUTH = 'gemini-oauth';
+
+    public const string CLAUDE_OAUTH = 'claude-oauth';
+
+    public const string OFF = 'off';
+
     protected $fillable = ['kind', 'revision', 'credentials'];
 
     protected $hidden = ['credentials'];

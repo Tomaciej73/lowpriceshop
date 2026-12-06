@@ -3,8 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Filament\Pages\PersonalAiSettingsPage;
+use App\Models\User;
 use App\Models\UserAiConnection;
 use App\Services\Ai\ChatGptPlan;
+use App\Services\Ai\PersonalAiOAuth;
+use App\Services\Ai\PersonalAiSearch;
 use Filament\Notifications\Notification;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -18,16 +21,29 @@ class PersonalAiController
 {
     private const string PLAN_AUTHORIZATION = 'chatgpt-plan.authorization';
 
+    private const array MODEL_RULES = ['required', 'string', 'max:120', 'regex:/\A[a-zA-Z0-9._-]+\z/'];
+
+    public function selectMethod(Request $request, PersonalAiSearch $ai): RedirectResponse
+    {
+        $user = $request->user();
+        $data = $request->validate([
+            'method' => ['required', 'string', Rule::in(array_keys($ai->methodOptions($user)))],
+        ]);
+        $user->forceFill(['personal_ai_method' => $data['method']])->save();
+        Notification::make()->title(__('Search connection preference saved'))->success()->send();
+
+        return $this->settings();
+    }
+
     public function saveKey(Request $request): RedirectResponse
     {
         $user = $request->user();
         $input = $request->post();
-        $publicInput = Arr::only($input, ['provider', 'model', 'use_in_search']);
+        $publicInput = Arr::only($input, ['provider', 'model']);
         $validator = Validator::make($input, [
             'provider' => ['required', 'string', Rule::in(array_keys(config('personal_ai.providers')))],
-            'model' => ['required', 'string', 'max:120', 'regex:/\A[a-zA-Z0-9._-]+\z/'],
+            'model' => self::MODEL_RULES,
             'api_key' => ['nullable', 'string', 'max:2048', 'regex:/\A[!-~]+\z/'],
-            'use_in_search' => ['sometimes', 'boolean'],
         ]);
         if ($validator->fails()) {
             return $this->settings()->withErrors($validator)->withInput($publicInput);
@@ -44,7 +60,7 @@ class PersonalAiController
             'revision' => (string) Str::uuid(),
             'credentials' => [
                 'provider' => $data['provider'], 'model' => $data['model'], 'api_key' => $key,
-                'use_in_search' => (bool) ($data['use_in_search'] ?? false),
+                'use_in_search' => $saved['use_in_search'] ?? false,
             ],
         ]);
         Notification::make()->title(__('Your AI connection was saved'))->success()->send();
@@ -54,7 +70,9 @@ class PersonalAiController
 
     public function removeKey(Request $request): RedirectResponse
     {
-        $request->user()->aiConnections()->where('kind', UserAiConnection::API_KEY)->delete();
+        $user = $request->user();
+        $user->aiConnections()->where('kind', UserAiConnection::API_KEY)->delete();
+        $this->clearMethod($user, UserAiConnection::API_KEY);
         Notification::make()->title(__('Your AI connection was removed'))->success()->send();
 
         return $this->settings();
@@ -62,10 +80,13 @@ class PersonalAiController
 
     public function connectPlan(Request $request, ChatGptPlan $plan): RedirectResponse
     {
-        $origin = $this->authorizePlanSignIn($request, $plan);
+        $origin = $request->getSchemeAndHttpHost();
+        $mode = $plan->modeAt($request->user(), $origin);
+        abort_if($mode === null, 403);
         [$url, $transaction] = $plan->begin(
             $request->user(),
             $origin.route('personal-ai.plan.callback', absolute: false),
+            $mode,
         );
         $request->session()->put(self::PLAN_AUTHORIZATION, $transaction);
 
@@ -74,13 +95,15 @@ class PersonalAiController
 
     public function completePlan(Request $request, ChatGptPlan $plan): RedirectResponse
     {
-        $this->authorizePlanSignIn($request, $plan);
+        $mode = $plan->modeAt($request->user(), $request->getSchemeAndHttpHost());
+        abort_if($mode === null, 403);
 
         try {
             $plan->complete(
                 $request->user(),
                 (array) $request->session()->pull(self::PLAN_AUTHORIZATION),
                 $request->query(),
+                $mode,
             );
             Notification::make()->title(__('ChatGPT plan connected'))->success()->send();
         } catch (Throwable) {
@@ -92,9 +115,8 @@ class PersonalAiController
 
     public function selectPlanModel(Request $request, ChatGptPlan $plan): RedirectResponse
     {
-        abort_unless($plan->allows($request->user()), 403);
-        $data = $request->validate(['model' => ['required', 'string', 'max:120'], 'use_in_search' => ['sometimes', 'boolean']]);
-        $plan->selectModel($request->user(), $data['model'], (bool) ($data['use_in_search'] ?? false));
+        $data = $request->validate(['model' => ['required', 'string', 'max:120']]);
+        $plan->selectModel($request->user(), $data['model']);
         Notification::make()->title(__('ChatGPT model saved'))->success()->send();
 
         return $this->settings();
@@ -102,7 +124,10 @@ class PersonalAiController
 
     public function disconnectPlan(Request $request, ChatGptPlan $plan): RedirectResponse
     {
-        if ($plan->disconnect($request->user())) {
+        $user = $request->user();
+        $disconnected = $plan->disconnect($user);
+        $this->clearMethod($user, UserAiConnection::CHATGPT_PLAN);
+        if ($disconnected) {
             Notification::make()->title(__('ChatGPT plan disconnected'))->success()->send();
         } else {
             Notification::make()->title(__('ChatGPT plan was disconnected in Cenowiec. Check access in ChatGPT settings.'))->warning()->send();
@@ -111,12 +136,78 @@ class PersonalAiController
         return $this->settings();
     }
 
-    private function authorizePlanSignIn(Request $request, ChatGptPlan $plan): string
+    public function connectOAuth(Request $request, PersonalAiOAuth $oauth, string $provider): RedirectResponse
     {
-        $origin = $plan->authorizationOrigin();
-        abort_unless($plan->allows($request->user()) && $origin !== null && $request->getSchemeAndHttpHost() === $origin, 403);
+        $origin = $this->oauthOrigin($request, $oauth, $provider);
+        $rules = ['model' => self::MODEL_RULES];
+        if ($provider === 'gemini') {
+            $rules['project_id'] = ['required', 'string', 'regex:/\A[a-z][a-z0-9-]{4,28}[a-z0-9]\z/'];
+        }
+        $data = $request->validateWithBag($provider, $rules);
+        try {
+            [$url, $transaction] = $oauth->begin(
+                $request->user(),
+                $provider,
+                $origin.route('personal-ai.oauth.callback', $provider, absolute: false),
+                $data,
+            );
+            $request->session()->put('personal-ai.oauth.'.$provider, $transaction);
+
+            return redirect()->away($url);
+        } catch (Throwable) {
+            Notification::make()->title(__('Could not start the AI OAuth connection'))->warning()->send();
+
+            return $this->settings();
+        }
+    }
+
+    public function completeOAuth(Request $request, PersonalAiOAuth $oauth, string $provider): RedirectResponse
+    {
+        $this->oauthOrigin($request, $oauth, $provider);
+        try {
+            $oauth->complete($request->user(), $provider, (array) $request->session()->pull('personal-ai.oauth.'.$provider), $request->query());
+            Notification::make()->title(__('Your AI OAuth connection is ready'))->success()->send();
+        } catch (Throwable) {
+            Notification::make()->title(__('Could not complete the AI OAuth connection'))->warning()->send();
+        }
+
+        return $this->settings();
+    }
+
+    public function disconnectOAuth(Request $request, PersonalAiOAuth $oauth, string $provider): RedirectResponse
+    {
+        $user = $request->user();
+        $disconnected = $oauth->disconnect($user, $provider);
+        $this->clearMethod($user, PersonalAiOAuth::CONNECTIONS[$provider]);
+        Notification::make()->title($disconnected
+            ? __('Your AI connection was removed')
+            : __('The connection was removed here. Check access in your provider account.'))
+            ->status($disconnected ? 'success' : 'warning')->send();
+
+        return $this->settings();
+    }
+
+    public function selectOAuthModel(Request $request, PersonalAiOAuth $oauth, string $provider): RedirectResponse
+    {
+        $data = $request->validateWithBag($provider, ['model' => self::MODEL_RULES]);
+        $oauth->selectModel($request->user(), $provider, $data['model']);
+        Notification::make()->title(__('AI model saved'))->success()->send();
+
+        return $this->settings();
+    }
+
+    private function oauthOrigin(Request $request, PersonalAiOAuth $oauth, string $provider): string
+    {
+        $origin = PersonalAiOAuth::webOrigin();
+        abort_unless($origin !== null && $request->getSchemeAndHttpHost() === $origin && $oauth->configured($provider), 403);
 
         return $origin;
+    }
+
+    private function clearMethod(User $user, string $kind): void
+    {
+        $user->newQuery()->whereKey($user->getKey())->where('personal_ai_method', $kind)
+            ->update(['personal_ai_method' => UserAiConnection::OFF]);
     }
 
     private function settings(): RedirectResponse

@@ -77,6 +77,34 @@ class ChatGptPlanTest extends TestCase
         $this->assertNull(session('chatgpt-plan.authorization'));
     }
 
+    public function test_a_verified_user_can_choose_the_registered_hosted_chatgpt_connection(): void
+    {
+        config([
+            'app.url' => 'https://cenowiec.example.test',
+            'chatgpt_plan.hosted_client_id' => 'oaiapp_fixture',
+            'chatgpt_plan.hosted_client_secret' => 'fixture-secret',
+        ]);
+        $user = User::factory()->create();
+        $this->actingAs($user);
+        $origin = config('app.url');
+        $response = $this->post($origin.route('personal-ai.plan.connect', absolute: false))->assertRedirect();
+        parse_str(parse_url($response->headers->get('Location'), PHP_URL_QUERY), $parameters);
+        $this->assertSame('oaiapp_fixture', $parameters['client_id']);
+        $this->assertArrayNotHasKey('ext_agent_host_id', $parameters);
+        $this->assertArrayNotHasKey('client_secret', $parameters);
+        $this->assertStringContainsString('chatgpt.tokens.use.direct', $parameters['scope']);
+        $pending = session('chatgpt-plan.authorization');
+        $this->fakeAuthorization($pending['nonce']);
+        $this->get($origin.route('personal-ai.plan.callback', absolute: false).'?'.http_build_query([
+            'state' => $pending['state'], 'code' => 'fixture-code',
+        ]))->assertRedirect();
+        $this->assertSame('hosted', $user->aiConnections()->sole()->credentials['mode']);
+        $this->post(route('personal-ai.method.save'), ['method' => UserAiConnection::CHATGPT_PLAN])->assertSessionHasNoErrors();
+        $this->assertSame(UserAiConnection::CHATGPT_PLAN, app(PersonalAiSearch::class)->active($user->fresh())->kind);
+        Http::assertSent(fn (Request $request): bool => $request->url() === config('chatgpt_plan.token_url')
+            && $request->hasHeader('Authorization', 'Basic '.base64_encode('oaiapp_fixture:fixture-secret')));
+    }
+
     public function test_oauth_callback_does_not_store_a_plan_without_granted_usage_permission(): void
     {
         $admin = User::factory()->admin()->create();
@@ -167,6 +195,7 @@ class ChatGptPlanTest extends TestCase
     {
         $admin = User::factory()->admin()->create();
         $connection = $this->planConnection($admin);
+        $admin->forceFill(['personal_ai_method' => UserAiConnection::CHATGPT_PLAN])->save();
         $recipient = sodium_crypto_box_keypair();
 
         $this->assertSame(0, Artisan::call('cenowiec:chatgpt-plan', [
@@ -178,6 +207,7 @@ class ChatGptPlanTest extends TestCase
         $bundle = json_decode(sodium_crypto_box_seal_open(base64_decode($encrypted), $recipient), true);
         $this->assertSame('fixture-plan-access', $bundle['access_token']);
         $this->assertFalse($connection->fresh()->credentials['use_in_search']);
+        $this->assertSame(UserAiConnection::OFF, $admin->fresh()->personal_ai_method);
         $this->assertNotSame($connection->revision, $connection->fresh()->revision);
     }
 

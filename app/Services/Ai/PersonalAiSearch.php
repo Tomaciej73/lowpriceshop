@@ -4,6 +4,7 @@ namespace App\Services\Ai;
 
 use App\Models\User;
 use App\Models\UserAiConnection;
+use App\Settings\AppSettings;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -19,7 +20,55 @@ class PersonalAiSearch
 
     private const string PLAN_USAGE_LIMIT = 'subscription_sharing_usage_limit_exceeded';
 
-    public function __construct(private ChatGptPlan $plan) {}
+    public function __construct(private ChatGptPlan $plan, private PersonalAiOAuth $oauth) {}
+
+    public function selectedMethod(User $user): string
+    {
+        if ($user->personal_ai_method !== null) {
+            return $user->personal_ai_method;
+        }
+
+        $connections = $user->aiConnections()->whereIn('kind', [UserAiConnection::CHATGPT_PLAN, UserAiConnection::API_KEY])->get()->keyBy('kind');
+        if ($connections->get(UserAiConnection::CHATGPT_PLAN)?->credentials['use_in_search'] ?? false) {
+            return UserAiConnection::CHATGPT_PLAN;
+        }
+
+        return ($connections->get(UserAiConnection::API_KEY)?->credentials['use_in_search'] ?? false)
+            ? UserAiConnection::API_KEY : UserAiConnection::OFF;
+    }
+
+    public function apiAllowed(): bool
+    {
+        $settings = AppSettings::new();
+        $settings->refresh();
+
+        return $settings->personal_ai_api_allowed;
+    }
+
+    public function methodOptions(User $user): array
+    {
+        $options = [UserAiConnection::OFF => __('Disabled')];
+        if ($this->plan->connection($user) !== null) {
+            $options[UserAiConnection::CHATGPT_PLAN] = __('ChatGPT plan');
+        }
+        if (! $this->apiAllowed()) {
+            return $options;
+        }
+
+        foreach ($user->aiConnections()->where('kind', '!=', UserAiConnection::CHATGPT_PLAN)->get() as $connection) {
+            $label = match ($connection->kind) {
+                UserAiConnection::API_KEY => __('API key').' - '.config('personal_ai.providers.'.$connection->credentials['provider'].'.name'),
+                UserAiConnection::GEMINI_OAUTH => __('Gemini OAuth'),
+                UserAiConnection::CLAUDE_OAUTH => __('Claude Platform OAuth'),
+                default => null,
+            };
+            if ($label !== null && ($connection->kind === UserAiConnection::API_KEY || $this->oauth->usable($connection))) {
+                $options[$connection->kind] = $label;
+            }
+        }
+
+        return $options;
+    }
 
     public function active(?User $user): ?UserAiConnection
     {
@@ -27,14 +76,17 @@ class PersonalAiSearch
             return null;
         }
 
-        $plan = $this->plan->connection($user);
-        if ($plan?->credentials['use_in_search'] ?? false) {
-            return $plan;
+        $method = $this->selectedMethod($user);
+        if ($method === UserAiConnection::CHATGPT_PLAN) {
+            return $this->plan->connection($user);
+        }
+        if ($method === UserAiConnection::OFF || ! $this->apiAllowed()) {
+            return null;
         }
 
-        $key = $user->aiConnections()->where('kind', UserAiConnection::API_KEY)->first();
+        $connection = $user->aiConnections()->where('kind', $method)->first();
 
-        return ($key?->credentials['use_in_search'] ?? false) ? $key : null;
+        return $connection !== null && ($method === UserAiConnection::API_KEY || $this->oauth->usable($connection)) ? $connection : null;
     }
 
     public function suggest(int $userId, string $revision, string $runId, string $query): ?string
@@ -48,9 +100,11 @@ class PersonalAiSearch
         $result = Cache::remember('personal-ai-search:'.$userId.':'.$runId, now()->addHours(2), function () use ($user, $connection, $query): array {
             try {
                 $input = json_encode(['product' => Str::limit($query, (int) config('personal_ai.max_query_length'), end: '')], JSON_THROW_ON_ERROR);
-                $proposal = $connection->kind === UserAiConnection::CHATGPT_PLAN
-                    ? $this->withPlan($user, $connection->revision, $input)
-                    : $this->withApiKey($connection->credentials, $input);
+                $proposal = match ($connection->kind) {
+                    UserAiConnection::CHATGPT_PLAN => $this->withPlan($user, $connection->revision, $input),
+                    UserAiConnection::API_KEY => $this->withApiKey($connection->credentials, $input),
+                    default => $this->oauth->generate($user, $connection, self::INSTRUCTIONS, $input),
+                };
 
                 return ['query' => $this->validateSuggestion($proposal, $query)];
             } catch (Throwable $exception) {

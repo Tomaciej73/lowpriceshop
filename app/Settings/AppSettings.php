@@ -30,6 +30,8 @@ class AppSettings extends Settings
 
     public array $integrated_services = [];
 
+    public bool $personal_ai_api_allowed = true;
+
     public array $default_locale_settings = [];
 
     /**

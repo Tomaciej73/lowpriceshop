@@ -1,5 +1,30 @@
 <x-filament-panels::page>
     <x-filament::section>
+        <x-slot name="heading">{{ __('AI for product searches') }}</x-slot>
+        <x-slot name="description">{{ __('Select one connected account for manual searches or turn AI off. Cenowiec uses only the selected connection.') }}</x-slot>
+
+        <form action="{{ route('personal-ai.method.save') }}" method="POST" class="space-y-3">
+            @csrf
+            <label class="block text-sm font-medium" for="personal-ai-method">{{ __('Active connection') }}</label>
+            <x-filament::input.wrapper>
+                <x-filament::input.select id="personal-ai-method" name="method" required>
+                    @foreach ($methodOptions as $id => $label)
+                        <option value="{{ $id }}" @selected($selectedMethod === $id)>{{ $label }}</option>
+                    @endforeach
+                </x-filament::input.select>
+            </x-filament::input.wrapper>
+            @error('method') <p class="text-sm text-danger-600">{{ $message }}</p> @enderror
+            @unless (isset($methodOptions[$selectedMethod]))
+                <p class="text-sm text-warning-600">{{ __('The selected AI connection is currently unavailable.') }}</p>
+            @endunless
+            @unless ($apiAllowed)
+                <p class="text-sm">{{ __('The administrator has disabled personally billed AI requests.') }}</p>
+            @endunless
+            <x-filament::button type="submit">{{ __('Save') }}</x-filament::button>
+        </form>
+    </x-filament::section>
+
+    <x-filament::section>
         <x-slot name="heading">{{ __('Your API provider') }}</x-slot>
         <x-slot name="description">{{ __('Use a key from your provider account. Manual searches can use your limit or be billed by that provider.') }}</x-slot>
 
@@ -36,12 +61,6 @@
                 </div>
             </div>
 
-            <input type="hidden" name="use_in_search" value="0">
-            <label class="flex items-center gap-2 text-sm">
-                <x-filament::input.checkbox name="use_in_search" value="1" :checked="(bool) old('use_in_search', $keySettings['use_in_search'] ?? false)" />
-                {{ __('Use this provider for manual product searches') }}
-            </label>
-
             <x-filament::button type="submit">{{ __('Save') }}</x-filament::button>
         </form>
 
@@ -54,64 +73,110 @@
         @endif
     </x-filament::section>
 
-    @if ($isAdmin)
+    @foreach ($oauthProviders as $provider => $oauth)
         <x-filament::section>
-            <x-slot name="heading">{{ __('ChatGPT plan') }}</x-slot>
-            <x-slot name="description">{{ __('Use your own ChatGPT plan for eligible manual searches from your administrator account.') }}</x-slot>
+            <x-slot name="heading">{{ $provider === 'gemini' ? __('Gemini OAuth') : __('Claude Platform OAuth (beta)') }}</x-slot>
+            <x-slot name="description">{{ $provider === 'gemini'
+                ? __('Connect a Google account with access to your Cloud project. Gemini API usage counts against that project.')
+                : __('Connect a Claude organization that pays for API usage. Its own billing and spend limits apply.') }}</x-slot>
 
-            @if (! $planEnabled)
-                <p class="text-sm">{{ __('Enable CHATGPT_PLAN_ENABLED to connect the administrator’s plan.') }}</p>
-            @else
-                <div class="space-y-3">
-                    @if (filled($planSettings))
-                        <p class="text-sm">{{ __('Connected ChatGPT account') }} {{ $planSettings['email'] ?? __('Verified account') }}</p>
-                        @if ($planSettings['limit_reached'] ?? false)
-                            <p role="status" class="text-sm text-warning-600 dark:text-warning-400">
-                                {{ __('ChatGPT plan usage is paused. Check your limit in ChatGPT and save your selection to resume.') }}
-                            </p>
-                        @endif
-                        <form action="{{ route('personal-ai.plan.model') }}" method="POST" class="space-y-3">
-                            @csrf
-                            <label class="block text-sm font-medium" for="chatgpt-plan-model">{{ __('Model') }}</label>
+            <div class="space-y-3">
+                @if ($oauth['connected'])
+                    <p class="text-sm">{{ __('Connected') }} {{ $oauth['settings']['email'] ?? '' }}</p>
+                    @if (isset($oauth['settings']['project_id']))
+                        <p class="text-sm">{{ __('Google Cloud project ID') }} <code>{{ $oauth['settings']['project_id'] }}</code></p>
+                    @endif
+                    @if ($oauth['settings']['reconnect_required'] ?? false)
+                        <p role="status" class="text-sm text-warning-600">{{ __('Reconnect this provider to resume searches.') }}</p>
+                    @endif
+                @endif
+                @if ($oauth['connected'] ? $oauth['canEdit'] : $oauth['canConnect'])
+                    <form action="{{ route($oauth['connected'] ? 'personal-ai.oauth.model' : 'personal-ai.oauth.connect', $provider) }}" method="POST" class="space-y-3">
+                        @csrf
+                        @if ($provider === 'gemini' && ! $oauth['connected'])
+                            <label class="block text-sm font-medium" for="gemini-project-id">{{ __('Google Cloud project ID') }}</label>
                             <x-filament::input.wrapper>
-                                <x-filament::input.select id="chatgpt-plan-model" name="model" required>
-                                    @foreach ($planSettings['models'] as $model => $label)
-                                        <option value="{{ $model }}" @selected($planSettings['model'] === $model)>{{ $label }}</option>
-                                    @endforeach
-                                </x-filament::input.select>
+                                <x-filament::input id="gemini-project-id" name="project_id" :value="old('project_id', $oauth['settings']['project_id'] ?? '')" maxlength="30" required />
                             </x-filament::input.wrapper>
-                            <input type="hidden" name="use_in_search" value="0">
-                            <label class="flex items-center gap-2 text-sm">
-                                <x-filament::input.checkbox name="use_in_search" value="1" :checked="(bool) ($planSettings['use_in_search'] ?? false)" />
-                                {{ __('Use my ChatGPT plan for manual product searches') }}
-                            </label>
-                            @if (($planSettings['use_in_search'] ?? false) && ($keySettings['use_in_search'] ?? false))
-                                <p class="text-sm">{{ __('Your ChatGPT plan takes priority for your manual searches.') }}</p>
-                            @endif
-                            <x-filament::button type="submit">{{ __('Save') }}</x-filament::button>
-                        </form>
-                        <form action="{{ route('personal-ai.plan.disconnect') }}" method="POST">
-                            @csrf
-                            @method('DELETE')
-                            <x-filament::button color="gray" type="submit">{{ __('Disconnect ChatGPT plan') }}</x-filament::button>
-                        </form>
-                    @endif
-
-                    @if ($localSignIn)
-                        <form action="{{ route('personal-ai.plan.connect') }}" method="POST">
-                            @csrf
-                            <x-filament::button color="gray" type="submit">{{ __('Continue with ChatGPT') }}</x-filament::button>
-                        </form>
-                    @else
-                        <p class="text-sm">{{ __('Authorize ChatGPT from your local Cenowiec installation and transfer the connection to this server over SSH.') }}</p>
-                    @endif
-
-                    <p class="text-sm">{{ __('To stay within your ChatGPT plan, keep additional app credits disabled in ChatGPT settings.') }}</p>
-                    <p class="text-sm">
-                        <a class="text-primary-600 dark:text-primary-400 underline" href="{{ config('chatgpt_plan.usage_url') }}" target="_blank" rel="noopener noreferrer">{{ __('Manage ChatGPT usage') }}</a>
-                    </p>
-                </div>
-            @endif
+                            @error('project_id', 'gemini') <p class="text-sm text-danger-600">{{ $message }}</p> @enderror
+                        @endif
+                        <label class="block text-sm font-medium" for="{{ $provider }}-oauth-model">{{ __('Model') }}</label>
+                        <x-filament::input.wrapper>
+                            <x-filament::input id="{{ $provider }}-oauth-model" name="model" :value="$errors->getBag($provider)->any() ? old('model') : ($oauth['settings']['model'] ?? '')" maxlength="120" required />
+                        </x-filament::input.wrapper>
+                        @error('model', $provider) <p class="text-sm text-danger-600">{{ $message }}</p> @enderror
+                        <x-filament::button type="submit">{{ $oauth['connected'] ? __('Save') : ($provider === 'gemini' ? __('Continue with Google') : __('Link your Claude organization')) }}</x-filament::button>
+                    </form>
+                @else
+                    <p class="text-sm">{{ __('OAuth is available after the administrator registers this application with the provider.') }}</p>
+                @endif
+                @if ($oauth['connected'])
+                    <form action="{{ route('personal-ai.oauth.disconnect', $provider) }}" method="POST">
+                        @csrf
+                        @method('DELETE')
+                        <x-filament::button color="gray" type="submit">{{ __('Disconnect') }}</x-filament::button>
+                    </form>
+                @endif
+                @if ($isAdmin && $oauth['callback'] !== null)
+                    <p class="text-sm break-all">{{ __('Registered redirect URL') }} <code>{{ $oauth['callback'] }}</code></p>
+                @endif
+            </div>
         </x-filament::section>
-    @endif
+    @endforeach
+
+    <x-filament::section>
+        <x-slot name="heading">{{ __('ChatGPT plan') }}</x-slot>
+        <x-slot name="description">{{ __('Use your own ChatGPT plan for eligible manual searches.') }}</x-slot>
+
+        <div class="space-y-3">
+            @if (filled($planSettings))
+                <p class="text-sm">{{ __('Connected ChatGPT account') }} {{ $planSettings['email'] ?? __('Verified account') }}</p>
+                @if ($planSettings['limit_reached'] ?? false)
+                    <p role="status" class="text-sm text-warning-600 dark:text-warning-400">
+                        {{ __('ChatGPT plan usage is paused. Check your limit in ChatGPT and save your selection to resume.') }}
+                    </p>
+                @endif
+                @if ($planEnabled)
+                    <form action="{{ route('personal-ai.plan.model') }}" method="POST" class="space-y-3">
+                        @csrf
+                        <label class="block text-sm font-medium" for="chatgpt-plan-model">{{ __('Model') }}</label>
+                        <x-filament::input.wrapper>
+                            <x-filament::input.select id="chatgpt-plan-model" name="model" required>
+                                @foreach ($planSettings['models'] as $model => $label)
+                                    <option value="{{ $model }}" @selected($planSettings['model'] === $model)>{{ $label }}</option>
+                                @endforeach
+                            </x-filament::input.select>
+                        </x-filament::input.wrapper>
+                        <x-filament::button type="submit">{{ __('Save') }}</x-filament::button>
+                    </form>
+                @endif
+                <form action="{{ route('personal-ai.plan.disconnect') }}" method="POST">
+                    @csrf
+                    @method('DELETE')
+                    <x-filament::button color="gray" type="submit">{{ __('Disconnect ChatGPT plan') }}</x-filament::button>
+                </form>
+            @endif
+
+            @if ($planSignIn)
+                <form action="{{ route('personal-ai.plan.connect') }}" method="POST">
+                    @csrf
+                    <x-filament::button color="gray" type="submit" data-oai-siwc-button>{{ __('Continue with ChatGPT') }}</x-filament::button>
+                </form>
+            @elseif ($isAdmin && $localPlanEnabled)
+                <p class="text-sm">{{ __('Authorize ChatGPT from your local Cenowiec installation and transfer the connection to this server over SSH.') }}</p>
+            @elseif (! $planEnabled)
+                <p class="text-sm">{{ __('Public ChatGPT connections require an OpenAI OAuth client approved for ChatGPT plan usage.') }}</p>
+            @endif
+
+            @if ($planSignIn || $planEnabled)
+                <p class="text-sm">{{ __('To stay within your ChatGPT plan, keep additional app credits disabled in ChatGPT settings.') }}</p>
+                <p class="text-sm">
+                    <a class="text-primary-600 dark:text-primary-400 underline" href="{{ config('chatgpt_plan.usage_url') }}" target="_blank" rel="noopener noreferrer">{{ __('Manage ChatGPT usage') }}</a>
+                </p>
+            @endif
+            @if ($isAdmin && $planCallback !== null)
+                <p class="text-sm break-all">{{ __('Registered redirect URL') }} <code>{{ $planCallback }}</code></p>
+            @endif
+        </div>
+    </x-filament::section>
 </x-filament-panels::page>

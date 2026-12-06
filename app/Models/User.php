@@ -28,6 +28,7 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
  * @property array $settings
  * @property ?string $primary_currency
  * @property ?string $secondary_currency
+ * @property ?string $personal_ai_method
  * @property Role $role
  */
 class User extends Authenticatable implements FilamentUser, MustVerifyEmail, HasLocalePreference

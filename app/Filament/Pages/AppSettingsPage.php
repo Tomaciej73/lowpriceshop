@@ -400,6 +400,11 @@ class AppSettingsPage extends SettingsPage
                     Tabs\Tab::make(__('AI'))
                         ->icon('heroicon-o-sparkles')
                         ->schema([
+                            self::makeSection('Personal AI connections', null, [
+                                Toggle::make('personal_ai_api_allowed')
+                                    ->label(__('Allow personally billed AI requests'))
+                                    ->helperText(__('Controls personal API keys, Gemini OAuth and Claude Platform OAuth. ChatGPT plan usage has its own setting.')),
+                            ], columns: 1),
                             $this->getAiSettings(),
                         ]),
                 ]),

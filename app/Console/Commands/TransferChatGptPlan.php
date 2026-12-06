@@ -30,7 +30,7 @@ class TransferChatGptPlan extends Command
         }
         $verified = $admins->limit(2)->get();
         $user = $verified->count() === 1 ? $verified->first() : null;
-        if ($user === null || ! $plan->allows($user)) {
+        if ($user === null || ! $plan->allowsLocal($user)) {
             $this->error('Włącz połączenie z planem ChatGPT i wskaż jedno zweryfikowane konto administratora.');
 
             return self::FAILURE;

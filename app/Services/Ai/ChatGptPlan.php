@@ -21,7 +21,11 @@ class ChatGptPlan
 {
     private const string SCOPES = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct';
 
-    public function allows(?User $user): bool
+    private const string LOCAL = 'local';
+
+    private const string HOSTED = 'hosted';
+
+    public function allowsLocal(?User $user): bool
     {
         return (bool) config('chatgpt_plan.enabled') && $user?->isAdmin() && $user->hasVerifiedEmail();
     }
@@ -38,18 +42,48 @@ class ChatGptPlan
             ? $origin : null;
     }
 
-    public function connection(?User $user): ?UserAiConnection
+    public function hostedOrigin(): ?string
     {
-        return $user !== null && $this->allows($user)
-            ? $user->aiConnections()->where('kind', UserAiConnection::CHATGPT_PLAN)->first()
-            : null;
+        return $this->validClientId(config('chatgpt_plan.hosted_client_id')) ? PersonalAiOAuth::webOrigin(allowLoopback: false) : null;
     }
 
-    public function begin(User $user, string $redirectUri): array
+    public function modeAt(User $user, string $origin): ?string
     {
-        abort_unless($this->allows($user) && $this->authorizationOrigin() !== null, 403);
-        $connection = $this->connection($user);
+        if ($user->hasVerifiedEmail() && $this->hostedOrigin() === $origin) {
+            return self::HOSTED;
+        }
+
+        return $this->allowsLocal($user) && $this->authorizationOrigin() === $origin ? self::LOCAL : null;
+    }
+
+    private function storedConnection(User $user): ?UserAiConnection
+    {
+        return $user->aiConnections()->where('kind', UserAiConnection::CHATGPT_PLAN)->first();
+    }
+
+    public function connection(?User $user): ?UserAiConnection
+    {
+        if ($user === null || ! $user->hasVerifiedEmail()) {
+            return null;
+        }
+
+        $connection = $this->storedConnection($user);
         $saved = $connection->credentials ?? [];
+        $allowed = ($saved['mode'] ?? self::LOCAL) === self::HOSTED
+            ? $this->hostedOrigin() !== null && ($saved['client_id'] ?? null) === config('chatgpt_plan.hosted_client_id')
+            : $this->allowsLocal($user);
+
+        return $allowed ? $connection : null;
+    }
+
+    public function begin(User $user, string $redirectUri, string $mode): array
+    {
+        $connection = $this->storedConnection($user);
+        $saved = $connection->credentials ?? [];
+        $sameMode = ($saved['mode'] ?? self::LOCAL) === $mode;
+        $clientId = $mode === self::HOSTED
+            ? config('chatgpt_plan.hosted_client_id')
+            : ($sameMode ? ($saved['client_id'] ?? null) : null);
         $transaction = [
             'owner_id' => $user->getKey(),
             'auth_version' => (int) $user->auth_version,
@@ -58,13 +92,13 @@ class ChatGptPlan
             'nonce' => Str::random(64),
             'verifier' => Str::random(64),
             'redirect_uri' => $redirectUri,
-            'client_id' => $saved['client_id'] ?? null,
-            'subject' => $saved['subject'] ?? null,
+            'client_id' => $clientId,
+            'mode' => $mode,
+            'subject' => $sameMode && $clientId === ($saved['client_id'] ?? null) ? ($saved['subject'] ?? null) : null,
             'expires_at' => now()->timestamp + (int) config('chatgpt_plan.authorization_timeout_seconds'),
         ];
         $parameters = [
             'client_id' => $transaction['client_id'] ?? 'dynamic_agent_client',
-            'ext_agent_host_id' => $this->hostId(),
             'response_type' => 'code',
             'redirect_uri' => $redirectUri,
             'scope' => self::SCOPES,
@@ -74,19 +108,24 @@ class ChatGptPlan
             'code_challenge_method' => 'S256',
             'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', $transaction['verifier'], true)), '+/', '-_'), '='),
         ];
-        if ($transaction['client_id'] === null) {
-            $parameters['agent_name_hint'] = config('app.name');
+        if ($mode === self::LOCAL) {
+            $parameters['ext_agent_host_id'] = $this->hostId();
+            if ($clientId === null) {
+                $parameters['agent_name_hint'] = config('app.name');
+            }
         }
 
         return [config('chatgpt_plan.authorize_url').'?'.http_build_query($parameters, encoding_type: PHP_QUERY_RFC3986), $transaction];
     }
 
-    public function complete(User $user, array $transaction, array $callback): void
+    public function complete(User $user, array $transaction, array $callback, string $mode): void
     {
-        abort_unless($this->allows($user), 403);
         $clientId = $callback['client_id'] ?? $transaction['client_id'] ?? null;
         if (($transaction['owner_id'] ?? null) !== $user->getKey()
             || ($transaction['auth_version'] ?? null) !== (int) $user->auth_version
+            || ($transaction['mode'] ?? null) !== $mode
+            || ($mode === self::HOSTED && $clientId !== config('chatgpt_plan.hosted_client_id'))
+            || (isset($callback['iss']) && $callback['iss'] !== config('chatgpt_plan.issuer'))
             || ($transaction['expires_at'] ?? 0) <= now()->timestamp
             || ! is_string($callback['state'] ?? null) || ! hash_equals($transaction['state'], $callback['state'])
             || isset($callback['error']) || ! is_string($callback['code'] ?? null) || blank($callback['code'])
@@ -101,7 +140,7 @@ class ChatGptPlan
             'code' => $callback['code'],
             'code_verifier' => $transaction['verifier'],
             'redirect_uri' => $transaction['redirect_uri'],
-        ]);
+        ], $mode);
         $tokens = $this->tokens($body);
         $idToken = (string) ($body['id_token'] ?? '');
         $identity = $this->verifyIdToken($idToken, $clientId, $transaction['nonce']);
@@ -109,9 +148,9 @@ class ChatGptPlan
             throw new RuntimeException('The ChatGPT account changed.');
         }
 
-        $details = $this->connectionDetails($tokens, $idToken, $clientId, $identity);
+        $details = $this->connectionDetails($tokens, $idToken, $clientId, $identity) + ['mode' => $mode];
         $this->lock((string) $user->getKey())->block(5, function () use ($user, $transaction, $details): void {
-            $current = $this->connection($user);
+            $current = $this->storedConnection($user);
             if (($current->revision ?? null) !== $transaction['revision']) {
                 throw new RuntimeException('The ChatGPT connection changed during authorization.');
             }
@@ -120,9 +159,9 @@ class ChatGptPlan
         });
     }
 
-    public function selectModel(User $user, string $model, bool $useInSearch): void
+    public function selectModel(User $user, string $model): void
     {
-        $this->lock((string) $user->getKey())->block(5, function () use ($user, $model, $useInSearch): void {
+        $this->lock((string) $user->getKey())->block(5, function () use ($user, $model): void {
             $connection = $this->connection($user);
             abort_unless($connection !== null && isset($connection->credentials['models'][$model]), 422);
 
@@ -130,7 +169,6 @@ class ChatGptPlan
                 'revision' => (string) Str::uuid(),
                 'credentials' => array_replace($connection->credentials, [
                     'model' => $model,
-                    'use_in_search' => $useInSearch,
                     'limit_reached' => false,
                 ]),
             ]);
@@ -149,9 +187,8 @@ class ChatGptPlan
 
     public function disconnect(User $user): bool
     {
-        abort_unless($this->allows($user), 403);
         $saved = $this->lock((string) $user->getKey())->block(5, function () use ($user): ?array {
-            $connection = $this->connection($user);
+            $connection = $this->storedConnection($user);
             $credentials = $connection?->credentials;
             $connection?->delete();
 
@@ -162,7 +199,7 @@ class ChatGptPlan
         }
 
         try {
-            return $this->request()->asForm()->post(config('chatgpt_plan.revoke_url'), [
+            return $this->clientRequest($saved['mode'] ?? self::LOCAL)->asForm()->post(config('chatgpt_plan.revoke_url'), [
                 'client_id' => $saved['client_id'],
                 'token' => $saved['refresh_token'],
                 'token_type_hint' => 'refresh_token',
@@ -174,10 +211,6 @@ class ChatGptPlan
 
     public function access(User $user, string $revision): ?array
     {
-        if (! $this->allows($user)) {
-            return null;
-        }
-
         return $this->lock((string) $user->getKey())->block(5, function () use ($user, $revision): ?array {
             $connection = $this->connection($user);
             if ($connection?->revision !== $revision) {
@@ -193,7 +226,7 @@ class ChatGptPlan
                     'grant_type' => 'refresh_token',
                     'client_id' => $saved['client_id'],
                     'refresh_token' => $saved['refresh_token'],
-                ]), $saved['scope']);
+                ], $saved['mode'] ?? self::LOCAL), $saved['scope']);
                 $saved = $tokens + $saved;
                 $connection->update(['credentials' => $saved]);
             }
@@ -204,9 +237,12 @@ class ChatGptPlan
 
     public function export(User $user): array
     {
+        abort_unless($this->allowsLocal($user), 403);
+
         return $this->lock((string) $user->getKey())->block(5, function () use ($user): array {
             $connection = $this->connection($user);
-            if ($connection === null || $connection->credentials['expires_at'] <= now()->timestamp) {
+            if ($connection === null || ($connection->credentials['mode'] ?? self::LOCAL) !== self::LOCAL
+                || $connection->credentials['expires_at'] <= now()->timestamp) {
                 throw new RuntimeException('A recently authorized ChatGPT plan is required.');
             }
 
@@ -215,6 +251,8 @@ class ChatGptPlan
                 'revision' => (string) Str::uuid(),
                 'credentials' => array_replace($saved, ['use_in_search' => false]),
             ]);
+            $user->newQuery()->whereKey($user->getKey())->where('personal_ai_method', UserAiConnection::CHATGPT_PLAN)
+                ->update(['personal_ai_method' => UserAiConnection::OFF]);
 
             return Arr::only($saved, ['client_id', 'access_token', 'refresh_token', 'expires_at', 'scope', 'id_token', 'model']);
         });
@@ -222,7 +260,7 @@ class ChatGptPlan
 
     public function import(User $user, array $bundle): void
     {
-        abort_unless($this->allows($user), 403);
+        abort_unless($this->allowsLocal($user), 403);
         $clientId = $bundle['client_id'] ?? null;
         $remaining = (int) ($bundle['expires_at'] ?? 0) - now()->timestamp;
         if (! $this->validClientId($clientId) || $remaining <= 0 || ! is_string($bundle['id_token'] ?? null)) {
@@ -243,9 +281,19 @@ class ChatGptPlan
             ->timeout((int) config('personal_ai.timeout_seconds'))->withoutRedirecting()->acceptJson();
     }
 
-    private function tokenRequest(array $parameters): array
+    private function clientRequest(string $mode): PendingRequest
     {
-        $response = $this->request()->asForm()->post(config('chatgpt_plan.token_url'), $parameters + [
+        $request = $this->request();
+        $secret = config('chatgpt_plan.hosted_client_secret');
+
+        return $mode === self::HOSTED && filled($secret)
+            ? $request->withBasicAuth(urlencode(config('chatgpt_plan.hosted_client_id')), urlencode($secret))
+            : $request;
+    }
+
+    private function tokenRequest(array $parameters, string $mode): array
+    {
+        $response = $this->clientRequest($mode)->asForm()->post(config('chatgpt_plan.token_url'), $parameters + [
             'resource' => config('chatgpt_plan.resource'),
         ]);
 
@@ -320,7 +368,7 @@ class ChatGptPlan
     private function save(User $user, array $details, mixed $model): void
     {
         $details['model'] = is_string($model) && isset($details['models'][$model]) ? $model : array_key_first($details['models']);
-        $current = $this->connection($user)?->credentials;
+        $current = $this->storedConnection($user)?->credentials;
         $details['use_in_search'] = ($current['subject'] ?? null) === $details['subject'] && ($current['use_in_search'] ?? false);
         $user->aiConnections()->updateOrCreate(['kind' => UserAiConnection::CHATGPT_PLAN], [
             'revision' => (string) Str::uuid(),
