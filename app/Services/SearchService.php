@@ -8,6 +8,7 @@ use App\Models\ProductSource;
 use App\Models\Store;
 use App\Models\Url;
 use App\Models\UrlResearch;
+use App\Services\Ai\PersonalAiSearch;
 use App\Services\Helpers\IntegrationHelper;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
@@ -42,6 +43,10 @@ class SearchService
     protected ?ProductSource $productSource = null;
 
     private ?Product $additionalStoresProduct = null;
+
+    private ?string $personalAiRevision = null;
+
+    private ?string $personalAiRunId = null;
 
     protected bool $useLaravelLog = false;
 
@@ -98,6 +103,14 @@ class SearchService
     public function forAdditionalStores(?Product $product): self
     {
         $this->additionalStoresProduct = $product;
+
+        return $this;
+    }
+
+    public function withPersonalAi(?string $revision, ?string $runId): self
+    {
+        $this->personalAiRevision = $revision;
+        $this->personalAiRunId = $runId;
 
         return $this;
     }
@@ -190,6 +203,7 @@ class SearchService
             if (! $this->productSource) {
                 $this->searchRelatedQueries();
                 $this->searchWithFallback();
+                $this->searchWithPersonalAi();
             }
 
             $this->logCompletion($searchQuery);
@@ -510,7 +524,34 @@ class SearchService
             ->concat($trackedHosts)->filter()->unique()->count();
     }
 
-    private function searchWithFallback(): void
+    private function searchWithPersonalAi(): void
+    {
+        if ($this->userId === null || $this->personalAiRevision === null || $this->personalAiRunId === null
+            || ! $this->preferences()->uses('searxng') || $this->results->count() >= $this->getMaxPricedResults()
+            || (! IntegrationHelper::isSearchEnabled() && ! SearchFallbackService::canSearch())) {
+            return;
+        }
+
+        $proposal = app(PersonalAiSearch::class)->suggest(
+            $this->userId, $this->personalAiRevision, $this->personalAiRunId, $this->getLookupQuery(),
+        );
+        if ($proposal === null) {
+            $this->log('Personal AI did not return an additional search phrase.');
+
+            return;
+        }
+
+        $this->log('Personal AI suggested an additional search: :query', parameters: ['query' => $proposal]);
+        if (IntegrationHelper::isSearchEnabled()) {
+            $this->verifyAdditionalResults($this->getRawResultsForPage(1, $proposal), (int) config('search_offers.followup_max_candidates'));
+
+            return;
+        }
+
+        $this->searchWithFallback($proposal);
+    }
+
+    private function searchWithFallback(?string $searchPhrase = null): void
     {
         $preferences = $this->preferences();
         $minimumStores = min((int) config('search_offers.followup_min_stores'), $this->getMaxPricedResults());
@@ -518,7 +559,7 @@ class SearchService
             && in_array($lead['reason'], self::OFFER_READ_FAILURES, true));
         $hasEnoughOffers = $this->results->isNotEmpty()
             && (! $hasReadFailure || $this->verifiedStoreCount() >= $minimumStores);
-        if (! $preferences->uses('searxng') || ($hasEnoughOffers && $this->additionalStoresProduct === null)) {
+        if (! $preferences->uses('searxng') || ($searchPhrase === null && $hasEnoughOffers && $this->additionalStoresProduct === null)) {
             return;
         }
 
@@ -528,7 +569,7 @@ class SearchService
             return;
         }
 
-        $query = $this->getLookupQuery();
+        $query = $searchPhrase ?? $this->getLookupQuery();
         $language = $preferences->fallbackLanguage();
         $trackedHosts = $this->additionalStoresProduct?->urls()->pluck('url')
             ->map(fn ($url): string => Url::normalizeHost((string) parse_url((string) $url, PHP_URL_HOST)))->all() ?? [];

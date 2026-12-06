@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Product;
 use App\Models\ProductSource;
+use App\Services\Ai\PersonalAiSearch;
 use App\Services\CurrencyConverter;
 use App\Services\SearchPreferences;
 use App\Services\SearchService;
@@ -13,6 +14,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Str;
 
 class CacheSearchResults implements ShouldBeUnique, ShouldQueue
 {
@@ -53,6 +55,10 @@ class CacheSearchResults implements ShouldBeUnique, ShouldQueue
 
     public array $searchPreferences = [];
 
+    public ?string $personalAiRevision = null;
+
+    public ?string $personalAiRunId = null;
+
     /**
      * Create a new job instance.
      */
@@ -61,6 +67,13 @@ class CacheSearchResults implements ShouldBeUnique, ShouldQueue
         $this->userId = auth()->id();
         $this->productId = $productId;
         $this->searchPreferences = SearchPreferences::forUser($this->userId)->toArray();
+        if ($productSourceId === null && $this->userId !== null) {
+            $connection = app(PersonalAiSearch::class)->active(auth()->user());
+            if ($connection !== null) {
+                $this->personalAiRevision = $connection->revision;
+                $this->personalAiRunId = (string) Str::uuid();
+            }
+        }
     }
 
     /**
@@ -78,6 +91,7 @@ class CacheSearchResults implements ShouldBeUnique, ShouldQueue
 
         $this->searchService = SearchService::new($this->searchQuery)->forUser($this->userId)
             ->forAdditionalStores($product)
+            ->withPersonalAi($this->personalAiRevision, $this->personalAiRunId)
             ->usingPreferences($this->searchPreferences !== [] ? new SearchPreferences($this->searchPreferences) : SearchPreferences::forUser($this->userId));
 
         try {

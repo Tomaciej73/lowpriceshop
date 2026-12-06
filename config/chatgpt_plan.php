@@ -1,0 +1,18 @@
+<?php
+
+return [
+    'enabled' => (bool) env('CHATGPT_PLAN_ENABLED', false),
+    'bind_host' => env('APP_BIND_HOST'),
+    'loopback_url' => env('CHATGPT_PLAN_LOOPBACK_URL'),
+    'host_id_file' => storage_path('app/chatgpt-plan/host-id'),
+    'transfer_key_file' => storage_path('app/chatgpt-plan/transfer-key.enc'),
+    'issuer' => 'https://auth.openai.com',
+    'authorize_url' => 'https://auth.openai.com/api/accounts/authorize',
+    'token_url' => 'https://auth.openai.com/api/accounts/oauth/token',
+    'revoke_url' => 'https://auth.openai.com/api/accounts/oauth/revoke',
+    'jwks_url' => 'https://auth.openai.com/.well-known/jwks.json',
+    'resource' => 'https://api.openai.com/v1',
+    'usage_url' => 'https://chatgpt.com/settings/usage',
+    'authorization_timeout_seconds' => 600,
+    'stream_limit_bytes' => 1_000_000,
+];

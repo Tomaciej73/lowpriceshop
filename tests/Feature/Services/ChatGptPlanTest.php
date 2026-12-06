@@ -1,0 +1,241 @@
+<?php
+
+namespace Tests\Feature\Services;
+
+use App\Enums\Role;
+use App\Models\User;
+use App\Models\UserAiConnection;
+use App\Services\Ai\ChatGptPlan;
+use App\Services\Ai\PersonalAiSearch;
+use Firebase\JWT\JWT;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class ChatGptPlanTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config([
+            'chatgpt_plan.enabled' => true,
+            'chatgpt_plan.bind_host' => '127.0.0.1',
+            'chatgpt_plan.loopback_url' => 'http://127.0.0.1:8080',
+            'chatgpt_plan.host_id_file' => storage_path('framework/testing/chatgpt-'.Str::uuid().'/host-id'),
+        ]);
+        Http::preventStrayRequests();
+    }
+
+    public function test_only_verified_administrators_can_start_sign_in_on_the_loopback_origin(): void
+    {
+        $path = route('personal-ai.plan.connect', absolute: false);
+        $loopback = config('chatgpt_plan.loopback_url').$path;
+        $this->actingAs(User::factory()->create())->post($loopback)->assertForbidden();
+
+        $this->actingAs(User::factory()->admin()->create())
+            ->post('https://public.example.test'.$path)->assertForbidden();
+
+        $response = $this->post($loopback)->assertRedirect();
+        $url = $response->headers->get('Location');
+        $this->assertSame('auth.openai.com', parse_url($url, PHP_URL_HOST));
+        parse_str(parse_url($url, PHP_URL_QUERY), $params);
+        $this->assertSame('dynamic_agent_client', $params['client_id']);
+        $this->assertSame('S256', $params['code_challenge_method']);
+        $this->assertStringContainsString('chatgpt.tokens.use.direct', $params['scope']);
+        $this->assertSame(config('chatgpt_plan.loopback_url').route('personal-ai.plan.callback', absolute: false), $params['redirect_uri']);
+        Http::assertNothingSent();
+    }
+
+    public function test_oauth_callback_checks_state_identity_and_permission_before_saving_the_connection(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->actingAs($admin);
+        $local = config('chatgpt_plan.loopback_url');
+        $connect = $local.route('personal-ai.plan.connect', absolute: false);
+        $callback = $local.route('personal-ai.plan.callback', absolute: false);
+        $this->post($connect)->assertRedirect();
+
+        $this->get($callback.'?code=fixture&state=wrong&client_id=oaiapp_fixture')->assertRedirect();
+        $this->assertFalse($admin->aiConnections()->exists());
+        Http::assertNothingSent();
+
+        $this->post($connect)->assertRedirect();
+        $pending = session('chatgpt-plan.authorization');
+        $this->fakeAuthorization($pending['nonce']);
+        $callbackQuery = '?'.http_build_query(['code' => 'fixture', 'state' => $pending['state'], 'client_id' => 'oaiapp_fixture']);
+        $this->get($callback.$callbackQuery)->assertRedirect();
+
+        $saved = $admin->aiConnections()->sole();
+        $this->assertSame('openai-owner@example.test', $saved->credentials['email']);
+        $this->assertSame(['fixture-model' => 'Fixture model'], $saved->credentials['models']);
+        $this->assertFalse($saved->credentials['use_in_search']);
+        $this->assertNull(session('chatgpt-plan.authorization'));
+    }
+
+    public function test_oauth_callback_does_not_store_a_plan_without_granted_usage_permission(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->actingAs($admin);
+        $local = config('chatgpt_plan.loopback_url');
+        $this->post($local.route('personal-ai.plan.connect', absolute: false))->assertRedirect();
+        $pending = session('chatgpt-plan.authorization');
+        $this->fakeAuthorization($pending['nonce'], 'openid profile email');
+
+        $query = http_build_query(['code' => 'fixture', 'state' => $pending['state'], 'client_id' => 'oaiapp_fixture']);
+        $this->get($local.route('personal-ai.plan.callback', absolute: false).'?'.$query)->assertRedirect();
+        $this->assertFalse($admin->aiConnections()->exists());
+        Http::assertSentCount(1);
+    }
+
+    public function test_plan_refresh_rotates_credentials_once_before_using_the_new_access_token(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $connection = $this->planConnection($admin);
+        $connection->update(['credentials' => array_replace($connection->credentials, ['expires_at' => now()->subSecond()->timestamp])]);
+        Http::fake([
+            config('chatgpt_plan.token_url') => Http::response([
+                'access_token' => 'fixture-next-access', 'refresh_token' => 'fixture-next-refresh',
+                'token_type' => 'Bearer', 'expires_in' => 3600,
+            ]),
+        ]);
+
+        $plan = app(ChatGptPlan::class);
+        $this->assertSame('fixture-next-access', $plan->access($admin, $connection->revision)['access_token']);
+        $this->assertSame('fixture-next-access', $plan->access($admin, $connection->revision)['access_token']);
+        $this->assertSame('fixture-next-refresh', $connection->fresh()->credentials['refresh_token']);
+        Http::assertSentCount(1);
+        Http::assertSent(fn (Request $request): bool => $request['grant_type'] === 'refresh_token'
+            && $request['refresh_token'] === 'fixture-plan-refresh');
+    }
+
+    public function test_plan_inference_is_admin_only_and_uses_the_supported_streaming_contract(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $connection = $this->planConnection($admin);
+        $service = app(PersonalAiSearch::class);
+        $proposal = 'Kiprun Kipcore rozmiar 42';
+        Http::fake([
+            config('chatgpt_plan.resource').'/responses' => Http::response(
+                'data: '.json_encode(['type' => 'response.output_text.delta', 'delta' => json_encode(['query' => $proposal])])."\n\n"
+                ."data: {\"type\":\"response.completed\"}\n\n",
+                headers: ['Content-Type' => 'text/event-stream'],
+            ),
+        ]);
+
+        $regular = User::factory()->create();
+        $this->assertNull($service->suggest($regular->id, $connection->revision, 'regular', 'Kiprun Kipcore 42'));
+        $this->assertSame($proposal, $service->suggest($admin->id, $connection->revision, 'admin', 'Kiprun Kipcore 42'));
+        $this->assertSame($proposal, $service->suggest($admin->id, $connection->revision, 'admin', 'Kiprun Kipcore 42'));
+        Http::assertSentCount(1);
+        Http::assertSent(fn (Request $request): bool => $request->hasHeader('Authorization', 'Bearer fixture-plan-access')
+            && $request['store'] === false && $request['stream'] === true && ! isset($request['max_output_tokens']));
+
+        $admin->forceFill(['role' => Role::User])->save();
+        $this->assertNull($service->suggest($admin->id, $connection->revision, 'demoted', 'Kiprun Kipcore 42'));
+        Http::assertSentCount(1);
+    }
+
+    public function test_a_plan_usage_limit_pauses_requests_without_using_a_paid_key(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $connection = $this->planConnection($admin);
+        $admin->aiConnections()->create([
+            'kind' => UserAiConnection::API_KEY, 'revision' => (string) Str::uuid(),
+            'credentials' => ['provider' => 'openai', 'model' => 'fixture-api-model', 'api_key' => 'fixture-api-key', 'use_in_search' => true],
+        ]);
+        Http::fake([
+            config('chatgpt_plan.resource').'/responses' => Http::response('data: '.json_encode([
+                'type' => 'response.failed',
+                'response' => ['error' => ['code' => 'subscription_sharing_usage_limit_exceeded']],
+            ])."\n\n"),
+        ]);
+
+        $search = app(PersonalAiSearch::class);
+        $this->assertNull($search->suggest($admin->id, $connection->revision, 'limit', 'Kiprun Kipcore 42'));
+        $this->assertTrue($connection->fresh()->credentials['limit_reached']);
+        $this->assertSame($connection->id, $search->active($admin)->id);
+        $this->assertNull($search->suggest($admin->id, $connection->revision, 'paused', 'Kiprun Kipcore 42'));
+        Http::assertSentCount(1);
+    }
+
+    public function test_transfer_export_seals_credentials_and_disables_usage_on_the_sending_installation(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $connection = $this->planConnection($admin);
+        $recipient = sodium_crypto_box_keypair();
+
+        $this->assertSame(0, Artisan::call('cenowiec:chatgpt-plan', [
+            'operation' => 'export',
+            '--recipient' => base64_encode(sodium_crypto_box_publickey($recipient)),
+        ]));
+        $encrypted = trim(Artisan::output());
+        $this->assertStringNotContainsString('fixture-plan-access', $encrypted);
+        $bundle = json_decode(sodium_crypto_box_seal_open(base64_decode($encrypted), $recipient), true);
+        $this->assertSame('fixture-plan-access', $bundle['access_token']);
+        $this->assertFalse($connection->fresh()->credentials['use_in_search']);
+        $this->assertNotSame($connection->revision, $connection->fresh()->revision);
+    }
+
+    public function test_import_revalidates_the_account_and_catalog_without_enabling_paid_usage(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $token = $this->fakeAuthorization('transfer-nonce');
+        app(ChatGptPlan::class)->import($admin, [
+            'client_id' => 'oaiapp_fixture', 'id_token' => $token,
+            'access_token' => 'fixture-plan-access', 'refresh_token' => 'fixture-plan-refresh',
+            'expires_at' => now()->addHour()->timestamp, 'scope' => 'resource.invoke chatgpt.tokens.use.direct',
+        ]);
+
+        $connection = $admin->aiConnections()->sole();
+        $this->assertSame('fixture-owner', $connection->credentials['subject']);
+        $this->assertSame('fixture-model', $connection->credentials['model']);
+        $this->assertFalse($connection->credentials['use_in_search']);
+        $this->assertStringStartsWith('urn:uuid:', file_get_contents(config('chatgpt_plan.host_id_file')));
+        Http::assertSentCount(2);
+    }
+
+    private function fakeAuthorization(string $nonce, string $scope = 'openid profile email resource.invoke chatgpt.tokens.use.direct'): string
+    {
+        $private = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+        $rsa = openssl_pkey_get_details($private)['rsa'];
+        $jwk = ['kty' => 'RSA', 'kid' => 'fixture', 'alg' => 'RS256', 'use' => 'sig',
+            'n' => JWT::urlsafeB64Encode($rsa['n']), 'e' => JWT::urlsafeB64Encode($rsa['e'])];
+        $idToken = JWT::encode([
+            'iss' => config('chatgpt_plan.issuer'), 'aud' => 'oaiapp_fixture', 'sub' => 'fixture-owner',
+            'nonce' => $nonce, 'iat' => time(), 'exp' => time() + 120, 'email' => 'openai-owner@example.test',
+        ], $private, 'RS256', 'fixture');
+
+        Http::fake([
+            config('chatgpt_plan.token_url') => Http::response([
+                'access_token' => 'fixture-plan-access', 'refresh_token' => 'fixture-plan-refresh',
+                'id_token' => $idToken, 'token_type' => 'Bearer', 'expires_in' => 3600, 'scope' => $scope,
+            ]),
+            config('chatgpt_plan.jwks_url') => Http::response(['keys' => [$jwk]]),
+            config('chatgpt_plan.resource').'/models' => Http::response(['models' => [
+                ['slug' => 'fixture-model', 'display_name' => 'Fixture model', 'visibility' => 'list'],
+                ['slug' => 'fixture-hidden', 'display_name' => 'Hidden', 'visibility' => 'hide'],
+            ]]),
+        ]);
+
+        return $idToken;
+    }
+
+    private function planConnection(User $admin): UserAiConnection
+    {
+        return $admin->aiConnections()->create([
+            'kind' => UserAiConnection::CHATGPT_PLAN, 'revision' => (string) Str::uuid(),
+            'credentials' => [
+                'access_token' => 'fixture-plan-access', 'model' => 'fixture-model',
+                'client_id' => 'oaiapp_fixture', 'id_token' => 'fixture-id-token',
+                'refresh_token' => 'fixture-plan-refresh', 'expires_at' => now()->addHour()->timestamp,
+                'scope' => 'resource.invoke chatgpt.tokens.use.direct',
+                'use_in_search' => true,
+            ],
+        ]);
+    }
+}

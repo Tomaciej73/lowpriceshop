@@ -150,6 +150,12 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail, Has
         return $this->role === Role::Admin;
     }
 
+    /** @return HasMany<UserAiConnection, $this> */
+    public function aiConnections(): HasMany
+    {
+        return $this->hasMany(UserAiConnection::class);
+    }
+
     /**
      * All users can access panel.
      */
