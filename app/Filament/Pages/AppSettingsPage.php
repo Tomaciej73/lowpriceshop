@@ -458,12 +458,12 @@ class AppSettingsPage extends SettingsPage
         $target = CurrencyHelper::getCurrency();
 
         return self::makeSection('Currency conversion', __(
-            'Use :currency for price comparisons and alerts across different currencies. Account currency preferences use these exchange rates to display offers.',
+            ':currency is the base for rates and price thresholds. Each account chooses its display currencies in My currencies.',
             ['currency' => $target]
         ), [
             Group::make([
                 Toggle::make('enabled')
-                    ->label(__('Convert prices to :currency', ['currency' => $target]))
+                    ->label(__('Compare prices using :currency', ['currency' => $target]))
                     ->live(),
 
                 Group::make([

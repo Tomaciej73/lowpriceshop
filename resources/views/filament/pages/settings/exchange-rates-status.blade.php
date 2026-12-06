@@ -20,7 +20,7 @@
         </p>
     @else
         <p class="mb-3 text-gray-500 dark:text-gray-400">
-            {{ __('Exchange rates use :currency as a reference for stores, offers and account preferences.', ['currency' => $target]) }}
+            {{ __('Rates from :source use :currency as the base.', ['source' => $converter->provider()->getLabel(), 'currency' => $target]) }}
         </p>
         <div class="overflow-x-auto" tabindex="0" role="region" aria-label="{{ __('Exchange rates in use') }}">
         <table class="w-full text-left">

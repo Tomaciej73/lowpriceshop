@@ -30,9 +30,11 @@
 </tr>
 </table>
 
+@if (! empty($averagePrice))
 <p class="product-subtext">
 {{ __('The average price for this product at :store is', ['store' => $storeName]) }} <strong>{{ $averagePrice }}</strong>
 </p>
+@endif
 
 <div class="product-actions">
 <x-mail::button :url="$buyUrl" color="primary">

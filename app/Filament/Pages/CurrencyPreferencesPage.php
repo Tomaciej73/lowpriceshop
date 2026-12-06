@@ -3,11 +3,13 @@
 namespace App\Filament\Pages;
 
 use App\Models\User;
+use App\Services\CurrencyConverter;
 use App\Services\Helpers\CurrencyHelper;
 use App\Services\Helpers\LocaleHelper;
 use Filament\Forms\Components\Section;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Form;
+use Filament\Forms\Get;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Validation\Rule;
@@ -56,19 +58,23 @@ class CurrencyPreferencesPage extends Page
 
         return $form->statePath('data')->schema([
             Section::make(__('Offer prices'))
-                ->description(__('See offers in your main currency with a second amount in brackets. Offer prices use saved exchange rates when available.'))
+                ->description(__('Use your currencies for offers, price history and alerts. When the main rate is missing, we use the additional currency or the store price.'))
                 ->columns(2)
                 ->schema([
                     Select::make('primary_currency')
                         ->label(__('Main currency'))
                         ->options($currencies)
                         ->searchable()
+                        ->live()
+                        ->helperText(fn (Get $get): ?string => $this->rateHint($get('primary_currency')))
                         ->required()
                         ->rule(Rule::in(array_keys($currencies))),
                     Select::make('secondary_currency')
                         ->label(__('Additional currency'))
                         ->options($currencies)
                         ->searchable()
+                        ->live()
+                        ->helperText(fn (Get $get): ?string => $this->rateHint($get('secondary_currency')))
                         ->placeholder(__('Show one currency'))
                         ->rules(['nullable', 'different:data.primary_currency', Rule::in(array_keys($currencies))]),
                 ]),
@@ -86,6 +92,16 @@ class CurrencyPreferencesPage extends Page
             'secondary_currency' => $values['secondary_currency'] ?? null,
         ])->save();
 
+        CurrencyConverter::new()->requestMissingRates([$user->primary_currency, $user->secondary_currency]);
         Notification::make()->title(__('Currency preferences saved'))->success()->send();
+    }
+
+    private function rateHint(mixed $currency): ?string
+    {
+        $converter = CurrencyConverter::new();
+
+        return is_string($currency) && filled($currency) && $converter->rate($currency) === null
+            ? __('No saved :currency rate from :source.', ['currency' => $currency, 'source' => $converter->provider()->getLabel()])
+            : null;
     }
 }

@@ -27,6 +27,6 @@
             @include('components.prices-column', ['items' => $product->price_cache])
         </div>
 
-        @include('components.price-aggregates', ['aggregates' => $product->price_aggregates, 'trend' => $product->trend])
+        @include('components.price-aggregates', ['aggregates' => $product->formattedPriceAggregates(auth()->user()), 'trend' => $product->trend])
     </div>
 </div>

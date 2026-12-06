@@ -2,7 +2,7 @@
     use App\Dto\ProductCardDto;
 
     /** @var \App\Models\Product $product */
-    $card = ProductCardDto::for($product);
+    $card = ProductCardDto::for($product, auth()->user());
     $latestPrice = $card->latestPrice;
     $modalId = 'compare-'.$product->id.'-'.$placement;
 @endphp
@@ -58,7 +58,7 @@
             <div
                 class="pb-meter"
                 role="img"
-                aria-label="{{ __('Today :price, range :low to :high, average :avg', ['price' => $latestPrice?->getUnitPriceFormatted(), 'low' => $card->low, 'high' => $card->high, 'avg' => $card->avg]) }}"
+                aria-label="{{ __('Today :price, range :low to :high, average :avg', ['price' => $latestPrice?->displayPrice(auth()->user())->text(), 'low' => $card->low, 'high' => $card->high, 'avg' => $card->avg]) }}"
             >
                 <span class="pb-meter__avg" style="left: {{ $card->avgPosition }}%"></span>
                 <span class="pb-meter__dot pb-meter__dot--{{ $card->verdictColour }}" style="left: {{ $card->pricePosition }}%"></span>

@@ -28,7 +28,6 @@ use App\Models\Url;
 use App\Providers\Filament\AdminPanelProvider;
 use App\Rules\PublicHttpUrl;
 use App\Rules\StoreUrl;
-use App\Services\Helpers\CurrencyHelper;
 use Closure;
 use Filament\Forms;
 use Filament\Forms\Components\Hidden;
@@ -296,8 +295,8 @@ class ProductResource extends Resource
                             self::makeSection('Alerts', __('Choose which price or availability changes should trigger an alert. The first reading and unchanged checks do not send notifications.'), [
                                 Forms\Components\Placeholder::make('price_context')
                                     ->label(__('Prices to compare with'))
-                                    ->content(fn (?Product $record): ?string => $record ? ProductPageDto::alertPriceContext($record) : null)
-                                    ->visible(fn (?Product $record): bool => $record !== null && ProductPageDto::alertPriceContext($record) !== null)
+                                    ->content(fn (?Product $record): ?string => $record ? ProductPageDto::alertPriceContext($record, auth()->user()) : null)
+                                    ->visible(fn (?Product $record): bool => $record !== null && ProductPageDto::alertPriceContext($record, auth()->user()) !== null)
                                     ->columnSpanFull(),
 
                                 TextInput::make('notify_price')
@@ -306,7 +305,7 @@ class ProductResource extends Resource
                                     ->nullable()
                                     ->numeric()
                                     ->minValue(0)
-                                    ->prefix(CurrencyHelper::getSymbol())
+                                    ->prefix(fn (Pages\EditProduct $livewire): string => $livewire->priceInputCurrency())
                                     ->hintIcon(Icons::Help->value, __('Notify you when the price is at or below this amount')),
 
                                 TextInput::make('notify_percent')
@@ -378,7 +377,7 @@ class ProductResource extends Resource
                                     ->nullable()
                                     ->numeric()
                                     ->minValue(0)
-                                    ->prefix(CurrencyHelper::getSymbol())
+                                    ->prefix(fn (Pages\EditProduct $livewire): string => $livewire->priceInputCurrency())
                                     ->hintIcon(Icons::Help->value, __('Leave empty for no lower limit. Compares the price you pay for the pack')),
 
                                 TextInput::make('ignore_price_above')
@@ -386,7 +385,7 @@ class ProductResource extends Resource
                                     ->nullable()
                                     ->numeric()
                                     ->minValue(0)
-                                    ->prefix(CurrencyHelper::getSymbol())
+                                    ->prefix(fn (Pages\EditProduct $livewire): string => $livewire->priceInputCurrency())
                                     ->rule(fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
                                         $below = $get('ignore_price_below');
                                         if (filled($value) && filled($below) && (float) $value <= (float) $below) {

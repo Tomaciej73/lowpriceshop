@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Product;
 use App\Models\ProductSource;
+use App\Services\CurrencyConverter;
 use App\Services\SearchService;
 use App\Services\SearchPreferences;
 use Exception;
@@ -89,6 +90,8 @@ class CacheSearchResults implements ShouldQueue, ShouldBeUnique
             $this->searchService
                 ->log('Job dispatched')
                 ->build($this->searchQuery);
+            CurrencyConverter::new()->requestMissingRates($this->searchService->getResults()->pluck('price_currency')
+                ->concat(collect($this->searchService->getCachedLeads())->pluck('currency')));
         } catch (Exception $e) {
             logger()->error('Nie udało się zapisać wyników wyszukiwania w pamięci podręcznej', [
                 'query' => $this->searchQuery,

@@ -11,7 +11,6 @@ use App\Enums\Trend;
 use App\Events\NotifyPriceChangeEvent;
 use App\Filament\Actions\BaseAction;
 use App\Services\CurrencyConverter;
-use App\Services\Helpers\CurrencyHelper;
 use App\Services\Helpers\SettingsHelper;
 use App\Services\Insights\ProductInsights;
 use App\Services\ProductListSegments;
@@ -250,13 +249,18 @@ class Product extends Model
      * when it is in the range. The price is the price paid for the pack.
      *
      * The range is in the default currency, like the target price. A price in
-     * another currency ($currency) is converted first when conversion is on.
+     * another currency is compared only once its value in the base is known.
      */
     public function priceOutsideRange(float $price, ?string $currency = null): ?CheckFailureReason
     {
+        if ($this->ignore_price_below === null && $this->ignore_price_above === null) {
+            return null;
+        }
         $converter = CurrencyConverter::new();
-        if ($converter->shouldConvert($currency)) {
-            $price = $converter->convert($price, (string) $currency) ?? $price;
+        $base = $converter->targetCurrency();
+        $price = $converter->convertBetween($price, $currency ?? $base, $base);
+        if ($price === null) {
+            return null;
         }
 
         if ($this->ignore_price_below !== null && $price < $this->ignore_price_below) {
@@ -322,6 +326,7 @@ class Product extends Model
     /**
      * Product has many urls.
      */
+    /** @return HasMany<Url, $this> */
     public function urls(): HasMany
     {
         return $this->hasMany(Url::class)->orderBy('urls.id');
@@ -501,28 +506,23 @@ class Product extends Model
      */
     public function priceAggregates(): Attribute
     {
-        return Attribute::make(
-            get: function (): Collection {
-                // Read currencies from the price cache to avoid a query per URL.
-                $priceCache = collect($this->price_cache ?? []);
+        return Attribute::make(get: fn (): Collection => $this->formattedPriceAggregates());
+    }
 
-                // Price histories contain amounts without currency conversion.
-                if ($priceCache->pluck('currency')->filter()->unique()->count() > 1) {
-                    return collect();
-                }
+    public function formattedPriceAggregates(?User $viewer = null): Collection
+    {
+        $priceCache = collect($this->price_cache ?? []);
+        if ($priceCache->pluck('currency')->filter()->unique()->count() > 1) {
+            return collect();
+        }
 
-                $first = $priceCache->first(fn (array $entry): bool => ! empty($entry['currency']));
-                $locale = $first['locale'] ?? null;
-                $currency = $first['currency'] ?? null;
+        $first = $priceCache->first(fn (array $entry): bool => ! empty($entry['currency']));
+        $converter = CurrencyConverter::new();
 
-                return collect(['max', 'avg', 'min'])
-                    ->mapWithKeys(fn ($method) => [$method => $this->getPriceCacheAggregate($method)])
-                    ->filter(fn ($value) => $value > 0)
-                    ->mapWithKeys(fn ($value, $method) => [
-                        $method => CurrencyHelper::toString($value, locale: $locale, iso: $currency),
-                    ]);
-            }
-        );
+        return collect(['max', 'avg', 'min'])
+            ->mapWithKeys(fn (string $method): array => [$method => $this->getPriceCacheAggregate($method)])
+            ->filter(fn (float $value): bool => $value > 0)
+            ->map(fn (float $value): string => $converter->formatAmount($value, $first['currency'] ?? null, $viewer, $first['locale'] ?? null));
     }
 
     /**
@@ -1129,18 +1129,19 @@ class Product extends Model
         ]);
     }
 
-    public function shouldNotifyOnPrice(Price $price): bool
+    public function shouldNotifyOnPrice(Price $price, ?string $currency = null): bool
     {
-        // Compare in the default currency, as the target is entered in it.
         $converter = CurrencyConverter::new();
-        $priceValue = $converter->convertPrice($price);
-
-        // Check if price is less than notify price.
-        if (! empty($this->notify_price) && $priceValue <= (float) $this->notify_price) {
-            return true;
+        if (! empty($this->notify_price)) {
+            $base = $converter->targetCurrency();
+            $amount = $converter->convertBetween((float) $price->price, $currency ?? $price->store->currency ?? $base, $base, $price->created_at);
+            if ($amount !== null && $amount <= (float) $this->notify_price) {
+                return true;
+            }
         }
 
         if (! empty($this->notify_percent)) {
+            $priceValue = $converter->convertPrice($price);
             // Get first price. Keep it, because each listing check needs it.
             if ($this->firstPriceMemo === null) {
                 /** @var ?Price $oldest */

@@ -7,7 +7,7 @@ use App\Filament\Resources\ProductResource;
 use App\Filament\Resources\ProductResource\Actions\TestNotificationAction;
 use App\Filament\Traits\HasLoadingMessage;
 use App\Models\Product;
-use App\Services\Helpers\CurrencyHelper;
+use App\Services\CurrencyConverter;
 use Filament\Actions\Action;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
@@ -15,7 +15,6 @@ use Filament\Forms\Concerns\InteractsWithForms;
 use Filament\Forms\Contracts\HasForms;
 use Filament\Widgets\Widget;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Number;
 use Illuminate\Support\Str;
 
 /**
@@ -91,11 +90,8 @@ class ProductNotifications extends Widget implements HasActions, HasForms
         $trimmed = self::trimNumber($price);
         $decimals = str_contains($trimmed, '.') ? strlen(Str::after($trimmed, '.')) : 0;
 
-        if ($decimals <= 2) {
-            return CurrencyHelper::toString($price);
-        }
-
-        return (string) Number::currency($price, CurrencyHelper::getCurrency(), CurrencyHelper::getLocale(), precision: $decimals);
+        $converter = CurrencyConverter::new();
+        return $converter->formatAmount($price, $converter->targetCurrency(), auth()->user(), precision: $decimals);
     }
 
     /**

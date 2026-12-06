@@ -7,6 +7,7 @@ use App\Enums\ExchangeRateProvider;
 use App\Models\ExchangeRate;
 use App\Models\Product;
 use App\Models\Url;
+use App\Models\User;
 use App\Services\ExchangeRates\FrankfurterRateSource;
 use App\Services\Helpers\ScheduleHelper;
 use Illuminate\Console\Scheduling\Event;
@@ -47,7 +48,7 @@ class FetchExchangeRatesTest extends TestCase
     public function test_it_fetches_rates_and_rebuilds_price_caches(): void
     {
         $this->enableCurrencyConversion();
-        $url = Url::factory()->for($this->storeInCurrency('USD'))->for(Product::factory())->create();
+        $url = Url::factory()->for($this->storeInCurrency('USD'))->for(Product::factory()->for(User::factory()->createQuietly()))->create();
         $url->prices()->create(['price' => 100, 'store_id' => $url->store_id]);
         $this->assertSame(100.0, (float) $url->product->refresh()->current_price);
 
@@ -64,7 +65,7 @@ class FetchExchangeRatesTest extends TestCase
     public function test_it_rebuilds_price_caches_when_only_an_existing_rate_changed(): void
     {
         $this->enableCurrencyConversion();
-        $url = Url::factory()->for($this->storeInCurrency('USD'))->for(Product::factory())->create();
+        $url = Url::factory()->for($this->storeInCurrency('USD'))->for(Product::factory()->for(User::factory()->createQuietly()))->create();
         $this->addExchangeRate(now()->toDateString(), 1.4);
         $url->prices()->create(['price' => 100, 'store_id' => $url->store_id]);
         $this->assertSame(140.0, (float) $url->product->refresh()->current_price);

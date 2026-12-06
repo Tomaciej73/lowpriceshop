@@ -3,7 +3,8 @@
 namespace App\Dto;
 
 use App\Models\Product;
-use App\Services\Helpers\CurrencyHelper;
+use App\Models\User;
+use App\Services\CurrencyConverter;
 use App\Services\Insights\DailyBestSeriesBuilder;
 use App\Services\Insights\ListingHistoriesBuilder;
 use App\Services\Insights\ProductInsights;
@@ -62,19 +63,19 @@ class ProductPageDto
         return $this->mixedCurrencies || ($this->verdictCurrency !== null && $row['currency'] !== $this->verdictCurrency);
     }
 
-    public static function fromProduct(Product $product): self
+    public static function fromProduct(Product $product, ?User $viewer = null): self
     {
-        $card = ProductCardDto::fromProduct($product);
+        $card = ProductCardDto::for($product, $viewer);
         $prices = $product->getPriceCache();
         $insights = ProductInsights::for($product);
         $latest = $card->latestPrice;
-        $money = fn (float $value): string => CurrencyHelper::toString($value, locale: $latest?->getLocale(), iso: $latest?->getCurrency());
+        $converter = CurrencyConverter::new();
 
         $stats = $insights->stats;
         $lowestEver = $card->low && $stats->lowestDate
             ? ['price' => $stats->lowest, 'store' => $stats->lowestStore, 'date' => $stats->lowestDate]
             : null;
-        $rows = $prices->map(fn (PriceCacheDto $cache): array => self::listingRow($cache, $money));
+        $rows = $prices->map(self::listingRow(...));
 
         // Without currency conversion, listings in different currencies are not
         // ranked. Out-of-stock listings in another currency do not count.
@@ -85,9 +86,11 @@ class ProductPageDto
             card: $card,
             headline: self::headline($card->verdictTone, $latest?->getStoreName(), $mixedCurrencies),
             lowestEver: $lowestEver,
-            lowestEverPrice: $lowestEver ? $money($lowestEver['price']) : null,
+            lowestEverPrice: $lowestEver
+                ? $converter->formatAmount($lowestEver['price'], $latest?->getCurrency(), $viewer, $latest?->getLocale(), $lowestEver['date'])
+                : null,
             // The marker uses the meter's range, which leaves out unusual days.
-            target: self::target($product, $money, $card->low ? $card->rangeLow : 0.0, $card->low ? $card->rangeHigh : 0.0),
+            target: self::target($product, $viewer, $card->rangeLow, $card->rangeHigh, $verdictCurrency),
             inStock: $rows->reject(fn (array $row): bool => $row['cache']->isUnavailable())->values()->all(),
             outOfStock: $rows->filter(fn (array $row): bool => $row['cache']->isUnavailable())->values()->all(),
             // The meter leaves out unusual readings. When the lowest one is among them, the tile says so.
@@ -103,7 +106,7 @@ class ProductPageDto
      * price you pay, so both are pack prices. The low leaves out unusual
      * readings, as the price meter does.
      */
-    public static function alertPriceContext(Product $product): ?string
+    public static function alertPriceContext(Product $product, ?User $viewer = null): ?string
     {
         $prices = $product->getPriceCache();
 
@@ -113,25 +116,28 @@ class ProductPageDto
 
         $cheapest = $product->cheapestInStockListing();
         $format = $cheapest ?? $prices->first();
-        $money = fn (float $value): string => CurrencyHelper::toString($value, locale: $format->getLocale(), iso: $format->getCurrency());
+        $converter = CurrencyConverter::new();
 
         $since = now()->subYear()->toDateString();
         $days = (new DailyBestSeriesBuilder)
             ->fromListings((new ListingHistoriesBuilder)->build($product, 'price'), dropOutliers: false)
-            ->filter(fn (float $value, string $date): bool => $date >= $since && $value > 0)
-            ->values()
-            ->all();
+            ->filter(fn (float $value, string $date): bool => $date >= $since && $value > 0);
 
         $parts = [];
 
         if ($cheapest !== null) {
-            $parts[] = __('Cheapest in stock today: :price at :store', ['price' => $cheapest->getPriceFormatted(), 'store' => $cheapest->getStoreName()]);
+            $parts[] = __('Cheapest in stock today: :price at :store', [
+                'price' => $viewer?->primary_currency === null ? $cheapest->getPriceFormatted() : $cheapest->displayPrice($viewer, unit: false)->text(),
+                'store' => $cheapest->getStoreName(),
+            ]);
         }
 
         // Without one currency, the daily lows mix amounts in different currencies.
-        if ($days !== [] && PriceCacheDto::verdictCurrency($prices) !== null) {
-            [$low] = ProductCardDto::meterRange($days, min($days), max($days), $cheapest?->getPrice() ?? 0.0);
-            $parts[] = __('12-month low: :price', ['price' => $money($low)]);
+        if ($days->isNotEmpty() && PriceCacheDto::verdictCurrency($prices) !== null) {
+            [$low] = ProductCardDto::meterRange($days->values()->all(), $days->min(), $days->max(), $cheapest?->getPrice() ?? 0.0);
+            $parts[] = __('12-month low: :price', [
+                'price' => $converter->formatAmount($low, $format->getCurrency(), $viewer, $format->getLocale(), $days->search($low) ?: null),
+            ]);
         }
 
         return $parts === [] ? null : implode(' · ', $parts);
@@ -161,10 +167,9 @@ class ProductPageDto
      * prices. The meter shows unit prices, so the target marker shows only when
      * that listing is a single item.
      *
-     * @param  callable(float): string  $money
      * @return ?array{price: string, note: string, position: ?float, reached: bool}
      */
-    private static function target(Product $product, callable $money, float $low, float $high): ?array
+    private static function target(Product $product, ?User $viewer, float $low, float $high, ?string $verdictCurrency): ?array
     {
         $target = (float) ($product->notify_price ?? 0);
 
@@ -172,29 +177,33 @@ class ProductPageDto
             return null;
         }
 
+        $converter = CurrencyConverter::new();
+        $base = $converter->targetCurrency();
+        $money = fn (float $value): string => $converter->formatAmount($value, $base, $viewer);
         $cheapest = $product->cheapestInStockListing();
-        $current = $cheapest?->getPrice() ?? 0.0;
+        $current = $cheapest === null ? null : $converter->convertBetween($cheapest->getPrice(), $cheapest->getCurrency(), $base, $cheapest->getLastScrapeDate());
         $reached = $current > 0 && $current <= $target;
-        $onMeter = $high > 0 && $cheapest !== null && ! $cheapest->hasPriceFactor();
+        $meterTarget = $verdictCurrency === null ? null : $converter->convertBetween($target, $base, $verdictCurrency);
+        $onMeter = $high > 0 && $cheapest !== null && ! $cheapest->hasPriceFactor() && $meterTarget !== null;
 
         return [
             'price' => $money($target),
             'note' => match (true) {
-                $reached && $cheapest->hasPriceFactor() => __('Reached at :store (:price pack)', ['store' => $cheapest->getStoreName(), 'price' => $cheapest->getPriceFormatted()]),
+                $reached && $cheapest->hasPriceFactor() => __('Reached at :store (:price pack)', ['store' => $cheapest->getStoreName(), 'price' => $viewer?->primary_currency === null ? $cheapest->getPriceFormatted() : $cheapest->displayPrice($viewer, unit: false)->text()]),
                 $reached => __('Reached at :store', ['store' => $cheapest->getStoreName()]),
+                $cheapest !== null && $current === null => __('No exchange rate for :from to :to', ['from' => $cheapest->getCurrency(), 'to' => $base]),
                 $current <= 0 => __('No listing in stock'),
                 default => __(':amount away', ['amount' => $money($current - $target)]),
             },
-            'position' => $onMeter ? ProductCardDto::meterPosition($target, $low, $high) : null,
+            'position' => $onMeter ? ProductCardDto::meterPosition($meterTarget, $low, $high) : null,
             'reached' => $reached,
         ];
     }
 
     /**
-     * @param  callable(float): string  $money
      * @return ListingRow
      */
-    private static function listingRow(PriceCacheDto $cache, callable $money): array
+    private static function listingRow(PriceCacheDto $cache): array
     {
         $history = $cache->getHistory(PHP_INT_MAX);
         $since30 = now()->subDays(30)->toDateString();

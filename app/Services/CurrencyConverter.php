@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Dto\OfferPriceDisplay;
 use App\Enums\ExchangeRateProvider;
 use App\Exceptions\ExchangeRateException;
+use App\Jobs\SyncMissingExchangeRate;
 use App\Models\ExchangeRate;
 use App\Models\Price;
 use App\Models\Store;
@@ -21,6 +22,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Number;
 use Symfony\Component\Intl\Currencies;
 
 /**
@@ -328,6 +330,7 @@ class CurrencyConverter
         ?string $currency,
         ?string $locale = null,
         CarbonInterface|string|null $date = null,
+        ?int $precision = null,
     ): ?OfferPriceDisplay {
         if ($viewer?->primary_currency === null) {
             return null;
@@ -337,27 +340,45 @@ class CurrencyConverter
         $primaryCurrency = $viewer->primary_currency;
         $secondaryCurrency = $viewer->secondary_currency;
         $primaryAmount = $this->convertBetween($amount, $source, $primaryCurrency, $date);
-        $displayedCurrency = $primaryAmount === null ? $source : $primaryCurrency;
-        $original = CurrencyHelper::toString($amount, locale: $locale, iso: $source);
-        $primary = $primaryAmount === null
-            ? $original
-            : CurrencyHelper::toString($primaryAmount, locale: $viewer->preferredLocale(), iso: $primaryCurrency);
-
-        $secondaryAmount = $secondaryCurrency === null || $secondaryCurrency === $displayedCurrency
+        $original = $this->formatCurrency($amount, $source, $locale, $precision);
+        $secondaryAmount = $secondaryCurrency === null || $secondaryCurrency === $primaryCurrency
             ? null
             : $this->convertBetween($amount, $source, $secondaryCurrency, $date);
-        $secondary = $secondaryAmount === null
-            ? null
-            : CurrencyHelper::toString($secondaryAmount, locale: $viewer->preferredLocale(), iso: $secondaryCurrency);
-        $hint = $displayedCurrency !== $source && ($secondary === null || $secondaryCurrency !== $source)
-            ? __('The store price is :price', ['price' => $original])
-            : null;
 
-        return new OfferPriceDisplay($primary, $secondary, $hint);
+        $format = fn (float $value, string $iso): string => $this->formatCurrency($value, $iso, $viewer->preferredLocale(), $precision);
+        if ($primaryAmount === null) {
+            $hint = __('No exchange rate for :from to :to', ['from' => $source, 'to' => $primaryCurrency]);
+            if ($secondaryAmount !== null && $secondaryCurrency !== $source) {
+                return new OfferPriceDisplay($format($secondaryAmount, $secondaryCurrency), hint: $hint.' · '.__('The store price is :price', ['price' => $original]), currency: $secondaryCurrency);
+            }
+
+            return new OfferPriceDisplay($original, hint: $hint, currency: $source);
+        }
+
+        return new OfferPriceDisplay(
+            $format($primaryAmount, $primaryCurrency),
+            $secondaryAmount === null ? null : $format($secondaryAmount, $secondaryCurrency),
+            $primaryCurrency !== $source && ($secondaryAmount === null || $secondaryCurrency !== $source)
+                ? __('The store price is :price', ['price' => $original])
+                : null,
+            $primaryCurrency,
+        );
+    }
+
+    /** Format a monetary amount whose currency is already known, such as a statistic. */
+    public function formatAmount(float $amount, ?string $currency, ?User $viewer = null, ?string $locale = null, CarbonInterface|string|null $date = null, ?int $precision = null): string
+    {
+        return $this->formatForAccount($viewer, $amount, $currency, $locale, $date, $precision)?->text()
+            ?? $this->formatCurrency($amount, $currency ?? $this->targetCurrency(), $locale, $precision);
+    }
+
+    private function formatCurrency(float $amount, string $currency, ?string $locale, ?int $precision): string
+    {
+        return Number::currency($amount, in: $currency, locale: $locale ?? $this->targetLocale(), precision: max($precision ?? 0, Currencies::getFractionDigits($currency)));
     }
 
     /** Convert between two currencies using their rates on the same price date. */
-    private function convertBetween(float $amount, string $source, string $destination, CarbonInterface|string|null $date): ?float
+    public function convertBetween(float $amount, string $source, string $destination, CarbonInterface|string|null $date = null): ?float
     {
         if ($source === $destination) {
             return $amount;
@@ -369,6 +390,19 @@ class CurrencyConverter
         return $sourceRate !== null && $destinationRate > 0
             ? $amount * $sourceRate / $destinationRate
             : null;
+    }
+
+    /** Choose a single currency for a chart, form or comparison. */
+    public function comparisonCurrency(?User $viewer, iterable $sources): ?string
+    {
+        $currencies = collect($sources)->filter()->unique()->values();
+        foreach (array_filter([$viewer?->primary_currency, $viewer?->secondary_currency]) as $candidate) {
+            if ($currencies->every(fn (string $iso): bool => $this->convertBetween(1, $iso, $candidate) !== null)) {
+                return $candidate;
+            }
+        }
+
+        return $currencies->count() === 1 ? $currencies->first() : null;
     }
 
     public function formatEquivalent(float $amount, ?string $currency, CarbonInterface|string|null $date = null): ?string
@@ -405,6 +439,26 @@ class CurrencyConverter
     public function neededCurrencies(): array
     {
         return $this->storesByCurrencyInUse()->keys()->all();
+    }
+
+    /** Queue missing data outside the request that saves preferences or displays a result. */
+    public function requestMissingRates(iterable $currencies): void
+    {
+        $provider = $this->provider();
+        if (! $provider->isRemote() || ! $this->needsRates()) {
+            return;
+        }
+
+        $base = $this->targetCurrency();
+        foreach (collect($currencies)->filter()->unique() as $currency) {
+            if (! Currencies::exists($currency) || $this->rate($currency) !== null) {
+                continue;
+            }
+            $last = Cache::get($this->syncStatusKey($provider, $currency, $base).':checked_at');
+            if ($last === null || Carbon::parse($last)->lte(now()->subSeconds((int) config('exchange_rates.missing_rate_retry_seconds')))) {
+                SyncMissingExchangeRate::dispatch($currency, $base, $provider)->afterCommit();
+            }
+        }
     }
 
     /** Currencies with offers can need rates before they have a registered store. */
@@ -451,7 +505,7 @@ class CurrencyConverter
      *
      * @return array<string, array{added: int, changed: int, error: ?string}> keyed by currency
      */
-    public function syncRates(?CarbonInterface $today = null): array
+    public function syncRates(?CarbonInterface $today = null, ?array $onlyCurrencies = null): array
     {
         // Read the settings as saved now.
         $this->settings = null;
@@ -467,7 +521,8 @@ class CurrencyConverter
         $source = $this->rateSource($provider);
         $results = [];
 
-        foreach ($this->neededCurrencies() as $currency) {
+        $currencies = $this->neededCurrencies();
+        foreach ($onlyCurrencies === null ? $currencies : array_intersect($currencies, $onlyCurrencies) as $currency) {
             $stored = ExchangeRate::query()
                 ->where('source', $provider->value)
                 ->where('base_currency', $currency)
@@ -487,6 +542,9 @@ class CurrencyConverter
 
             try {
                 $rates = $source->fetch($currency, $target, $start, $today);
+                if ($rates === [] && $last === null) {
+                    throw new ExchangeRateException(__('No exchange rate for :from to :to', ['from' => $currency, 'to' => $target]));
+                }
                 $results[$currency] = [...$this->storeRates($provider, $currency, $target, $rates), 'error' => null];
             } catch (ExchangeRateException $e) {
                 Log::warning('Nie udało się pobrać kursów walut', ['currency' => $currency, 'error' => $e->getMessage()]);

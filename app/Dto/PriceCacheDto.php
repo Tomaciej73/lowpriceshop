@@ -307,14 +307,15 @@ class PriceCacheDto
         return collect($this->history)->reverse()->take($count)->reverse();
     }
 
-    public function getAggregateFormatted(): array
+    public function getAggregateFormatted(?User $viewer = null): array
     {
         $history = $this->getHistory();
+        $converter = CurrencyConverter::new();
 
         return [
-            'avg' => CurrencyHelper::toString($history->avg(), locale: $this->locale, iso: $this->currency),
-            'min' => CurrencyHelper::toString($history->min(), locale: $this->locale, iso: $this->currency),
-            'max' => CurrencyHelper::toString($history->max(), locale: $this->locale, iso: $this->currency),
+            'avg' => $converter->formatAmount((float) $history->avg(), $this->currency, $viewer, $this->locale),
+            'min' => $converter->formatAmount((float) $history->min(), $this->currency, $viewer, $this->locale, $history->search($history->min()) ?: null),
+            'max' => $converter->formatAmount((float) $history->max(), $this->currency, $viewer, $this->locale, $history->search($history->max()) ?: null),
         ];
     }
 
@@ -484,7 +485,8 @@ class PriceCacheDto
 
         return $product->shouldNotifyOnPrice(new Price([
             'price' => $this->getPrice(),
-        ]));
+            'created_at' => $this->lastScrapeDate,
+        ]), $this->currency);
     }
 
     public static function fromArray(array $data): self

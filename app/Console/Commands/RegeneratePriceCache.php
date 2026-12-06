@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Product;
+use App\Models\Store;
 use App\Services\CurrencyConverter;
 use Illuminate\Console\Command;
 
@@ -13,7 +14,7 @@ class RegeneratePriceCache extends Command
     /**
      * The name and signature of the console command.
      */
-    protected $signature = self::COMMAND;
+    protected $signature = self::COMMAND.' {--currency= : Waluta sklepu, którego ceny przeliczyć}';
 
     /**
      * The console command description.
@@ -28,14 +29,22 @@ class RegeneratePriceCache extends Command
         // Convert with the settings and rates as saved now.
         CurrencyConverter::new()->flush();
 
-        Product::all()
-            ->each(fn (Product $product) => $this->components->task(
+        $products = Product::query();
+        if (filled($currency = $this->option('currency'))) {
+            $stores = Store::query()->get()->filter(fn (Store $store): bool => $store->currency === $currency)->modelKeys();
+            $products->where(fn ($query) => $query
+                ->whereHas('urls', fn ($urls) => $urls->whereIn('store_id', $stores))
+                ->orWhereHas('prices', fn ($prices) => $prices->whereIn('prices.store_id', $stores)));
+        }
+
+        $products->eachById(
+            fn (Product $product) => $this->components->task(
                 '(ID: '.$product->getKey().') '.$product->title_short,
                 fn () => tap($product, function (Product $product): void {
                     $product->updatePriceCache();
                     $product->updateInsightsCache();
-                }))
-            );
+                })),
+        );
 
         return self::SUCCESS;
     }

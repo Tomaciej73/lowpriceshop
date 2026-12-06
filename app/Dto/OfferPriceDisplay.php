@@ -8,6 +8,7 @@ final readonly class OfferPriceDisplay
         public string $primary,
         public ?string $secondary = null,
         public ?string $hint = null,
+        public ?string $currency = null,
     ) {}
 
     public function text(): string

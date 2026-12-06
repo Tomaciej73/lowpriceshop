@@ -7,6 +7,7 @@ use App\Filament\Pages\AppSettingsPage;
 use App\Jobs\RegeneratePriceCache;
 use App\Jobs\UpdateCurrencyConversionJob;
 use App\Models\ExchangeRate;
+use App\Models\Product;
 use App\Models\Url;
 use App\Models\User;
 use App\Services\CurrencyConverter;
@@ -28,7 +29,7 @@ class AppSettingsCurrencyConversionTest extends TestCase
     {
         parent::setUp();
 
-        $this->actingAs(User::factory()->admin()->create());
+        $this->actingAs(User::factory()->admin()->createQuietly());
         Queue::fake();
     }
 
@@ -37,7 +38,7 @@ class AppSettingsCurrencyConversionTest extends TestCase
         Livewire::test(AppSettingsPage::class)
             ->assertSee('Currency conversion')
             ->assertFormSet(['currency_conversion.enabled' => false])
-            ->assertFormFieldIsHidden('currency_conversion.provider');
+            ->assertFormFieldIsVisible('currency_conversion.provider');
     }
 
     public function test_enabling_conversion_queues_a_rebuild(): void
@@ -195,7 +196,7 @@ class AppSettingsCurrencyConversionTest extends TestCase
     public function test_fetch_rates_now_stores_rates_and_rebuilds_caches(): void
     {
         $this->enableCurrencyConversion();
-        Url::factory()->for($this->storeInCurrency('USD'))->create();
+        Url::factory()->for($this->storeInCurrency('USD'))->for(Product::factory()->for(auth()->user()))->create();
         Http::fake([
             FrankfurterRateSource::BASE_URL.'/*' => Http::response(['rates' => [now()->toDateString() => ['CAD' => 1.43]]]),
         ]);
@@ -241,6 +242,6 @@ class AppSettingsCurrencyConversionTest extends TestCase
             ->assertSee('2026-12-03 12:00:00')
             ->assertSee(__('Automatic checks: :schedule.', ['schedule' => \App\Services\Helpers\ScheduleHelper::parseCronExpression(config('exchange_rates.refresh_schedule'))]))
             ->assertSee(__('Stored daily rates is the number of dates in the rate history, not the refresh interval. Prices older than the history use the oldest available rate.'));
-        $this->assertSame(5, CurrencyConverter::new()->status()[0]['days']);
+        $this->assertSame(5, collect(CurrencyConverter::new()->status())->firstWhere('currency', 'INR')['days']);
     }
 }

@@ -7,6 +7,7 @@ use App\Models\Price;
 use App\Models\Product;
 use App\Models\Url;
 use App\Models\User;
+use App\Services\CurrencyConverter;
 use App\Services\PriceHistoryCleanup;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
@@ -35,7 +36,6 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Number;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
@@ -138,6 +138,7 @@ class PriceHistoryTable extends Widget implements HasForms, HasTable
             DatePicker::make('until')->label(__('Through date'))->native(false)->live()
                 ->visible(fn (Get $get): bool => $get('range') === 'custom'),
             TextInput::make('min_price')->label(__('Minimum recorded price'))->numeric()->minValue(0)->live(debounce: 600)
+                ->helperText(__('Filter by the amount recorded in the store currency.'))
                 ->suffix(fn (Get $get): string => $this->listingCurrency($get('listing_id'))),
             TextInput::make('max_price')->label(__('Maximum recorded price'))->numeric()->minValue(0)->live(debounce: 600)
                 ->suffix(fn (Get $get): string => $this->listingCurrency($get('listing_id'))),
@@ -202,7 +203,7 @@ class PriceHistoryTable extends Widget implements HasForms, HasTable
                 TextColumn::make('created_at')->label(__('Time'))->dateTime('H:i')->tooltip(fn (Price $record): string => $record->created_at->locale(app()->getLocale())->translatedFormat('j M Y H:i:s')),
                 TextColumn::make('store.name')->label(__('Store'))->wrap()->placeholder(__('Unknown store')),
                 TextColumn::make('url.url')->label(__('Listing'))->limit(45)->tooltip(fn (Price $record): ?string => $record->url?->url)->wrap(),
-                TextColumn::make('store.currency')->label(__('Currency'))->placeholder(__('Unknown')),
+                TextColumn::make('store.currency')->label(__('Store currency'))->placeholder(__('Unknown')),
                 TextColumn::make('price')->label(__('Recorded price'))->alignEnd()->extraAttributes(['class' => 'tabular-nums'])
                     ->formatStateUsing(fn (Price $record): string => $this->formatPrice($record, 'price')),
                 TextColumn::make('change')->label(__('Change'))->alignEnd()
@@ -368,7 +369,7 @@ class PriceHistoryTable extends Widget implements HasForms, HasTable
     {
         $sign = $change > 0 ? '+' : ($change < 0 ? '−' : '');
         $amount = $price->store
-            ? Number::currency(abs($change), in: $price->store->currency, locale: $price->store->locale)
+            ? $this->formatAmount($price, abs($change))
             : (string) abs($change);
 
         return $sign.$amount;
@@ -411,7 +412,12 @@ class PriceHistoryTable extends Widget implements HasForms, HasTable
             return (string) $price->{$field};
         }
 
-        return Number::currency((float) $price->{$field}, in: $price->store->currency, locale: $price->store->locale);
+        return $this->formatAmount($price, (float) $price->{$field});
+    }
+
+    protected function formatAmount(Price $price, float $amount): string
+    {
+        return CurrencyConverter::new()->formatAmount($amount, $price->store?->currency, auth()->user(), $price->store?->locale, $price->created_at);
     }
 
     /** @param array<int, int|string> $ids */

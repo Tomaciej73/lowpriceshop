@@ -88,7 +88,7 @@ class UrlsTableWidget extends BaseWidget
                         ->color('gray'),
                     Tables\Columns\TextColumn::make('last_price')
                         ->label(__('Price'))
-                        ->getStateUsing(fn (Url $record): ?string => $cacheFor($record)?->getPriceFormatted())
+                        ->getStateUsing(fn (Url $record): ?string => $cacheFor($record)?->displayPrice(auth()->user(), unit: false)->text())
                         ->weight('bold')
                         ->grow(false),
                     Tables\Columns\TextColumn::make('check_status')

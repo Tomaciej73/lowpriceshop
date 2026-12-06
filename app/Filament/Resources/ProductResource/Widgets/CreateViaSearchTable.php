@@ -12,7 +12,6 @@ use App\Models\Url;
 use App\Models\UrlResearch;
 use App\Providers\Filament\AdminPanelProvider;
 use App\Services\CurrencyConverter;
-use App\Services\SearchOfferVerifier;
 use App\Services\SearchService;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
@@ -23,10 +22,12 @@ use Filament\Tables\Filters\Filter;
 use Filament\Tables\Table;
 use Filament\Widgets\TableWidget as BaseWidget;
 use Illuminate\Contracts\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use Livewire\WithoutUrlPagination;
+use Symfony\Component\Intl\Currencies;
 
 class CreateViaSearchTable extends BaseWidget
 {
@@ -63,10 +64,32 @@ class CreateViaSearchTable extends BaseWidget
     public function table(Table $table): Table
     {
         $query = UrlResearch::query()
-            ->searchQuery($this->searchQuery, $this->productSource, $this->product)
-            ->orderByRaw('price IS NULL, price ASC')
-            ->orderByDesc('store_id')
-            ->orderByDesc('id');
+            ->searchQuery($this->searchQuery, $this->productSource, $this->product);
+        $viewer = auth()->user();
+        $currency = $viewer?->primary_currency;
+        $prices = null;
+        if ($currency !== null) {
+            $converter = CurrencyConverter::new();
+            $offers = (clone $query)->with('store')->get(['id', 'price', 'price_currency', 'store_id', 'verified_at']);
+            $sources = $offers->map(fn (UrlResearch $offer): string => $offer->price_currency ?? $offer->store->currency ?? $converter->targetCurrency());
+            $currency = $converter->comparisonCurrency($viewer, $sources)
+                ?? $converter->comparisonCurrency($viewer, [$converter->targetCurrency()])
+                ?? $currency;
+            $prices = $offers->mapWithKeys(function (UrlResearch $offer, int $index) use ($sources, $converter, $currency): array {
+                $value = $converter->convertBetween((float) $offer->price, $sources[$index], $currency, $offer->verified_at);
+
+                return [$offer->id => $value === null ? null : round($value, Currencies::getFractionDigits($currency))];
+            })->filter(fn (?float $value): bool => $value !== null)->sort();
+
+            $ids = $prices->keys()->all();
+            if ($ids !== []) {
+                $rank = implode(' ', array_map(fn (int $index): string => 'WHEN ? THEN '.$index, array_keys($ids)));
+                $query->orderByRaw('CASE id '.$rank.' ELSE '.count($ids).' END', $ids);
+            }
+        } else {
+            $query->orderByRaw('price IS NULL, price ASC');
+        }
+        $query->orderByDesc('store_id')->orderByDesc('id');
 
         return $table
             ->heading(__('Search results for ":query"', ['query' => $this->searchQuery]))
@@ -80,19 +103,15 @@ class CreateViaSearchTable extends BaseWidget
                 Filter::make('min')
                     ->label(__('Min price'))
                     ->form([
-                        TextInput::make('min_price')->numeric()->nullable()->placeholder('0')->default('0'),
+                        TextInput::make('min_price')->numeric()->nullable()->placeholder('0')->default('0')->suffix($currency),
                     ])
-                    ->query(function (Builder $query, array $data): void {
-                        $query->setFilters($data);
-                    }),
+                    ->query(fn (Builder $query, array $data) => $this->filterPrices($query, $data, $prices)),
                 Filter::make('max')
                     ->label(__('Max price'))
                     ->form([
-                        TextInput::make('max_price')->numeric()->nullable()->placeholder(__('No limit')),
+                        TextInput::make('max_price')->numeric()->nullable()->placeholder(__('No limit'))->suffix($currency),
                     ])
-                    ->query(function (Builder $query, array $data): void {
-                        $query->setFilters($data);
-                    }),
+                    ->query(fn (Builder $query, array $data) => $this->filterPrices($query, $data, $prices)),
             ], layout: FiltersLayout::AboveContent)
             ->paginated(AdminPanelProvider::DEFAULT_PAGINATION)
             ->defaultPaginationPageOption(self::DEFAULT_PAGINATION)
@@ -105,6 +124,20 @@ class CreateViaSearchTable extends BaseWidget
             ->emptyStateDescription(fn () => __('No available offers could be confirmed. See additional leads below, if any were found.'))
             ->checkIfRecordIsSelectableUsing(fn (UrlResearch $record): bool => $record->verified_offer
                 && $record->availability === 'in_stock' && filled($record->price));
+    }
+
+    private function filterPrices(Builder $query, array $data, ?Collection $prices): void
+    {
+        if ($prices === null) {
+            $query->setFilters($data);
+
+            return;
+        }
+        $min = (float) ($data['min_price'] ?? 0);
+        $max = filled($data['max_price'] ?? null) ? (float) $data['max_price'] : null;
+        if ($min > 0 || $max !== null) {
+            $query->whereKey($prices->filter(fn (float $price): bool => $price >= $min && ($max === null || $price <= $max))->keys()->all());
+        }
     }
 
     public function getSearchLeads(): array

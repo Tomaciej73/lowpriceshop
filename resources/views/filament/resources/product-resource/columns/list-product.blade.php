@@ -3,7 +3,7 @@
 
     /** @var \App\Models\Product $product */
     $product = $getRecord();
-    $card = ProductCardDto::for($product);
+    $card = ProductCardDto::for($product, auth()->user());
 @endphp
 <div class="pb-list-product">
     {{-- The table row is a link to the product already. --}}

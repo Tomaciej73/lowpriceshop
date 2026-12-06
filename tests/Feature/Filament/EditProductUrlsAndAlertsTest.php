@@ -124,7 +124,11 @@ class EditProductUrlsAndAlertsTest extends TestCase
     public function test_product_edit_sets_the_same_availability_scope_as_the_offer_action(): void
     {
         Notification::fake();
-        $product = Product::factory()->for($this->user)->create(['notify_in_stock' => true]);
+        $product = Product::factory()->for($this->user)->create([
+            'notify_in_stock' => true,
+            'notify_price' => null,
+            'notify_percent' => null,
+        ]);
         $first = Url::factory()->for($product)->create([
             'store_id' => null,
             'availability' => StockStatus::OutOfStock,

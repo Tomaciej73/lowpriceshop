@@ -8,7 +8,7 @@
     // The selected section is kept in the user's session, outside the URL.
     $tabs = array_keys(array_filter(['overview' => true, 'insights' => true, 'history' => $canManageHistory, 'search' => $searchEnabled]));
     $activeTab = in_array($this->productTab, $tabs, true) ? $this->productTab : 'overview';
-    $page = ProductPageDto::fromProduct($record);
+    $page = ProductPageDto::fromProduct($record, auth()->user());
     $card = $page->card;
     $latest = $card->latestPrice;
     $historyCount = $canManageHistory ? $record->prices()->count() : 0;
@@ -117,7 +117,7 @@
                                 <div
                                     class="pb-meter pb-meter--lg"
                                     role="img"
-                                    aria-label="{{ __('Today :price. Low :low, average :avg, high :high.', ['price' => $latest?->getUnitPriceFormatted(), 'low' => $card->low, 'avg' => $card->avg, 'high' => $card->high]) }}"
+                                    aria-label="{{ __('Today :price. Low :low, average :avg, high :high.', ['price' => $latest?->displayPrice(auth()->user())->text(), 'low' => $card->low, 'avg' => $card->avg, 'high' => $card->high]) }}"
                                 >
                                     <span class="pb-meter__avg" style="left: {{ $card->avgPosition }}%"></span>
                                     @if ($page->target && $page->target['position'] !== null)

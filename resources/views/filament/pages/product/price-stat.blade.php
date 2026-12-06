@@ -61,7 +61,7 @@
                 class="fi-wi-stats-overview-stat-value {{ $firstCardValueStyle }}"
             >
                 @if ($priceCache->hasVisiblePrice())
-                    {{ $getValue() }}<x-price-breakdown-marker :text="$priceCache->getPriceBreakdownText()" />
+                    {{ auth()->user()?->primary_currency === null ? $getValue() : $priceCache->displayPrice(auth()->user())->text() }}<x-price-breakdown-marker :text="$priceCache->getPriceBreakdownText()" />
                 @else
                     {{ __('Unavailable') }}
                 @endif
@@ -242,7 +242,7 @@
             {{ ($this->deleteAction)(['url' => $priceCache->getUrlId()]) }}
          </div>
         @include('components.price-aggregates', [
-            'aggregates' => $priceCache->getAggregateFormatted(),
+            'aggregates' => $priceCache->getAggregateFormatted(auth()->user()),
             'trend' => $priceCache->getTrend(),
             'hideTrend' => true,
             'age' => $priceCache->getFirstDate(),

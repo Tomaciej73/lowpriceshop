@@ -51,7 +51,7 @@ class ProductStatsOverview extends BaseWidget
                 /** @var PriceCacheDto $lowest */
                 $lowest = $product->getPriceCache()->first();
 
-                return Stat::make(Str::limit($product->title, 40), $lowest->getPriceFormatted())
+                return Stat::make(Str::limit($product->title, 40), $lowest->displayPrice(auth()->user())->text())
                     ->description($lowest->getTrendText())
                     ->descriptionIcon($lowest->getTrendIcon())
                     ->chart(

@@ -112,7 +112,7 @@ class PriceAlertNotification extends Notification
             'imgUrl' => $this->product?->absoluteImageUrl(),
             'newPrice' => $this->getPriceFormatted($notifiable),
             'priceBreakdown' => $this->getPriceBreakdown(),
-            'averagePrice' => data_get($this->product?->price_aggregates, 'avg', '$0.00'),
+            'averagePrice' => $this->product?->formattedPriceAggregates($notifiable instanceof User ? $notifiable : null)->get('avg'),
         ];
     }
 

@@ -47,7 +47,8 @@ class DiscordProductMessage extends GenericNotificationMessage
             $change = __('Unchanged');
 
             if (abs($difference) >= 0.005) {
-                $change = ($difference < 0 ? __('Down') : __('Up')).' '.self::formatPrice($url, abs($difference));
+                $amount = CurrencyConverter::new()->formatAmount(abs($difference), $url->store?->currency, $viewer, $url->store?->locale, $current->created_at);
+                $change = ($difference < 0 ? __('Down') : __('Up')).' '.$amount;
 
                 if ((float) $previous->price > 0) {
                     $change .= ' ('.round(abs($difference) / (float) $previous->price * 100, 2).'%)';
@@ -58,7 +59,8 @@ class DiscordProductMessage extends GenericNotificationMessage
         }
 
         if ($url->product?->notify_price > 0) {
-            $message->field(__('Your target price'), self::formatPrice($url, (float) $url->product->notify_price));
+            $converter = CurrencyConverter::new();
+            $message->field(__('Your target price'), $converter->formatAmount((float) $url->product->notify_price, $converter->targetCurrency(), $viewer));
         }
 
         if ($url->product?->notify_percent > 0) {

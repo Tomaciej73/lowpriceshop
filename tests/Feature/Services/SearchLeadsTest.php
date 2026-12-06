@@ -97,7 +97,11 @@ class SearchLeadsTest extends TestCase
 
         Livewire::test(CreateViaSearchTable::class, ['searchQuery' => self::TITLE])
             ->assertSee('€100.00 ($125.00)')
-            ->assertSee('€80.00 ($100.00)');
+            ->assertSee('€80.00 ($100.00)')
+            ->filterTable('max', ['max_price' => 110])
+            ->assertCanSeeTableRecords([UrlResearch::where('url', $available)->sole()])
+            ->filterTable('max', ['max_price' => 95])
+            ->assertCanNotSeeTableRecords([UrlResearch::where('url', $available)->sole()]);
     }
 
     public function test_a_forum_link_can_find_a_verified_offer_while_blocked_and_unavailable_pages_remain_leads(): void

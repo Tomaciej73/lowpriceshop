@@ -12,7 +12,7 @@ use App\Models\User;
 use App\Notifications\LowerOfferNotification;
 use App\Notifications\PriceAlertNotification;
 use App\Notifications\StockAlertNotification;
-use App\Services\Helpers\CurrencyHelper;
+use App\Services\CurrencyConverter;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 
@@ -147,7 +147,7 @@ class DashboardSections
 
         $first = $products->first()?->getPriceCache()->first();
 
-        return CurrencyHelper::toString($saving, 2, $first?->getLocale(), $first?->getCurrency());
+        return CurrencyConverter::new()->formatAmount($saving, $first?->getCurrency(), $this->user, $first?->getLocale());
     }
 
     /**

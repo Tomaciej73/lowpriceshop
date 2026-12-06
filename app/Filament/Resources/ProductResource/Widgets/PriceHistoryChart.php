@@ -6,6 +6,7 @@ use App\Filament\Traits\HasLoadingMessage;
 use App\Models\Product;
 use App\Models\Url;
 use App\Providers\Filament\AdminPanelProvider;
+use App\Services\CurrencyConverter;
 use Filament\Support\Colors\Color;
 use Filament\Widgets\ChartWidget;
 use Illuminate\Contracts\Support\Htmlable;
@@ -77,17 +78,37 @@ class PriceHistoryChart extends ChartWidget
         $history = $this->record->getPriceHistoryCached($showUnitPrice ? 'unit_price' : 'price');
 
         $datasets = [];
-
+        $converter = CurrencyConverter::new();
+        $viewer = auth()->user();
         $urlIds = $history->keys()->sort()->values()->all();
-        $urls = Url::findMany($urlIds)->sortBy('id')->values();
+        $urls = Url::query()->with('store')->whereKey($urlIds)->oldest('id')->get();
+        $cached = $this->record->getPriceCache()->keyBy(fn ($price) => $price->getUrlId());
+        $currencies = $urls->mapWithKeys(function (Url $url) use ($cached, $converter, $showUnitPrice): array {
+            $iso = $url->store->currency ?? $converter->targetCurrency();
+            $currency = $showUnitPrice
+                ? ($converter->shouldConvert($iso) ? $converter->targetCurrency() : $iso)
+                : ($cached->get($url->id)?->getCurrency() ?? $iso);
+
+            return [$url->id => $currency];
+        });
+        $commonCurrency = $converter->comparisonCurrency($viewer, $currencies);
+        $chartCurrencies = [];
 
         foreach ($urls as $url) {
             $data = $history->get($url->id);
+            $source = $currencies->get($url->id);
+            $currency = $commonCurrency ?? $converter->comparisonCurrency($viewer, [$source]) ?? $source;
+            if ($source !== $currency) {
+                $data = $data->map(fn (mixed $value, string $date): ?float => $converter->convertBetween((float) $value, $source, $currency, $date));
+                $history->put($url->id, $data);
+            }
+            $chartCurrencies[$currency] = $currency;
             $color = self::storeColor($url->id, $urlIds);
 
             $datasets[] = [
                 'label' => $url->store?->name,
                 'data' => $data,
+                'yAxisID' => 'y'.$currency,
                 'backgroundColor' => 'rgba('.$color.', 0.4)',
                 'borderColor' => 'rgba('.$color.', 0.9)',
                 // Store lines are not filled. Filled areas stack and hide the
@@ -98,6 +119,9 @@ class PriceHistoryChart extends ChartWidget
         }
 
         $labels = $this->getLabels($history);
+        if ($commonCurrency === null) {
+            return ['datasets' => $datasets, 'labels' => $labels, 'currencies' => array_values($chartCurrencies)];
+        }
 
         // Daily best = lowest price across all stores per day, using the SAME
         // column ($history respects the unit/retail filter) so the line stays
@@ -114,6 +138,7 @@ class PriceHistoryChart extends ChartWidget
 
         $datasets[] = [
             'label' => __('Best price'),
+            'yAxisID' => 'y'.$commonCurrency,
             'data' => collect($labels)->map(fn (string $date) => $bestByDate[$date] ?? null)->all(),
             'borderColor' => 'rgba('.AdminPanelProvider::PRIMARY_COLOR[600].', 1)',
             'backgroundColor' => 'rgba('.AdminPanelProvider::PRIMARY_COLOR[600].', 0)',
@@ -128,6 +153,7 @@ class PriceHistoryChart extends ChartWidget
         if ($bestPrices !== []) {
             $datasets[] = [
                 'label' => __('Average'),
+                'yAxisID' => 'y'.$commonCurrency,
                 'data' => array_fill(0, count($labels), round(array_sum($bestPrices) / count($bestPrices), 2)),
                 'borderColor' => 'rgba('.Color::Zinc[400].', 0.9)',
                 'backgroundColor' => 'rgba(0, 0, 0, 0)',
@@ -138,12 +164,14 @@ class PriceHistoryChart extends ChartWidget
             ];
         }
 
-        // Flat target line when a notify price is configured. Alerts are violet.
-        if ($this->record->notify_price !== null) {
+        // The target uses the same unit as every other dataset on this axis.
+        $base = $converter->targetCurrency();
+        if ($this->record->notify_price !== null && $converter->convertBetween(1, $base, $commonCurrency) !== null) {
             $target = (float) $this->record->notify_price;
             $datasets[] = [
                 'label' => __('Your target'),
-                'data' => array_fill(0, count($labels), $target),
+                'yAxisID' => 'y'.$commonCurrency,
+                'data' => array_map(fn (string $date): ?float => $converter->convertBetween($target, $base, $commonCurrency, $date), $labels),
                 'borderColor' => 'rgba('.Color::Violet[600].', 0.9)',
                 'backgroundColor' => 'rgba(0, 0, 0, 0)',
                 'borderWidth' => 1,
@@ -156,6 +184,7 @@ class PriceHistoryChart extends ChartWidget
         return [
             'datasets' => $datasets,
             'labels' => $labels,
+            'currencies' => array_values($chartCurrencies),
         ];
     }
 
@@ -172,12 +201,15 @@ class PriceHistoryChart extends ChartWidget
                         'unit' => 'day',
                     ],
                 ],
-                'y' => [
-                    'type' => 'linear',
-                    'ticks' => [
-                        'count' => 5,
+                ...collect($this->getCachedData()['currencies'] ?? [])->mapWithKeys(fn (string $currency, int $index): array => [
+                    'y'.$currency => [
+                        'type' => 'linear',
+                        'position' => $index === 0 ? 'left' : 'right',
+                        'title' => ['display' => true, 'text' => $currency],
+                        'ticks' => ['count' => 5],
+                        'grid' => ['drawOnChartArea' => $index === 0],
                     ],
-                ],
+                ])->all(),
             ],
         ];
     }

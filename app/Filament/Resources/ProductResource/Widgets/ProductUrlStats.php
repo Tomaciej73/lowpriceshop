@@ -105,7 +105,9 @@ class ProductUrlStats extends BaseWidget implements HasActions, HasForms
                 'unitPriceEquivalent' => $unitPrice->secondary,
                 'packPrice' => $packPrice?->primary,
                 'packPriceEquivalent' => $packPrice?->secondary,
-                'showCurrency' => $unitPrice->secondary === null && $unitPrice->hint === null && ! $cache->isConverted() && $page->showsCurrency($row),
+                'showCurrency' => $unitPrice->secondary === null
+                    && ($unitPrice->currency === null || $unitPrice->currency === $cache->getCurrency())
+                    && ! $cache->isConverted() && $page->showsCurrency($row),
                 'priceTitle' => $unitPrice->hint,
                 'packPriceTitle' => $packPrice?->hint,
                 'checkReason' => null,
@@ -177,7 +179,7 @@ class ProductUrlStats extends BaseWidget implements HasActions, HasForms
             ->map(function (PriceCacheDto $cache, $idx) use ($product) {
                 return ProductUrlStat::make(
                     '@ '.$cache->getStoreName().($idx === 0 ? ' (Lowest price)' : ''),
-                    $cache->getUnitPriceFormatted()
+                    $cache->displayPrice(auth()->user())->text()
                 )->setPriceCache($idx, $cache, $product);
             })->values();
 

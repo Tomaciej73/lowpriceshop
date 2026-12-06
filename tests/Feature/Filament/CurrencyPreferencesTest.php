@@ -4,10 +4,15 @@ namespace Tests\Feature\Filament;
 
 use App\Console\Commands\FetchExchangeRates;
 use App\Dto\PriceCacheDto;
+use App\Enums\ExchangeRateProvider;
 use App\Filament\Pages\CurrencyPreferencesPage;
 use App\Filament\Pages\Register;
 use App\Filament\Resources\ProductResource;
+use App\Filament\Resources\ProductResource\Pages\EditProduct;
+use App\Filament\Resources\ProductResource\Widgets\PriceHistoryChart;
+use App\Filament\Resources\ProductResource\Widgets\PriceHistoryTable;
 use App\Filament\Resources\ProductResource\Widgets\ProductUrlStats;
+use App\Jobs\SyncMissingExchangeRate;
 use App\Models\Product;
 use App\Models\Url;
 use App\Models\User;
@@ -50,6 +55,7 @@ class CurrencyPreferencesTest extends TestCase
 
     public function test_each_account_can_save_its_own_distinct_currencies_and_choose_a_single_currency(): void
     {
+        Queue::fake([SyncMissingExchangeRate::class]);
         $user = User::factory()->create();
         $other = User::factory()->create();
         $this->actingAs($user);
@@ -102,6 +108,98 @@ class CurrencyPreferencesTest extends TestCase
         ]);
         $user->forceFill(['primary_currency' => 'EUR', 'secondary_currency' => 'USD']);
         $this->assertSame('€100.00 ($125.00)', $cached->displayPrice($user)->text());
+
+        $user->forceFill(['primary_currency' => 'RUB', 'secondary_currency' => 'USD']);
+        $fallback = $converter->offerPrice(250, 'PLN', 'pl_PL', $olderReading, $user);
+        $this->assertSame('$62.50', $fallback->text());
+        $this->assertSame('USD', $fallback->currency);
+        $this->assertStringContainsString('No exchange rate for PLN to RUB', $fallback->hint);
+    }
+
+    public function test_saving_a_new_currency_fetches_only_the_missing_rate_in_the_queue(): void
+    {
+        $this->setAccountRates();
+        $this->actingAs(User::factory()->create());
+        Queue::fake([SyncMissingExchangeRate::class]);
+        Http::preventStrayRequests();
+
+        Livewire::test(CurrencyPreferencesPage::class)
+            ->fillForm(['primary_currency' => 'GBP'])
+            ->assertSeeText('No saved GBP rate from Frankfurter')
+            ->call('save')->assertHasNoFormErrors();
+
+        Queue::assertPushed(SyncMissingExchangeRate::class, 1);
+        Queue::assertPushed(SyncMissingExchangeRate::class, fn (SyncMissingExchangeRate $job): bool => $job->currency === 'GBP' && $job->base === 'PLN');
+        Http::fake([FrankfurterRateSource::BASE_URL.'/*' => Http::response(['rates' => [now()->toDateString() => ['PLN' => 6.0]]])]);
+        (new SyncMissingExchangeRate('GBP', 'PLN', ExchangeRateProvider::Frankfurter))->handle(CurrencyConverter::new());
+        Http::assertSentCount(1);
+        Http::assertSent(fn (Request $request): bool => $request['base'] === 'GBP' && $request['symbols'] === 'PLN');
+        $this->assertSame(6.0, CurrencyConverter::new()->rate('GBP'));
+    }
+
+    public function test_a_new_store_currency_rate_rebuilds_its_comparison_cache_from_saved_prices(): void
+    {
+        $this->enableCurrencyConversion(currency: 'PLN');
+        $store = $this->storeInCurrency('GBP');
+        $url = Url::factory()->for($store)->withPrices([100])->create();
+        $this->assertSame('GBP', $url->product->fresh()->getPriceCache()->sole()->getCurrency());
+
+        Http::fake([FrankfurterRateSource::BASE_URL.'/*' => Http::response(['rates' => [now()->subDay()->toDateString() => ['PLN' => 6.0]]])]);
+        (new SyncMissingExchangeRate('GBP', 'PLN', ExchangeRateProvider::Frankfurter))->handle(CurrencyConverter::new());
+
+        $price = $url->product->fresh()->getPriceCache()->sole();
+        $this->assertSame('PLN', $price->getCurrency());
+        $this->assertSame(600.0, $price->getPrice());
+        $this->assertSame(100.0, (float) $url->prices()->sole()->price);
+        Http::assertSentCount(1);
+    }
+
+    public function test_changing_currencies_updates_the_same_saved_offers_and_their_history(): void
+    {
+        $this->setAccountRates();
+        $this->addExchangeRate(now()->subDay()->toDateString(), 6, 'GBP', 'PLN');
+        $owner = User::factory()->create(['ui_locale' => 'en']);
+        $this->actingAs($owner);
+        $product = Product::factory()->for($owner)->create(['notify_price' => 200]);
+        $store = $this->storeInCurrency('PLN');
+        $offer = Url::factory()->for($product)->for($store)->withPrices([300])->create();
+
+        Livewire::test(PriceHistoryTable::class, ['record' => $product])->assertSeeText('€60.00 ($75.00)');
+        Livewire::test(CurrencyPreferencesPage::class)->fillForm(['primary_currency' => 'GBP'])->call('save')->assertHasNoFormErrors();
+        $owner->refresh();
+        Livewire::test(PriceHistoryTable::class, ['record' => $product])->assertSeeText('£50.00 ($75.00)');
+        Livewire::test(ProductUrlStats::class, ['record' => $product->fresh()])->assertSeeText('£50.00')->assertSeeText('($75.00)');
+
+        $widget = Livewire::test(PriceHistoryChart::class, ['record' => $product])->instance();
+        $chart = (fn (): array => $this->getData())->call($widget);
+        $this->assertSame(['GBP'], $chart['currencies']);
+        $this->assertEquals([50.0], collect($chart['datasets'][0]['data'])->values()->all());
+        $this->assertSame(300.0, (float) $offer->prices()->sole()->price);
+    }
+
+    public function test_product_edit_projects_existing_thresholds_and_stores_edited_values_in_the_base(): void
+    {
+        $this->setAccountRates();
+        $user = User::factory()->create();
+        $this->actingAs($user);
+        $product = Product::factory()->for($user)->create([
+            'notify_price' => 250.01, 'ignore_price_below' => 50.0, 'ignore_price_above' => 500.0,
+        ]);
+
+        $form = Livewire::test(EditProduct::class, ['record' => $product->getRouteKey()])
+            ->assertSet('priceInput.currency', 'EUR')
+            ->assertSet('data.notify_price', 50.002)
+            ->assertSet('data.ignore_price_below', 10.0)
+            ->assertSet('data.ignore_price_above', 100.0);
+        $form->fillForm(['ignore_price_below' => 20, 'ignore_price_above' => 80])->call('save')->assertHasNoFormErrors();
+
+        $product->refresh();
+        $this->assertEqualsWithDelta(250.01, (float) $product->notify_price, 0.0001);
+        $this->assertSame(100.0, $product->ignore_price_below);
+        $this->assertSame(400.0, $product->ignore_price_above);
+        $this->assertNotNull($product->priceOutsideRange(19, 'EUR'));
+        $this->assertNull($product->priceOutsideRange(21, 'EUR'));
+        $this->assertNull($product->priceOutsideRange(100, 'RUB'));
     }
 
     public function test_account_currencies_are_included_in_the_scheduled_sync_even_without_app_conversion(): void

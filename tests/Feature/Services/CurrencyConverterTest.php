@@ -8,6 +8,7 @@ use App\Models\Price;
 use App\Models\Product;
 use App\Models\Url;
 use App\Models\UrlResearch;
+use App\Models\User;
 use App\Services\CurrencyConverter;
 use App\Services\ExchangeRates\FrankfurterRateSource;
 use Carbon\Carbon;
@@ -209,7 +210,7 @@ class CurrencyConverterTest extends TestCase
     {
         $this->travelTo(Carbon::parse('2026-11-19 17:00:00'));
         $this->enableCurrencyConversion();
-        $url = Url::factory()->for($this->storeInCurrency('USD'))->create();
+        $url = Url::factory()->for($this->storeInCurrency('USD'))->for($this->productWithoutCurrencyPreferences())->create();
         $price = $url->prices()->create(['price' => 10, 'store_id' => $url->store_id]);
         $price->forceFill(['created_at' => '2026-11-12 08:00:00'])->saveQuietly();
 
@@ -235,7 +236,7 @@ class CurrencyConverterTest extends TestCase
     {
         $this->travelTo(Carbon::parse('2026-11-19 17:00:00'));
         $this->enableCurrencyConversion();
-        $url = Url::factory()->for($this->storeInCurrency('USD'))->create();
+        $url = Url::factory()->for($this->storeInCurrency('USD'))->for($this->productWithoutCurrencyPreferences())->create();
         $price = $url->prices()->create(['price' => 10, 'store_id' => $url->store_id]);
         $price->forceFill(['created_at' => '2026-11-12 08:00:00'])->saveQuietly();
         $this->addExchangeRate('2026-11-12', 1.42);
@@ -280,7 +281,7 @@ class CurrencyConverterTest extends TestCase
     {
         $this->travelTo(Carbon::parse('2026-11-19 17:00:00'));
         $this->enableCurrencyConversion();
-        $url = Url::factory()->for($this->storeInCurrency('USD'))->create();
+        $url = Url::factory()->for($this->storeInCurrency('USD'))->for($this->productWithoutCurrencyPreferences())->create();
         $url->prices()->create(['price' => 10, 'store_id' => $url->store_id]);
         $this->addExchangeRate('2026-11-12', 1.42);
         $this->addExchangeRate('2026-11-19', 1.45);
@@ -340,7 +341,7 @@ class CurrencyConverterTest extends TestCase
     public function test_sync_rates_does_nothing_for_manual_rates_or_when_disabled(): void
     {
         Http::fake();
-        Url::factory()->for($this->storeInCurrency('USD'))->create();
+        Url::factory()->for($this->storeInCurrency('USD'))->for($this->productWithoutCurrencyPreferences())->create();
 
         $this->assertSame([], $this->converter->syncRates());
 
@@ -348,6 +349,11 @@ class CurrencyConverterTest extends TestCase
         $this->assertSame([], $this->converter->syncRates());
 
         Http::assertNothingSent();
+    }
+
+    private function productWithoutCurrencyPreferences(): Product
+    {
+        return Product::factory()->for(User::factory()->createQuietly())->create();
     }
 
     public function test_status_lists_the_rate_in_use_per_currency(): void

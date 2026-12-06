@@ -38,7 +38,7 @@ class ProductCurrencyConversionTest extends TestCase
         Notification::fake();
         $this->travelTo(Carbon::parse('2026-11-19 12:00:00'));
 
-        $this->user = User::factory()->create();
+        $this->user = User::factory()->createQuietly();
         $this->product = Product::factory()->create([
             'title' => 'Faucet',
             'user_id' => $this->user->id,

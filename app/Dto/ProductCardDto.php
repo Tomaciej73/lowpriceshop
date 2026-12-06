@@ -3,7 +3,8 @@
 namespace App\Dto;
 
 use App\Models\Product;
-use App\Services\Helpers\CurrencyHelper;
+use App\Models\User;
+use App\Services\CurrencyConverter;
 use App\Services\Insights\ProductInsights;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
@@ -88,8 +89,11 @@ class ProductCardDto
      * Build the card data one time per product model. Table rows render several
      * columns from the same data, so this stops repeated work.
      */
-    public static function for(Product $product): self
+    public static function for(Product $product, ?User $viewer = null): self
     {
+        if ($viewer?->primary_currency !== null) {
+            return self::fromProduct($product, $viewer);
+        }
         self::$cache ??= new \WeakMap;
 
         return self::$cache[$product] ??= self::fromProduct($product);
@@ -100,7 +104,7 @@ class ProductCardDto
      * the insights statistics. Both use the daily best unit price, so the card,
      * the verdict and the Insights tab show the same numbers.
      */
-    public static function fromProduct(Product $product): self
+    public static function fromProduct(Product $product, ?User $viewer = null): self
     {
         $prices = $product->getPriceCache();
         /** @var ?PriceCacheDto $latestPrice */
@@ -118,8 +122,9 @@ class ProductCardDto
 
         $locale = $latestPrice?->getLocale();
         $currency = $latestPrice?->getCurrency();
+        $converter = CurrencyConverter::new();
         $money = fn (float $value): ?string => $value > 0
-            ? CurrencyHelper::toString($value, locale: $locale, iso: $currency)
+            ? $converter->formatAmount($value, $currency, $viewer, $locale)
             : null;
 
         $lastScrape = $prices
@@ -146,7 +151,7 @@ class ProductCardDto
             avgPosition: self::meterPosition($avg, $meterMin, $meterMax),
             storeCount: $prices->map(fn (PriceCacheDto $price): ?int => $price->getStoreId())->unique()->count(),
             checkedAgo: $lastScrape?->diffForHumans(syntax: CarbonInterface::DIFF_RELATIVE_TO_NOW, short: true),
-            alertText: self::alertText($product, $money),
+            alertText: self::alertText($product, fn (float $value): string => $converter->formatAmount($value, $converter->targetCurrency(), $viewer)),
             deltaPercent: self::deltaPercent($current, $avg),
             sparkline: self::sparklinePath(
                 $insights->dailyBest->filter(fn ($value, $date): bool => (string) $date >= $since90)->values()->all()

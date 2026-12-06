@@ -1,13 +1,13 @@
 @php
     use App\Dto\PriceCacheDto;
     use App\Enums\Trend;
-    use Illuminate\Support\Number;
 
     /** @var App\Models\Product $record */
     $insights = \App\Services\Insights\ProductInsights::for($record);
     // The verdict pill, its reason and the unusual-low flag come from the card, as on Overview.
-    $card = \App\Dto\ProductCardDto::for($record);
-    $page = \App\Dto\ProductPageDto::fromProduct($record);
+    $viewer = auth()->user();
+    $page = \App\Dto\ProductPageDto::fromProduct($record, $viewer);
+    $card = $page->card;
     $converter = \App\Services\CurrencyConverter::new();
     $storeCurrencies = $record->urls->map(fn ($url) => $url->store?->currency)->filter()->unique();
     // Insights are built from converted prices when currency conversion is on. If a
@@ -17,8 +17,9 @@
         fn (string $iso): bool => strtoupper($iso) === $converter->targetCurrency() || $converter->shouldConvert($iso)
     )
         ? $converter->targetCurrency()
-        : (PriceCacheDto::verdictCurrency($record->getPriceCache()) ?? $record->urls->first()?->store?->currency ?? 'USD');
-    $money = fn ($value) => Number::currency((float) $value, in: $currency);
+        : (PriceCacheDto::verdictCurrency($record->getPriceCache()) ?? $record->urls->first()?->store?->currency ?? $converter->targetCurrency());
+    $money = fn ($value, $date = null) => $converter->formatAmount((float) $value, $currency, $viewer, date: $date);
+    $targetMoney = fn ($value) => $converter->formatAmount((float) $value, $converter->targetCurrency(), $viewer);
 @endphp
 
 <div class="pb-ins">
@@ -60,7 +61,7 @@
         <div class="pb-ins__stats">
             <div class="pb-tile pb-tile--panel">
                 <div class="pb-tile__label">{{ __('12-month low') }}</div>
-                <div class="pb-tile__value">{{ $money($stats->lowest) }}</div>
+                <div class="pb-tile__value">{{ $money($stats->lowest, $stats->lowestDate) }}</div>
                 <div class="pb-tile__note">{{ $stats->lowestStore }} · {{ $stats->lowestDate ? \Illuminate\Support\Carbon::parse($stats->lowestDate)->locale(app()->getLocale())->isoFormat('D MMM YYYY') : '' }}</div>
                 @if ($page->lowestIsUnusual)
                     <div class="pb-tile__note pb-tile__note--warn">
@@ -163,14 +164,14 @@
                         @else
                             {{ __('No listing in stock') }} ·
                         @endif
-                        {{ __('target') }} <b class="pb-ins-alert-text">{{ $money($t->target) }}</b>
+                        {{ __('target') }} <b class="pb-ins-alert-text">{{ $targetMoney($t->target) }}</b>
                     </p>
                     <div class="pb-ins-progress" role="progressbar" aria-label="{{ __('Progress to the target') }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ (int) $t->progressPercent }}"><div style="width: {{ $t->progressPercent }}%"></div></div>
                     <p class="pb-ins-card__note">
                         {{ __('Reached on :pct% of days', ['pct' => $t->hitPercent]) }}{{ $t->lastHitDate ? ', '.__('last on :date', ['date' => \Illuminate\Support\Carbon::parse($t->lastHitDate)->locale(app()->getLocale())->isoFormat('D MMM YYYY')]) : '' }}.
                     </p>
                 @elseif ((float) $record->notify_price > 0)
-                    <p class="pb-panel__sub">{{ __('target') }} <b class="pb-ins-alert-text">{{ $money($record->notify_price) }}</b></p>
+                    <p class="pb-panel__sub">{{ __('target') }} <b class="pb-ins-alert-text">{{ $targetMoney($record->notify_price) }}</b></p>
                     <p class="pb-ins-card__note">{{ __('Progress shows after the next price check.') }}</p>
                 @elseif ((float) $record->notify_percent > 0)
                     <p class="pb-ins-card__note">{{ __('Your alert is set at :percent% off the first price. Set a target price to track how close deals get.', ['percent' => (float) $record->notify_percent]) }}</p>

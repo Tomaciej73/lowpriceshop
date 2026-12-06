@@ -3,7 +3,7 @@
     use App\Dto\ProductCardDto;
 
     /** @var \App\Models\Product $product */
-    $card = ProductCardDto::fromProduct($product);
+    $card = ProductCardDto::fromProduct($product, auth()->user());
     $prices = $product->getPriceCache();
     // Listings in two currencies are not ranked, so none of them is the cheapest.
     $ranked = PriceCacheDto::verdictCurrency($prices) !== null;
