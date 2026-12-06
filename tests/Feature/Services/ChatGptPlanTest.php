@@ -15,6 +15,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class ChatGptPlanTest extends TestCase
@@ -79,13 +80,18 @@ class ChatGptPlanTest extends TestCase
         $this->assertNull(session('chatgpt-plan.authorization'));
     }
 
-    public function test_a_verified_user_can_choose_the_registered_hosted_chatgpt_connection(): void
+    #[DataProvider('hostedClientAuthentication')]
+    public function test_a_verified_user_can_choose_the_registered_hosted_chatgpt_connection(string $authentication): void
     {
         config([
             'app.url' => 'https://cenowiec.example.test',
-            'chatgpt_plan.hosted_client_id' => 'oaiapp_fixture',
-            'chatgpt_plan.hosted_client_secret' => 'fixture-secret',
+            'chatgpt_plan.hosted_client_id' => 'oaiapp_legacy_fixture',
+            'chatgpt_plan.hosted_client_secret' => 'legacy-fixture-secret',
         ]);
+        $this->actingAs(User::factory()->admin()->create())->post(route('ai-oauth.save', 'chatgpt'), [
+            'enabled' => '1', 'client_id' => 'oaiapp_fixture', 'client_authentication' => $authentication,
+            'client_secret' => $authentication === 'none' ? '' : 'fixture-secret',
+        ])->assertSessionHasNoErrors();
         $user = User::factory()->create();
         $this->actingAs($user);
         $origin = config('app.url');
@@ -107,7 +113,22 @@ class ChatGptPlanTest extends TestCase
         $this->post(route('personal-ai.method.save'), ['method' => UserAiConnection::CHATGPT_PLAN])->assertSessionHasNoErrors();
         $this->assertSame(UserAiConnection::CHATGPT_PLAN, app(PersonalAiSearch::class)->active($user->fresh())->kind);
         Http::assertSent(fn (Request $request): bool => $request->url() === config('chatgpt_plan.token_url')
-            && $request->hasHeader('Authorization', 'Basic '.base64_encode('oaiapp_fixture:fixture-secret')));
+            && match ($authentication) {
+                'client_secret_basic' => $request->hasHeader('Authorization', 'Basic '.base64_encode('oaiapp_fixture:fixture-secret'))
+                    && ! isset($request['client_secret']),
+                'client_secret_post' => ! $request->hasHeader('Authorization') && $request['client_secret'] === 'fixture-secret',
+                'none' => ! $request->hasHeader('Authorization') && ! isset($request['client_secret']),
+                default => false,
+            });
+    }
+
+    public static function hostedClientAuthentication(): array
+    {
+        return [
+            'Basic authentication' => ['client_secret_basic'],
+            'form authentication' => ['client_secret_post'],
+            'public client' => ['none'],
+        ];
     }
 
     public function test_oauth_callback_does_not_store_a_plan_without_granted_usage_permission(): void

@@ -39,7 +39,7 @@ class IntegrationHelper
 
     public static function isAiEnabled(): bool
     {
-        return (bool) data_get(self::getAiSettings(), 'enabled', false)
+        return (bool) config('cenowiec.ai_enabled') && (bool) data_get(self::getAiSettings(), 'enabled', false)
             && self::getActiveAiProvider() !== null;
     }
 
@@ -110,7 +110,7 @@ class IntegrationHelper
     {
         $aiSettings = self::getAiSettings();
 
-        if (! data_get($aiSettings, 'enabled', false)) {
+        if (! config('cenowiec.ai_enabled') || ! data_get($aiSettings, 'enabled', false)) {
             return null;
         }
 

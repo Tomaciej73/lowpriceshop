@@ -1,11 +1,13 @@
 <?php
 
+use App\Http\Controllers\AiOAuthSettingsController;
 use App\Http\Controllers\ChatGptPlanTransferController;
 use App\Http\Controllers\ManifestController;
 use App\Http\Controllers\PersonalAiController;
 use App\Http\Controllers\ProductController;
 use App\Http\Middleware\PrivatePanelResponse;
 use App\Http\Middleware\RequireActiveAccount;
+use App\Services\Ai\AiOAuthConfiguration;
 use App\Services\Ai\PersonalAiOAuth;
 use Illuminate\Support\Facades\Route;
 
@@ -13,11 +15,21 @@ Route::get('manifest.json', ManifestController::class)->withoutMiddleware('web')
 
 Route::view('/', 'welcome')->middleware(PrivatePanelResponse::class)->name('home');
 
+Route::prefix(trim((string) config('cenowiec.panel_path'), '/').'/ai-oauth/{provider}')
+    ->name('ai-oauth.')
+    ->middleware(['auth', RequireActiveAccount::class, PrivatePanelResponse::class])
+    ->where(['provider' => implode('|', AiOAuthConfiguration::PROVIDERS)])
+    ->group(function (): void {
+        Route::post('/save', [AiOAuthSettingsController::class, 'save'])->name('save');
+        Route::post('/test', [AiOAuthSettingsController::class, 'test'])->name('test');
+    });
+
 Route::prefix(trim((string) config('cenowiec.panel_path'), '/').'/personal-ai')
     ->name('personal-ai.')
     ->middleware(['auth', RequireActiveAccount::class, PrivatePanelResponse::class])
     ->group(function (): void {
         Route::post('/method', [PersonalAiController::class, 'selectMethod'])->name('method.save');
+        Route::post('/method/test', [PersonalAiController::class, 'testMethod'])->name('method.test');
         Route::post('/key', [PersonalAiController::class, 'saveKey'])->name('key.save');
         Route::delete('/key', [PersonalAiController::class, 'removeKey'])->name('key.remove');
         Route::post('/chatgpt/connect', [PersonalAiController::class, 'connectPlan'])->name('plan.connect');

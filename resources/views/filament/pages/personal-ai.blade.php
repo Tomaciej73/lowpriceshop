@@ -17,11 +17,22 @@
             @unless (isset($methodOptions[$selectedMethod]))
                 <p class="text-sm text-warning-600">{{ __('The selected AI connection is currently unavailable.') }}</p>
             @endunless
-            @unless ($apiAllowed)
+            @if (! config('cenowiec.ai_enabled'))
+                <p class="text-sm">{{ __('AI is disabled for this installation.') }}</p>
+            @elseif (! $apiAllowed)
                 <p class="text-sm">{{ __('The administrator has disabled personally billed AI requests.') }}</p>
-            @endunless
+            @endif
             <x-filament::button type="submit">{{ __('Save') }}</x-filament::button>
+            @if (count($methodOptions) > 1)
+                <x-filament::button color="gray" type="submit" :formaction="route('personal-ai.method.test')">{{ __('Test model') }}</x-filament::button>
+                <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('Testing sends one sample request using the chosen provider’s allowance or billing.') }}</p>
+            @endif
         </form>
+        @if ($isAdmin)
+            <x-filament::button class="mt-4" tag="a" color="gray" :href="\App\Filament\Pages\AiOAuthSettingsPage::getUrl(panel: 'admin')">
+                {{ __('Configure OAuth connections') }}
+            </x-filament::button>
+        @endif
     </x-filament::section>
 
     <x-filament::section>

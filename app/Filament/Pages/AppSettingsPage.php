@@ -219,6 +219,12 @@ class AppSettingsPage extends SettingsPage
      */
     public function refreshOllamaModelsFor(string $providerId, ?string $baseUrl): void
     {
+        if (! config('cenowiec.ai_enabled')) {
+            Notification::make()->title(__('AI is disabled for this installation.'))->warning()->send();
+
+            return;
+        }
+
         if (blank($baseUrl)) {
             Notification::make()->title(__('Enter the Ollama base URL first.'))->warning()->send();
 
@@ -404,6 +410,10 @@ class AppSettingsPage extends SettingsPage
                                 Toggle::make('personal_ai_api_allowed')
                                     ->label(__('Allow personally billed AI requests'))
                                     ->helperText(__('Controls personal API keys, Gemini OAuth and Claude Platform OAuth. ChatGPT plan usage has its own setting.')),
+                                Actions::make([
+                                    Action::make('configureAiOAuth')->label(__('Configure OAuth connections'))
+                                        ->url(fn (): string => AiOAuthSettingsPage::getUrl(panel: 'admin')),
+                                ]),
                             ], columns: 1),
                             $this->getAiSettings(),
                         ]),

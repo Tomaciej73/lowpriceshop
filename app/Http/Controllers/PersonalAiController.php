@@ -35,6 +35,21 @@ class PersonalAiController
         return $this->settings();
     }
 
+    public function testMethod(Request $request, PersonalAiSearch $ai): RedirectResponse
+    {
+        $user = $request->user();
+        $methods = array_diff(array_keys($ai->methodOptions($user)), [UserAiConnection::OFF]);
+        $data = $request->validate(['method' => ['required', 'string', Rule::in($methods)]]);
+        $result = $ai->test($user, $data['method']);
+        if ($result === true) {
+            Notification::make()->title(__('The model returned a valid search phrase'))->success()->send();
+        } else {
+            Notification::make()->title(__('Connection failed'))->body($result)->warning()->send();
+        }
+
+        return $this->settings();
+    }
+
     public function saveKey(Request $request): RedirectResponse
     {
         $user = $request->user();

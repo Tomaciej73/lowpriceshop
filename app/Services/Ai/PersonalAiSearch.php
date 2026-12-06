@@ -39,6 +39,9 @@ class PersonalAiSearch
 
     public function apiAllowed(): bool
     {
+        if (! config('cenowiec.ai_enabled')) {
+            return false;
+        }
         $settings = AppSettings::new();
         $settings->refresh();
 
@@ -72,11 +75,40 @@ class PersonalAiSearch
 
     public function active(?User $user): ?UserAiConnection
     {
-        if ($user === null || ! $user->hasVerifiedEmail()) {
+        return $user === null ? null : $this->availableConnection($user, $this->selectedMethod($user));
+    }
+
+    public function test(User $user, string $method): true|string
+    {
+        $connection = $this->availableConnection($user, $method);
+        if ($connection === null) {
+            return __('Select an available AI connection before testing.');
+        }
+
+        try {
+            $query = (string) config('personal_ai.test_query');
+            $proposal = $this->ask($user, $connection, $query);
+            if ($this->validateSuggestion($proposal, $query) !== null) {
+                return true;
+            }
+        } catch (Throwable $exception) {
+            Log::warning('Test osobistego połączenia AI nie powiódł się.', [
+                'event' => 'search.personal_ai_test_failed',
+                'actor_id' => $user->getKey(),
+                'method' => $method,
+                'error_type' => $exception::class,
+            ]);
+        }
+
+        return __('The model did not return a usable search phrase. Check the connection, model and provider limits.');
+    }
+
+    private function availableConnection(User $user, string $method): ?UserAiConnection
+    {
+        if (! config('cenowiec.ai_enabled') || ! $user->hasVerifiedEmail()) {
             return null;
         }
 
-        $method = $this->selectedMethod($user);
         if ($method === UserAiConnection::CHATGPT_PLAN) {
             return $this->plan->connection($user);
         }
@@ -99,12 +131,7 @@ class PersonalAiSearch
 
         $result = Cache::remember('personal-ai-search:'.$userId.':'.$runId, now()->addHours(2), function () use ($user, $connection, $query): array {
             try {
-                $input = json_encode(['product' => Str::limit($query, (int) config('personal_ai.max_query_length'), end: '')], JSON_THROW_ON_ERROR);
-                $proposal = match ($connection->kind) {
-                    UserAiConnection::CHATGPT_PLAN => $this->withPlan($user, $connection->revision, $input),
-                    UserAiConnection::API_KEY => $this->withApiKey($connection->credentials, $input),
-                    default => $this->oauth->generate($user, $connection, self::INSTRUCTIONS, $input),
-                };
+                $proposal = $this->ask($user, $connection, $query);
 
                 return ['query' => $this->validateSuggestion($proposal, $query)];
             } catch (Throwable $exception) {
@@ -119,6 +146,17 @@ class PersonalAiSearch
         });
 
         return $result['query'];
+    }
+
+    private function ask(User $user, UserAiConnection $connection, string $query): ?string
+    {
+        $input = json_encode(['product' => Str::limit($query, (int) config('personal_ai.max_query_length'), end: '')], JSON_THROW_ON_ERROR);
+
+        return match ($connection->kind) {
+            UserAiConnection::CHATGPT_PLAN => $this->withPlan($user, $connection->revision, $input),
+            UserAiConnection::API_KEY => $this->withApiKey($connection->credentials, $input),
+            default => $this->oauth->generate($user, $connection, self::INSTRUCTIONS, $input),
+        };
     }
 
     private function withApiKey(array $credentials, string $payload): ?string

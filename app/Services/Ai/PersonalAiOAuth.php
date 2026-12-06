@@ -20,6 +20,8 @@ class PersonalAiOAuth
         'claude' => UserAiConnection::CLAUDE_OAUTH,
     ];
 
+    public function __construct(private AiOAuthConfiguration $configuration) {}
+
     public static function webOrigin(bool $allowLoopback = true): ?string
     {
         $origin = rtrim((string) config('app.url'), '/');
@@ -35,14 +37,19 @@ class PersonalAiOAuth
 
     public function configured(string $provider): bool
     {
-        if (! isset(self::CONNECTIONS[$provider]) || self::webOrigin() === null
-            || blank(config('personal_ai.oauth.'.$provider.'.client_id'))) {
+        if (! config('cenowiec.ai_enabled') || ! isset(self::CONNECTIONS[$provider]) || self::webOrigin() === null) {
+            return false;
+        }
+
+        $config = $this->configuration->get($provider);
+        if (! $config['enabled'] || blank($config['client_id'])) {
             return false;
         }
 
         return $provider === 'gemini'
-            ? filled(config('personal_ai.oauth.gemini.client_secret'))
-            : filled(config('personal_ai.oauth.claude.assertion_file')) && filled(config('personal_ai.oauth.claude.operator_token_file'));
+            ? filled($config['client_secret'])
+            : $this->configuration->hasClaudeCredential($config, 'client_assertion')
+                && $this->configuration->hasClaudeCredential($config, 'operator_token');
     }
 
     public function usable(UserAiConnection $connection): bool
@@ -50,14 +57,14 @@ class PersonalAiOAuth
         $provider = array_search($connection->kind, self::CONNECTIONS, true);
 
         return $provider !== false && $this->configured($provider)
-            && ($connection->credentials['client_id'] ?? null) === config('personal_ai.oauth.'.$provider.'.client_id')
+            && ($connection->credentials['client_id'] ?? null) === $this->configuration->get($provider)['client_id']
             && filled($connection->credentials['access_token'] ?? null);
     }
 
     public function begin(User $user, string $provider, string $redirect, array $settings): array
     {
         abort_unless($this->configured($provider), 403);
-        $config = config('personal_ai.oauth.'.$provider);
+        $config = $this->configuration->get($provider);
         $connection = $provider === 'claude' ? $this->claudeProfile($user, $config) : $this->connection($user, $provider);
         $transaction = [
             'owner_id' => $user->getKey(),
@@ -104,7 +111,7 @@ class PersonalAiOAuth
     public function complete(User $user, string $provider, array $transaction, array $callback): void
     {
         abort_unless($this->configured($provider), 403);
-        $config = config('personal_ai.oauth.'.$provider);
+        $config = $this->configuration->get($provider);
         if (($transaction['owner_id'] ?? null) !== $user->getKey()
             || ($transaction['auth_version'] ?? null) !== (int) $user->auth_version
             || ($transaction['client_id'] ?? null) !== $config['client_id']
@@ -145,7 +152,7 @@ class PersonalAiOAuth
 
     public function disconnect(User $user, string $provider): bool
     {
-        $config = config('personal_ai.oauth.'.$provider);
+        $config = $this->configuration->get($provider);
 
         return $this->lock($user, $provider)->block(5, function () use ($user, $provider, $config): bool {
             $connection = $this->connection($user, $provider);
@@ -185,6 +192,18 @@ class PersonalAiOAuth
                 'credentials' => array_replace($connection->credentials, ['model' => $model]),
             ]);
         });
+    }
+
+    public function checkClaudeOperator(): bool
+    {
+        if (! $this->configured('claude')) {
+            return false;
+        }
+        $config = $this->configuration->get('claude');
+
+        return $this->request()->withToken($this->claudeToken($config, 'operator_token'))
+            ->withHeaders(['anthropic-version' => $config['api_version']])
+            ->get(config('personal_ai.providers.anthropic.url').'/models', ['limit' => 1])->successful();
     }
 
     public function generate(User $user, UserAiConnection $connection, string $instructions, string $input): ?string
@@ -234,7 +253,7 @@ class PersonalAiOAuth
                 return $saved;
             }
 
-            $config = config('personal_ai.oauth.'.$provider);
+            $config = $this->configuration->get($provider);
             $parameters = $this->clientAuthentication($provider, $config) + [
                 'grant_type' => 'refresh_token',
                 'refresh_token' => $saved['refresh_token'],
@@ -289,7 +308,7 @@ class PersonalAiOAuth
                 return $current;
             }
 
-            $response = $this->request()->withToken($this->fileToken($config['operator_token_file']))
+            $response = $this->request()->withToken($this->claudeToken($config, 'operator_token'))
                 ->withHeaders(['anthropic-version' => $config['api_version']])
                 ->post(config('personal_ai.providers.anthropic.url').'/user_profiles', [
                     'external_user_details' => [
@@ -320,13 +339,17 @@ class PersonalAiOAuth
             ? ['client_secret' => $config['client_secret']]
             : [
                 'client_assertion_type' => 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
-                'client_assertion' => $this->fileToken($config['assertion_file']),
+                'client_assertion' => $this->claudeToken($config, 'client_assertion'),
             ]);
     }
 
-    private function fileToken(string $path): string
+    private function claudeToken(array $config, string $field): string
     {
-        $token = is_readable($path) ? trim((string) file_get_contents($path, length: 16_384)) : '';
+        $path = $config[$field === 'client_assertion' ? 'assertion_file' : 'operator_token_file'] ?? null;
+        $token = trim((string) ($config[$field] ?? ''));
+        if ($config['credential_source'] === 'mounted') {
+            $token = is_string($path) && is_readable($path) ? trim((string) file_get_contents($path, length: 16_384)) : '';
+        }
         if (blank($token)) {
             throw new RuntimeException('The Claude workload credential is unavailable.');
         }

@@ -39,6 +39,9 @@ class AiService
      */
     public function structured(string $instructions, Closure $schema, string $prompt, ?AiProviderConfigDto $provider = null): ?array
     {
+        if (! config('cenowiec.ai_enabled')) {
+            return null;
+        }
         $provider ??= IntegrationHelper::getActiveAiProvider();
 
         if ($provider === null) {
@@ -58,6 +61,9 @@ class AiService
      */
     public function runAgent(string $instructions, Closure $schema, string $prompt, array $tools, ?AiProviderConfigDto $provider = null, int $maxSteps = 25, ?int $timeout = null): ?array
     {
+        if (! config('cenowiec.ai_enabled')) {
+            return null;
+        }
         $provider ??= IntegrationHelper::getActiveAiProvider();
 
         if ($provider === null) {
@@ -166,6 +172,9 @@ class AiService
      */
     public function testProviderConfig(AiProviderConfigDto $provider): true|string
     {
+        if (! config('cenowiec.ai_enabled')) {
+            return __('AI is not enabled.');
+        }
         if ($provider->type === AiProvider::Ollama) {
             return $this->testOllamaConnection($provider);
         }

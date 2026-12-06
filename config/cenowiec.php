@@ -62,6 +62,7 @@ return [
     | than this never accumulate. Any success closes the breaker immediately.
     |
     */
+    'ai_enabled' => (bool) env('AI_ENABLED', true),
     'ai_provider_breaker' => [
         'failure_threshold' => (int) env('AI_PROVIDER_FAILURE_THRESHOLD', 3),
         'cooldown_seconds' => (int) env('AI_PROVIDER_COOLDOWN_SECONDS', 300),

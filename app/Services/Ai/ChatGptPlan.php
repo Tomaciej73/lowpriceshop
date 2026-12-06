@@ -9,6 +9,7 @@ use Firebase\JWT\JWT;
 use Illuminate\Cache\DatabaseStore;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
@@ -25,14 +26,17 @@ class ChatGptPlan
 
     private const string HOSTED = 'hosted';
 
+    public function __construct(private AiOAuthConfiguration $configuration) {}
+
     public function allowsLocal(?User $user): bool
     {
-        return (bool) config('chatgpt_plan.enabled') && $user?->isAdmin() && $user->hasVerifiedEmail();
+        return (bool) config('cenowiec.ai_enabled') && $user?->isAdmin() && $user->hasVerifiedEmail()
+            && (bool) $this->configuration->get('local')['enabled'];
     }
 
     public function authorizationOrigin(): ?string
     {
-        $origin = rtrim((string) (config('chatgpt_plan.loopback_url') ?: config('app.url')), '/');
+        $origin = rtrim((string) ($this->configuration->get('local')['loopback_url'] ?: config('app.url')), '/');
         $parts = parse_url($origin);
 
         return config('chatgpt_plan.bind_host') === '127.0.0.1'
@@ -44,7 +48,11 @@ class ChatGptPlan
 
     public function hostedOrigin(): ?string
     {
-        return $this->validClientId(config('chatgpt_plan.hosted_client_id')) ? PersonalAiOAuth::webOrigin(allowLoopback: false) : null;
+        $hosted = $this->configuration->get('chatgpt');
+
+        return config('cenowiec.ai_enabled') && $hosted['enabled'] && $this->validClientId($hosted['client_id'])
+            && ($hosted['client_authentication'] === 'none' || filled($hosted['client_secret']))
+            ? PersonalAiOAuth::webOrigin(allowLoopback: false) : null;
     }
 
     public function modeAt(User $user, string $origin): ?string
@@ -70,7 +78,7 @@ class ChatGptPlan
         $connection = $this->storedConnection($user);
         $saved = $connection->credentials ?? [];
         $allowed = ($saved['mode'] ?? self::LOCAL) === self::HOSTED
-            ? $this->hostedOrigin() !== null && ($saved['client_id'] ?? null) === config('chatgpt_plan.hosted_client_id')
+            ? $this->hostedOrigin() !== null && ($saved['client_id'] ?? null) === $this->configuration->get('chatgpt')['client_id']
             : $this->allowsLocal($user);
 
         return $allowed ? $connection : null;
@@ -82,7 +90,7 @@ class ChatGptPlan
         $saved = $connection->credentials ?? [];
         $sameMode = ($saved['mode'] ?? self::LOCAL) === $mode;
         $clientId = $mode === self::HOSTED
-            ? config('chatgpt_plan.hosted_client_id')
+            ? $this->configuration->get('chatgpt')['client_id']
             : ($sameMode ? ($saved['client_id'] ?? null) : null);
         $transaction = [
             'owner_id' => $user->getKey(),
@@ -124,7 +132,7 @@ class ChatGptPlan
         if (($transaction['owner_id'] ?? null) !== $user->getKey()
             || ($transaction['auth_version'] ?? null) !== (int) $user->auth_version
             || ($transaction['mode'] ?? null) !== $mode
-            || ($mode === self::HOSTED && $clientId !== config('chatgpt_plan.hosted_client_id'))
+            || ($mode === self::HOSTED && $clientId !== $this->configuration->get('chatgpt')['client_id'])
             || (isset($callback['iss']) && $callback['iss'] !== config('chatgpt_plan.issuer'))
             || ($transaction['expires_at'] ?? 0) <= now()->timestamp
             || ! is_string($callback['state'] ?? null) || ! hash_equals($transaction['state'], $callback['state'])
@@ -199,7 +207,7 @@ class ChatGptPlan
         }
 
         try {
-            return $this->clientRequest($saved['mode'] ?? self::LOCAL)->asForm()->post(config('chatgpt_plan.revoke_url'), [
+            return $this->postClientForm($saved['mode'] ?? self::LOCAL, config('chatgpt_plan.revoke_url'), [
                 'client_id' => $saved['client_id'],
                 'token' => $saved['refresh_token'],
                 'token_type_hint' => 'refresh_token',
@@ -284,19 +292,24 @@ class ChatGptPlan
             ->timeout((int) config('personal_ai.timeout_seconds'))->withoutRedirecting()->acceptJson();
     }
 
-    private function clientRequest(string $mode): PendingRequest
+    private function postClientForm(string $mode, string $url, array $parameters): Response
     {
-        $request = $this->request();
-        $secret = config('chatgpt_plan.hosted_client_secret');
+        $request = $this->request()->asForm();
+        if ($mode === self::HOSTED) {
+            $hosted = $this->configuration->get('chatgpt');
+            if ($hosted['client_authentication'] === 'client_secret_basic' && filled($hosted['client_secret'])) {
+                $request->withBasicAuth(urlencode($hosted['client_id']), urlencode($hosted['client_secret']));
+            } elseif ($hosted['client_authentication'] === 'client_secret_post' && filled($hosted['client_secret'])) {
+                $parameters['client_secret'] = $hosted['client_secret'];
+            }
+        }
 
-        return $mode === self::HOSTED && filled($secret)
-            ? $request->withBasicAuth(urlencode(config('chatgpt_plan.hosted_client_id')), urlencode($secret))
-            : $request;
+        return $request->post($url, $parameters);
     }
 
     private function tokenRequest(array $parameters, string $mode): array
     {
-        $response = $this->clientRequest($mode)->asForm()->post(config('chatgpt_plan.token_url'), $parameters + [
+        $response = $this->postClientForm($mode, config('chatgpt_plan.token_url'), $parameters + [
             'resource' => config('chatgpt_plan.resource'),
         ]);
 

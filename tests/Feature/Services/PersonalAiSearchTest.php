@@ -57,6 +57,36 @@ class PersonalAiSearchTest extends TestCase
         $this->assertSame(0, UserAiConnection::count());
     }
 
+    public function test_user_can_test_a_saved_model_before_enabling_it_for_search(): void
+    {
+        $user = User::factory()->create();
+        $user->forceFill(['personal_ai_method' => UserAiConnection::OFF])->save();
+        $this->apiConnection($user, 'fixture-own-key');
+        $other = User::factory()->create();
+        $this->apiConnection($other, 'fixture-unrelated-key');
+        $this->actingAs($user);
+        $this->get(route('filament.admin.pages.personal-ai'))->assertOk()->assertSeeText('Test model');
+
+        Http::preventStrayRequests();
+        Http::fake([
+            'api.openai.com/v1/responses' => Http::response([
+                'id' => 'resp_fixture', 'status' => 'completed',
+                'output' => [['type' => 'message', 'role' => 'assistant', 'content' => [
+                    ['type' => 'output_text', 'text' => '{"query":"Nawilżacz Smartmi Humidifier 3 Lite"}'],
+                ]]],
+            ]),
+        ]);
+        $this->post(route('personal-ai.method.test'), ['method' => UserAiConnection::API_KEY, 'user_id' => $other->id])
+            ->assertRedirect(route('filament.admin.pages.personal-ai'))->assertSessionHasNoErrors();
+        $this->assertSame(UserAiConnection::OFF, $user->fresh()->personal_ai_method);
+        Http::assertSent(fn (Request $request): bool => $request->hasHeader('Authorization', 'Bearer fixture-own-key')
+            && $request['model'] === 'test-model');
+
+        config(['cenowiec.ai_enabled' => false]);
+        $this->post(route('personal-ai.method.test'), ['method' => UserAiConnection::API_KEY])->assertSessionHasErrors('method');
+        Http::assertSentCount(1);
+    }
+
     public function test_manual_search_uses_the_requesting_accounts_key_and_verifies_the_extra_results(): void
     {
         config([

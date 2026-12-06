@@ -10,10 +10,12 @@ return [
     'timeout_seconds' => 25,
     'max_query_length' => 400,
     'max_output_tokens' => 200,
+    'test_query' => 'Smartmi Humidifier 3 Lite',
     'oauth' => [
         'gemini' => [
             'client_id' => env('GEMINI_OAUTH_CLIENT_ID'),
             'client_secret' => env('GEMINI_OAUTH_CLIENT_SECRET'),
+            'discovery_url' => 'https://accounts.google.com/.well-known/openid-configuration',
             'authorize_url' => 'https://accounts.google.com/o/oauth2/v2/auth',
             'token_url' => 'https://oauth2.googleapis.com/token',
             'revoke_url' => 'https://oauth2.googleapis.com/revoke',
