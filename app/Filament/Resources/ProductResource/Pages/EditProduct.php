@@ -8,7 +8,7 @@ use App\Filament\Actions\BaseAction;
 use App\Filament\Resources\ProductResource;
 use App\Filament\Traits\HasPhoneFormBar;
 use App\Models\Product;
-use App\Services\CurrencyConverter;
+use App\Services\Helpers\CurrencyHelper;
 use Filament\Actions;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Contracts\Support\Htmlable;
@@ -16,23 +16,12 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
-use Livewire\Attributes\Locked;
 
 class EditProduct extends EditRecord
 {
     use HasPhoneFormBar;
 
     protected static string $resource = ProductResource::class;
-
-    private const array PRICE_FIELDS = ['notify_price', 'ignore_price_below', 'ignore_price_above'];
-
-    #[Locked]
-    public array $priceInput = [];
-
-    public function priceInputCurrency(): string
-    {
-        return $this->priceInput['currency'] ?? CurrencyConverter::new()->targetCurrency();
-    }
 
     /**
      * Scraped titles run long. The heading is clamped to two lines, as on the
@@ -86,16 +75,10 @@ class EditProduct extends EditRecord
         $data['availability_alert_urls'] = $product->urls()->where('notify_when_available', true)->pluck('id')
             ->map(strval(...))->all();
 
-        $converter = CurrencyConverter::new();
-        $base = $converter->targetCurrency();
-        $currency = $converter->comparisonCurrency(auth()->user(), [$base]) ?? $base;
-        $rate = $converter->rate($currency) ?? 1.0;
-        foreach (self::PRICE_FIELDS as $field) {
-            if ($currency !== $base && isset($data[$field])) {
-                $data[$field] = round((float) $data[$field] / $rate, 6);
-            }
-        }
-        $this->priceInput = ['currency' => $currency, 'base' => $base, 'rate' => $rate, 'initial' => Arr::only($data, self::PRICE_FIELDS)];
+        $preferredCurrency = auth()->user()?->primary_currency ?? CurrencyHelper::getCurrency();
+        $data['notify_price_currency'] = $product->notify_price === null ? $preferredCurrency : $product->targetPriceCurrency();
+        $data['price_range_currency'] = $product->ignore_price_below === null && $product->ignore_price_above === null
+            ? $preferredCurrency : $product->priceRangeCurrency();
 
         return $data;
     }
@@ -107,19 +90,6 @@ class EditProduct extends EditRecord
         $selected = collect(Arr::pull($data, 'availability_alert_urls', []))->map(strval(...))->unique();
         if ($scope === null) {
             throw ValidationException::withMessages(['data.availability_alert_scope' => __('Choose an availability alert scope.')]);
-        }
-
-        foreach (Arr::only($data, self::PRICE_FIELDS) as $field => $value) {
-            $amount = filled($value) ? (float) $value : null;
-            $initial = $this->priceInput['initial'][$field] ?? null;
-            if ($amount === ($initial === null ? null : (float) $initial)) {
-                unset($data[$field]);
-            } elseif ($amount !== null) {
-                if ($this->priceInput['base'] !== CurrencyConverter::new()->targetCurrency()) {
-                    throw ValidationException::withMessages(['data.'.$field => __('The base currency changed. Reopen this form to edit the amount.')]);
-                }
-                $data[$field] = $amount * $this->priceInput['rate'];
-            }
         }
 
         $record->withPriceHistoryLock(function (Product $product) use ($data, $scope, $selected): void {

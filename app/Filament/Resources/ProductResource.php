@@ -28,6 +28,7 @@ use App\Models\Url;
 use App\Providers\Filament\AdminPanelProvider;
 use App\Rules\PublicHttpUrl;
 use App\Rules\StoreUrl;
+use App\Services\Helpers\LocaleHelper;
 use Closure;
 use Filament\Forms;
 use Filament\Forms\Components\Hidden;
@@ -305,8 +306,12 @@ class ProductResource extends Resource
                                     ->nullable()
                                     ->numeric()
                                     ->minValue(0)
-                                    ->prefix(fn (Pages\EditProduct $livewire): string => $livewire->priceInputCurrency())
+                                    ->prefix(fn (Get $get): ?string => $get('notify_price_currency'))
                                     ->hintIcon(Icons::Help->value, __('Notify you when the price is at or below this amount')),
+
+                                self::priceThresholdCurrencyField('notify_price_currency', 'Target price currency')
+                                    ->required(fn (Get $get): bool => filled($get('notify_price')))
+                                    ->helperText(__('The target amount stays in the currency selected here.')),
 
                                 TextInput::make('notify_percent')
                                     ->label(__('Price drop'))
@@ -343,7 +348,7 @@ class ProductResource extends Resource
                                     ->label(__('Any price change'))
                                     ->helperText(__('Notify you each time a price goes up or down, also when the target price and price drop are not reached.'))
                                     ->columnSpanFull(),
-                            ]),
+                            ], columns: 3),
                         ]),
 
                     Forms\Components\Tabs\Tab::make(__('Tracking'))
@@ -377,7 +382,7 @@ class ProductResource extends Resource
                                     ->nullable()
                                     ->numeric()
                                     ->minValue(0)
-                                    ->prefix(fn (Pages\EditProduct $livewire): string => $livewire->priceInputCurrency())
+                                    ->prefix(fn (Get $get): ?string => $get('price_range_currency'))
                                     ->hintIcon(Icons::Help->value, __('Leave empty for no lower limit. Compares the price you pay for the pack')),
 
                                 TextInput::make('ignore_price_above')
@@ -385,7 +390,7 @@ class ProductResource extends Resource
                                     ->nullable()
                                     ->numeric()
                                     ->minValue(0)
-                                    ->prefix(fn (Pages\EditProduct $livewire): string => $livewire->priceInputCurrency())
+                                    ->prefix(fn (Get $get): ?string => $get('price_range_currency'))
                                     ->rule(fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
                                         $below = $get('ignore_price_below');
                                         if (filled($value) && filled($below) && (float) $value <= (float) $below) {
@@ -393,10 +398,24 @@ class ProductResource extends Resource
                                         }
                                     })
                                     ->hintIcon(Icons::Help->value, __('Leave empty for no upper limit. Compares the price you pay for the pack')),
-                            ]),
+
+                                self::priceThresholdCurrencyField('price_range_currency', 'Price range currency')
+                                    ->required(fn (Get $get): bool => filled($get('ignore_price_below')) || filled($get('ignore_price_above'))),
+                            ], columns: 3),
                         ]),
                 ]),
         ];
+    }
+
+    private static function priceThresholdCurrencyField(string $field, string $label): Select
+    {
+        return Select::make($field)
+            ->label(__($label))
+            ->options(fn (?Product $record): array => LocaleHelper::getAllCurrencyLocalesAsOptions([$record?->{$field}, auth()->user()?->primary_currency]))
+            ->optionsLimit(fn (Select $component): int => count($component->getOptions()))
+            ->in(fn (Select $component): array => array_keys($component->getOptions()))
+            ->searchable()
+            ->live();
     }
 
     public static function table(Table $table): Table

@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Product;
 use App\Services\CurrencyConverter;
 use Illuminate\Console\Command;
 
@@ -56,8 +57,12 @@ class FetchExchangeRates extends Command
             ])->values()->all()
         );
 
-        if ($converter->isEnabled() && CurrencyConverter::ratesChanged($results) && ! $this->option('no-rebuild')) {
-            $this->call(RegeneratePriceCache::COMMAND);
+        if (CurrencyConverter::ratesChanged($results) && ! $this->option('no-rebuild')) {
+            if ($converter->isEnabled()) {
+                $this->call(RegeneratePriceCache::COMMAND);
+            } else {
+                Product::query()->where('notify_price', '>', 0)->eachById(fn (Product $product) => $product->updateInsightsCache());
+            }
         }
 
         return collect($results)->every(fn (array $result): bool => $result['error'] !== null)

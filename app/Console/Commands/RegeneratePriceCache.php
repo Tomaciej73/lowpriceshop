@@ -14,7 +14,7 @@ class RegeneratePriceCache extends Command
     /**
      * The name and signature of the console command.
      */
-    protected $signature = self::COMMAND.' {--currency= : Waluta sklepu, którego ceny przeliczyć}';
+    protected $signature = self::COMMAND.' {--currency= : Waluta oferty lub ceny docelowej}';
 
     /**
      * The console command description.
@@ -34,7 +34,8 @@ class RegeneratePriceCache extends Command
             $stores = Store::query()->get()->filter(fn (Store $store): bool => $store->currency === $currency)->modelKeys();
             $products->where(fn ($query) => $query
                 ->whereHas('urls', fn ($urls) => $urls->whereIn('store_id', $stores))
-                ->orWhereHas('prices', fn ($prices) => $prices->whereIn('prices.store_id', $stores)));
+                ->orWhereHas('prices', fn ($prices) => $prices->whereIn('prices.store_id', $stores))
+                ->orWhere('notify_price_currency', $currency));
         }
 
         $products->eachById(

@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Enums\ExchangeRateProvider;
+use App\Models\Product;
 use App\Services\CurrencyConverter;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -23,7 +24,8 @@ class SyncMissingExchangeRate implements ShouldBeUnique, ShouldQueue
     {
         if ($this->provider === $converter->provider() && $this->base === $converter->targetCurrency() && $converter->rate($this->currency) === null) {
             $results = $converter->syncRates(onlyCurrencies: [$this->currency]);
-            if ($converter->isEnabled() && CurrencyConverter::ratesChanged($results)) {
+            if (CurrencyConverter::ratesChanged($results)
+                && ($converter->isEnabled() || Product::query()->where('notify_price', '>', 0)->exists())) {
                 RegeneratePriceCache::dispatch($this->currency);
             }
         }

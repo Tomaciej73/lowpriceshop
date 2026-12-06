@@ -459,7 +459,7 @@ class AppSettingsPage extends SettingsPage
         $target = CurrencyHelper::getCurrency();
 
         return self::makeSection('Currency conversion', __(
-            ':currency is the base for rates and price thresholds. Each account chooses its display currencies in My currencies.',
+            ':currency is the base for exchange rates and comparing offers. Price thresholds use the currency selected on each product.',
             ['currency' => $target]
         ), [
             self::currencyField('default_locale_settings')->label(__('Base currency')),

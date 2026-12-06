@@ -8,6 +8,7 @@ use App\Exceptions\ExchangeRateException;
 use App\Jobs\SyncMissingExchangeRate;
 use App\Models\ExchangeRate;
 use App\Models\Price;
+use App\Models\Product;
 use App\Models\Store;
 use App\Models\Url;
 use App\Models\UrlResearch;
@@ -85,7 +86,8 @@ class CurrencyConverter
 
     public function needsRates(): bool
     {
-        return $this->isEnabled() || User::query()->whereNotNull('primary_currency')->exists();
+        return $this->isEnabled() || User::query()->whereNotNull('primary_currency')->exists()
+            || Product::query()->whereNotNull('notify_price_currency')->orWhereNotNull('price_range_currency')->exists();
     }
 
     public function provider(): ExchangeRateProvider
@@ -490,9 +492,11 @@ class CurrencyConverter
 
         $primaryCurrencies = User::query()->whereNotNull('primary_currency')->distinct()->pluck('primary_currency');
         $secondaryCurrencies = User::query()->whereNotNull('secondary_currency')->distinct()->pluck('secondary_currency');
+        $targetCurrencies = Product::query()->whereNotNull('notify_price_currency')->distinct()->pluck('notify_price_currency');
+        $rangeCurrencies = Product::query()->whereNotNull('price_range_currency')->distinct()->pluck('price_range_currency');
 
         $currencies = $searchCurrencies->concat($pendingCurrencies)
-            ->concat($primaryCurrencies)->concat($secondaryCurrencies)
+            ->concat($primaryCurrencies)->concat($secondaryCurrencies)->concat($targetCurrencies)->concat($rangeCurrencies)
             ->map(fn (?string $currency): string => strtoupper((string) $currency))
             ->filter(fn (string $currency): bool => $currency !== $target && Currencies::exists($currency))
             ->unique();

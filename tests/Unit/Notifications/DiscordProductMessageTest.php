@@ -14,7 +14,7 @@ class DiscordProductMessageTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_price_alert_includes_image_history_targets_and_rand_prices(): void
+    public function test_price_alert_includes_image_history_and_the_target_in_its_saved_currency(): void
     {
         $url = $this->createListing([15000, 12000]);
         $message = DiscordProductMessage::forPriceAlert($url);
@@ -26,9 +26,8 @@ class DiscordProductMessageTest extends TestCase
         $this->assertSame('Example Store', $fields['Store']);
         $this->assertSame(CurrencyHelper::toString(12000, locale: 'en_ZA', iso: 'ZAR'), $fields['Current price']);
         $this->assertSame(CurrencyHelper::toString(15000, locale: 'en_ZA', iso: 'ZAR'), $fields['Previous price']);
-        $this->assertSame(CurrencyHelper::toString(12500, locale: 'en_ZA', iso: 'ZAR'), $fields['Your target price']);
+        $this->assertSame(CurrencyHelper::toString(12500, iso: 'USD'), $fields['Your target price']);
         $this->assertStringContainsString('R', $fields['Current price']);
-        $this->assertStringNotContainsString('$', implode(' ', $fields));
         $this->assertStringContainsString('Down R', $fields['Price change']);
         $this->assertStringContainsString('(20%)', $fields['Price change']);
         $this->assertArrayHasKey('Previous price', $fields);
@@ -157,6 +156,7 @@ class DiscordProductMessageTest extends TestCase
             'title' => 'Bosch Series 8 freestanding dishwasher',
             'image' => 'https://example.com/dishwasher.jpg',
             'notify_price' => 12500,
+            'notify_price_currency' => 'USD',
             'notify_percent' => 15,
         ]);
 

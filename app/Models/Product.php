@@ -11,6 +11,7 @@ use App\Enums\Trend;
 use App\Events\NotifyPriceChangeEvent;
 use App\Filament\Actions\BaseAction;
 use App\Services\CurrencyConverter;
+use App\Services\Helpers\CurrencyHelper;
 use App\Services\Helpers\SettingsHelper;
 use App\Services\Insights\ProductInsights;
 use App\Services\ProductListSegments;
@@ -46,9 +47,11 @@ use Illuminate\Support\Str;
  * @property EloquentCollection<Url> $urls
  * @property EloquentCollection<Tag> $tags
  * @property ?float $notify_price
+ * @property ?string $notify_price_currency
  * @property ?float $notify_percent
  * @property ?float $ignore_price_below
  * @property ?float $ignore_price_above
+ * @property ?string $price_range_currency
  * @property bool $notify_in_stock
  * @property bool $notify_on_change
  * @property ?int $refresh_interval
@@ -121,9 +124,19 @@ class Product extends Model
 
         static::saved(function (Product $product): void {
             ProductListSegments::forget((int) $product->user_id);
+            if ($product->wasRecentlyCreated || $product->wasChanged(['notify_price_currency', 'price_range_currency'])) {
+                $currencies = array_filter([$product->notify_price_currency, $product->price_range_currency]);
+                if ($currencies !== []) {
+                    CurrencyConverter::new()->requestMissingRates($currencies);
+                }
+            }
         });
 
         static::saving(function (Product $product) {
+            $product->notify_price_currency = $product->notify_price === null ? null : $product->targetPriceCurrency();
+            $product->price_range_currency = $product->ignore_price_below === null && $product->ignore_price_above === null
+                ? null : $product->priceRangeCurrency();
+
             if (! $product->exists) {
                 $product->auto_discovery_enabled ??= (bool) config('product_discovery.enabled')
                     && (bool) \App\Services\SearchPreferences::forUser($product->user_id)->get('monitoring_enabled');
@@ -152,7 +165,7 @@ class Product extends Model
         static::updated(function (Product $product): void {
             // A changed target price affects the insights target tracker; rebuild
             // the cache out-of-band (queued) so it is correct without a new scrape.
-            if ($product->wasChanged('notify_price')) {
+            if ($product->wasChanged(['notify_price', 'notify_price_currency'])) {
                 NotifyPriceChangeEvent::dispatch($product);
             }
         });
@@ -244,21 +257,32 @@ class Product extends Model
         return '<1h';
     }
 
-    /**
-     * Why a checked price falls outside this product's price range, or null
-     * when it is in the range. The price is the price paid for the pack.
-     *
-     * The range is in the default currency, like the target price. A price in
-     * another currency is compared only once its value in the base is known.
-     */
+    public function targetPriceCurrency(): string
+    {
+        return strtoupper($this->notify_price_currency ?? CurrencyHelper::getCurrency());
+    }
+
+    public function formattedTargetPrice(?User $viewer = null): string
+    {
+        $amount = (float) $this->notify_price;
+        $precision = strlen(Str::after(rtrim(number_format($amount, 6, '.', ''), '0'), '.'));
+
+        return CurrencyConverter::new()->formatAmount($amount, $this->targetPriceCurrency(), locale: $viewer?->preferredLocale(), precision: $precision);
+    }
+
+    public function priceRangeCurrency(): string
+    {
+        return strtoupper($this->price_range_currency ?? CurrencyHelper::getCurrency());
+    }
+
+    /** The price paid for the pack is compared in the saved range currency. */
     public function priceOutsideRange(float $price, ?string $currency = null): ?CheckFailureReason
     {
         if ($this->ignore_price_below === null && $this->ignore_price_above === null) {
             return null;
         }
         $converter = CurrencyConverter::new();
-        $base = $converter->targetCurrency();
-        $price = $converter->convertBetween($price, $currency ?? $base, $base);
+        $price = $converter->convertBetween($price, $currency ?? $converter->targetCurrency(), $this->priceRangeCurrency());
         if ($price === null) {
             return null;
         }
@@ -627,15 +651,23 @@ class Product extends Model
     }
 
     /**
-     * The in-stock listing with the lowest price the store charges. The price
-     * alert compares this price with the target, so every target screen uses it.
+     * The lowest in-stock pack price. With an explicit currency, only listings
+     * whose prices can be compared in that currency are included.
      */
-    public function cheapestInStockListing(): ?PriceCacheDto
+    public function cheapestInStockListing(?string $currency = null): ?PriceCacheDto
     {
-        return $this->getPriceCache()
-            ->reject(fn (PriceCacheDto $price): bool => $price->isUnavailable() || $price->getPrice() <= 0)
-            ->sortBy(fn (PriceCacheDto $price): float => $price->getPrice())
-            ->first();
+        $inStock = $this->getPriceCache()
+            ->reject(fn (PriceCacheDto $price): bool => $price->isUnavailable() || $price->getPrice() <= 0);
+
+        if ($currency === null) {
+            return $inStock->sortBy(fn (PriceCacheDto $price): float => $price->getPrice())->first();
+        }
+
+        $amounts = $inStock->map(fn (PriceCacheDto $price): ?float => $price->priceInCurrency($currency))
+            ->filter(fn (?float $amount): bool => $amount !== null)
+            ->sort();
+
+        return $amounts->isEmpty() ? null : $inStock->get($amounts->keys()->first());
     }
 
     /**
@@ -1065,9 +1097,9 @@ class Product extends Model
      *
      * When currency conversion is on, each URL's history is converted into the
      * default currency using each day's rate. Pass $convert false for the prices
-     * in each store's own currency.
+     * in each store's own currency. An explicit target excludes prices without a rate.
      */
-    public function getPriceHistory(string $column = 'price', bool $convert = true): Collection
+    public function getPriceHistory(string $column = 'price', bool $convert = true, ?string $targetCurrency = null): Collection
     {
         $priceColumn = $column === 'unit_price' ? 'unit_price' : 'price';
 
@@ -1089,22 +1121,33 @@ class Product extends Model
 
             return $converting && $converter->shouldConvert($currency) ? $converter->targetCurrency() : ($currency === null ? null : strtoupper($currency));
         };
-        $prices = $prices
-            ->filter(fn (object $row): bool => $inCurrency($row->price_store_id ?? $row->store_id) === $inCurrency($row->store_id))
-            ->values();
+        if ($targetCurrency === null) {
+            $prices = $prices
+                ->filter(fn (object $row): bool => $inCurrency($row->price_store_id ?? $row->store_id) === $inCurrency($row->store_id))
+                ->values();
+        }
 
         // Convert each observation with the currency of the store it was recorded at
         // (a URL can move to another store) and the rate of its own date.
-        if ($converting && $prices->isNotEmpty()) {
-            $prices->each(function (object $row) use ($converter, $currencies, $priceColumn): void {
+        if ($targetCurrency !== null || $converting) {
+            $prices = $prices->filter(function (object $row) use ($converter, $currencies, $priceColumn, $targetCurrency): bool {
                 $currency = $currencies->get($row->price_store_id ?? $row->store_id);
+                $value = (float) ($row->{$priceColumn} ?? $row->price);
 
-                if ($converter->shouldConvert($currency)) {
+                if ($targetCurrency !== null) {
+                    $converted = $converter->convertBetween($value, $currency ?? $converter->targetCurrency(), $targetCurrency, $row->created_at);
+                    if ($converted === null) {
+                        return false;
+                    }
+
+                    $row->{$priceColumn} = $converted;
+                } elseif ($converter->shouldConvert($currency)) {
                     // A price saved without a unit price is its own unit price, as in
                     // CurrencyConverter::convertPrice(). A recorded 0 is kept.
-                    $value = (float) ($row->{$priceColumn} ?? $row->price);
                     $row->{$priceColumn} = $converter->convert($value, (string) $currency, $row->created_at) ?? $value;
                 }
+
+                return true;
             });
         }
 
@@ -1139,8 +1182,12 @@ class Product extends Model
     {
         $converter = CurrencyConverter::new();
         if (! empty($this->notify_price)) {
-            $base = $converter->targetCurrency();
-            $amount = $converter->convertBetween((float) $price->price, $currency ?? $price->store->currency ?? $base, $base, $price->created_at);
+            $amount = $converter->convertBetween(
+                (float) $price->price,
+                $currency ?? $price->store?->currency ?? $converter->targetCurrency(),
+                $this->targetPriceCurrency(),
+                $price->created_at,
+            );
             if ($amount !== null && $amount <= (float) $this->notify_price) {
                 return true;
             }

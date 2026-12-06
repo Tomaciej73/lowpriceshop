@@ -46,12 +46,10 @@ class CreateHandler extends Handlers
         );
 
         if ($urlModel) {
-            // A new product only. The request checks the range only against limits in the
-            // same request, so it must not change the range of an existing product.
-            // The range applies to the checks after this one.
-            $range = Arr::only($values, ['ignore_price_below', 'ignore_price_above']);
-            if ($range !== [] && blank(data_get($values, 'product_id'))) {
-                $urlModel->product->update($range);
+            // These settings apply to a new product after the first reading.
+            $thresholds = Arr::only($values, ['notify_price', 'notify_price_currency', 'ignore_price_below', 'ignore_price_above', 'price_range_currency']);
+            if ($thresholds !== [] && blank(data_get($values, 'product_id'))) {
+                $urlModel->product->update($thresholds);
             }
 
             return response()->json([

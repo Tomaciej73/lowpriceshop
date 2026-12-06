@@ -19,7 +19,6 @@
         ? $converter->targetCurrency()
         : (PriceCacheDto::verdictCurrency($record->getPriceCache()) ?? $record->urls->first()?->store?->currency ?? $converter->targetCurrency());
     $money = fn ($value, $date = null) => $converter->formatAmount((float) $value, $currency, $viewer, date: $date);
-    $targetMoney = fn ($value) => $converter->formatAmount((float) $value, $converter->targetCurrency(), $viewer);
 @endphp
 
 <div class="pb-ins">
@@ -160,18 +159,18 @@
                     @php $t = $insights->targetTracker; @endphp
                     <p class="pb-panel__sub">
                         @if ($t->current > 0)
-                            {{ __('Now') }} <b>{{ $money($t->current) }}</b> ·
+                            {{ __('Now') }} <b>{{ $converter->formatAmount($t->current, $record->targetPriceCurrency(), $viewer) }}</b> ·
                         @else
                             {{ __('No listing in stock') }} ·
                         @endif
-                        {{ __('target') }} <b class="pb-ins-alert-text">{{ $targetMoney($t->target) }}</b>
+                        {{ __('target') }} <b class="pb-ins-alert-text">{{ $record->formattedTargetPrice($viewer) }}</b>
                     </p>
                     <div class="pb-ins-progress" role="progressbar" aria-label="{{ __('Progress to the target') }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ (int) $t->progressPercent }}"><div style="width: {{ $t->progressPercent }}%"></div></div>
                     <p class="pb-ins-card__note">
                         {{ __('Reached on :pct% of days', ['pct' => $t->hitPercent]) }}{{ $t->lastHitDate ? ', '.__('last on :date', ['date' => \Illuminate\Support\Carbon::parse($t->lastHitDate)->locale(app()->getLocale())->isoFormat('D MMM YYYY')]) : '' }}.
                     </p>
                 @elseif ((float) $record->notify_price > 0)
-                    <p class="pb-panel__sub">{{ __('target') }} <b class="pb-ins-alert-text">{{ $targetMoney($record->notify_price) }}</b></p>
+                    <p class="pb-panel__sub">{{ __('target') }} <b class="pb-ins-alert-text">{{ $record->formattedTargetPrice($viewer) }}</b></p>
                     <p class="pb-ins-card__note">{{ __('Progress shows after the next price check.') }}</p>
                 @elseif ((float) $record->notify_percent > 0)
                     <p class="pb-ins-card__note">{{ __('Your alert is set at :percent% off the first price. Set a target price to track how close deals get.', ['percent' => (float) $record->notify_percent]) }}</p>

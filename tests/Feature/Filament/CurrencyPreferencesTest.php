@@ -13,6 +13,7 @@ use App\Filament\Resources\ProductResource\Widgets\PriceHistoryChart;
 use App\Filament\Resources\ProductResource\Widgets\PriceHistoryTable;
 use App\Filament\Resources\ProductResource\Widgets\ProductUrlStats;
 use App\Jobs\SyncMissingExchangeRate;
+use App\Models\Price;
 use App\Models\Product;
 use App\Models\Url;
 use App\Models\User;
@@ -187,7 +188,7 @@ class CurrencyPreferencesTest extends TestCase
         $this->assertSame(300.0, (float) $offer->prices()->sole()->price);
     }
 
-    public function test_product_edit_projects_existing_thresholds_and_stores_edited_values_in_the_base(): void
+    public function test_product_edit_keeps_existing_amounts_and_saves_new_range_in_the_selected_currency(): void
     {
         $this->setAccountRates();
         $user = User::factory()->create();
@@ -197,19 +198,62 @@ class CurrencyPreferencesTest extends TestCase
         ]);
 
         $form = Livewire::test(EditProduct::class, ['record' => $product->getRouteKey()])
-            ->assertSet('priceInput.currency', 'EUR')
-            ->assertSet('data.notify_price', 50.002)
-            ->assertSet('data.ignore_price_below', 10.0)
-            ->assertSet('data.ignore_price_above', 100.0);
-        $form->fillForm(['ignore_price_below' => 20, 'ignore_price_above' => 80])->call('save')->assertHasNoFormErrors();
+            ->assertSet('data.notify_price_currency', 'PLN')
+            ->assertSet('data.notify_price', 250.01)
+            ->assertSet('data.price_range_currency', 'PLN')
+            ->assertSet('data.ignore_price_below', 50.0)
+            ->assertSet('data.ignore_price_above', 500.0);
+        $form->fillForm(['price_range_currency' => 'EUR', 'ignore_price_below' => 20, 'ignore_price_above' => 80])
+            ->call('save')->assertHasNoFormErrors();
 
         $product->refresh();
         $this->assertEqualsWithDelta(250.01, (float) $product->notify_price, 0.0001);
-        $this->assertSame(100.0, $product->ignore_price_below);
-        $this->assertSame(400.0, $product->ignore_price_above);
+        $this->assertSame('PLN', $product->notify_price_currency);
+        $this->assertSame('EUR', $product->price_range_currency);
+        $this->assertSame(20.0, $product->ignore_price_below);
+        $this->assertSame(80.0, $product->ignore_price_above);
         $this->assertNotNull($product->priceOutsideRange(19, 'EUR'));
         $this->assertNull($product->priceOutsideRange(21, 'EUR'));
         $this->assertNull($product->priceOutsideRange(100, 'RUB'));
+    }
+
+    public function test_a_usd_target_uses_the_offer_dates_rate_and_survives_base_and_preference_changes(): void
+    {
+        Http::preventStrayRequests();
+        $this->enableCurrencyConversion(currency: 'PLN');
+        $this->addExchangeRate(now()->subDay()->toDateString(), 5, 'USD', 'PLN');
+        $this->addExchangeRate(now()->toDateString(), 4, 'USD', 'PLN');
+        $this->addExchangeRate(now()->toDateString(), 0.181818, 'CZK', 'PLN');
+        $owner = User::factory()->create(['primary_currency' => 'USD', 'secondary_currency' => null]);
+        $this->actingAs($owner);
+        $product = Product::factory()->for($owner)->create(['notify_price' => null]);
+
+        Livewire::test(EditProduct::class, ['record' => $product->getRouteKey()])
+            ->assertSet('data.notify_price_currency', 'USD')
+            ->fillForm(['notify_price' => 100])->call('save')->assertHasNoFormErrors();
+
+        $product->refresh();
+        $this->assertSame(100.0, (float) $product->notify_price);
+        $this->assertSame('USD', $product->notify_price_currency);
+        $offer = (new Price)->forceFill(['price' => 430, 'created_at' => now()->subDay()]);
+        $this->assertTrue($product->shouldNotifyOnPrice($offer, 'PLN'));
+        $offer->created_at = now();
+        $this->assertFalse($product->shouldNotifyOnPrice($offer, 'PLN'));
+
+        Livewire::test(CurrencyPreferencesPage::class)->fillForm(['primary_currency' => 'CZK'])->call('save')->assertHasNoFormErrors();
+        $this->enableCurrencyConversion(currency: 'CZK');
+        $this->addExchangeRate(now()->toDateString(), 5.5, 'PLN', 'CZK');
+        $this->addExchangeRate(now()->toDateString(), 22, 'USD', 'CZK');
+
+        Livewire::test(EditProduct::class, ['record' => $product->getRouteKey()])
+            ->assertSet('data.notify_price', 100)
+            ->assertSet('data.notify_price_currency', 'USD');
+        $this->assertFalse($product->shouldNotifyOnPrice($offer, 'PLN'));
+        $offer->price = 400;
+        $this->assertTrue($product->shouldNotifyOnPrice($offer, 'PLN'));
+        $this->assertContains('USD', CurrencyConverter::new()->neededCurrencies());
+        $offer->price = 101;
+        $this->assertFalse($product->shouldNotifyOnPrice($offer, 'USD'));
     }
 
     public function test_account_currencies_are_included_in_the_scheduled_sync_even_without_app_conversion(): void

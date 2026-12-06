@@ -19,18 +19,18 @@ class ListingHistoriesBuilder
      * @param  'unit_price'|'price'  $column
      * @return Collection<int, ListingHistory>
      */
-    public function build(Product $product, string $column = 'unit_price'): Collection
+    public function build(Product $product, string $column = 'unit_price', ?string $targetCurrency = null): Collection
     {
         $urls = $product->urls()->with('store')->get()->keyBy('id');
         $prices = $product->getPriceCache();
         $currency = PriceCacheDto::verdictCurrency($prices);
-        $otherCurrencyUrlIds = $currency === null ? [] : $prices
+        $otherCurrencyUrlIds = $targetCurrency !== null || $currency === null ? [] : $prices
             ->reject(fn (PriceCacheDto $price): bool => $price->getCurrency() === $currency)
             ->map(fn (PriceCacheDto $price): ?int => $price->getUrlId())
             ->filter()
             ->all();
 
-        return $product->getPriceHistory($column)
+        return $product->getPriceHistory($column, targetCurrency: $targetCurrency)
             ->reject(fn (Collection $history, int $urlId): bool => in_array($urlId, $otherCurrencyUrlIds, true))
             ->map(function (Collection $history, int $urlId) use ($urls): ListingHistory {
                 /** @var ?Url $url */

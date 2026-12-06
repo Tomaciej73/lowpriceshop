@@ -203,6 +203,16 @@ class PriceCacheDto
         return CurrencyHelper::toString($this->getPrice(), locale: $this->locale, iso: $this->currency);
     }
 
+    public function priceInCurrency(string $currency): ?float
+    {
+        return CurrencyConverter::new()->convertBetween(
+            $this->original['price'] ?? $this->price,
+            $this->getOriginalCurrency() ?? $this->currency,
+            $currency,
+            $this->lastScrapeDate,
+        );
+    }
+
     public function getUnitPrice(): float
     {
         return $this->unitPrice;
@@ -484,9 +494,9 @@ class PriceCacheDto
         }
 
         return $product->shouldNotifyOnPrice(new Price([
-            'price' => $this->getPrice(),
+            'price' => $this->original['price'] ?? $this->price,
             'created_at' => $this->lastScrapeDate,
-        ]), $this->currency);
+        ]), $this->getOriginalCurrency() ?? $this->currency);
     }
 
     public static function fromArray(array $data): self

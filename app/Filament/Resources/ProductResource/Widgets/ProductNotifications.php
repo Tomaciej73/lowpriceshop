@@ -7,7 +7,6 @@ use App\Filament\Resources\ProductResource;
 use App\Filament\Resources\ProductResource\Actions\TestNotificationAction;
 use App\Filament\Traits\HasLoadingMessage;
 use App\Models\Product;
-use App\Services\CurrencyConverter;
 use Filament\Actions\Action;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
@@ -15,7 +14,6 @@ use Filament\Forms\Concerns\InteractsWithForms;
 use Filament\Forms\Contracts\HasForms;
 use Filament\Widgets\Widget;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Str;
 
 /**
  * The alerts set on a product, each with a button that sends a test of that alert.
@@ -58,7 +56,7 @@ class ProductNotifications extends Widget implements HasActions, HasForms
             // Match Product::shouldNotifyOnPrice(), which ignores a zero threshold.
             ! empty($product->notify_price) ? [
                 'label' => __('Target price'),
-                'value' => __('At or below :price', ['price' => self::formatPrice((float) $product->notify_price)]),
+                'value' => __('At or below :price', ['price' => $product->formattedTargetPrice(auth()->user())]),
                 'type' => TestNotificationAction::TYPE_PRICE,
             ] : null,
             ! empty($product->notify_percent) ? [
@@ -79,19 +77,6 @@ class ProductNotifications extends Widget implements HasActions, HasForms
                 'type' => TestNotificationAction::TYPE_STOCK,
             ] : null,
         ]));
-    }
-
-    /**
-     * The price in the store currency. Shows more than the currency's usual decimals
-     * when the threshold has them, so the shown price is the one that is checked.
-     */
-    protected static function formatPrice(float $price): string
-    {
-        $trimmed = self::trimNumber($price);
-        $decimals = str_contains($trimmed, '.') ? strlen(Str::after($trimmed, '.')) : 0;
-
-        $converter = CurrencyConverter::new();
-        return $converter->formatAmount($price, $converter->targetCurrency(), auth()->user(), precision: $decimals);
     }
 
     /**

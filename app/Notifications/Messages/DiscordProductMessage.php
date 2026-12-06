@@ -59,8 +59,7 @@ class DiscordProductMessage extends GenericNotificationMessage
         }
 
         if ($url->product?->notify_price > 0) {
-            $converter = CurrencyConverter::new();
-            $message->field(__('Your target price'), $converter->formatAmount((float) $url->product->notify_price, $converter->targetCurrency(), $viewer));
+            $message->field(__('Your target price'), $url->product->formattedTargetPrice($viewer));
         }
 
         if ($url->product?->notify_percent > 0) {

@@ -65,7 +65,7 @@ class ProductPageDto
 
     public static function fromProduct(Product $product, ?User $viewer = null): self
     {
-        $card = ProductCardDto::for($product, $viewer);
+        $card = ProductCardDto::fromProduct($product, $viewer);
         $prices = $product->getPriceCache();
         $insights = ProductInsights::for($product);
         $latest = $card->latestPrice;
@@ -178,22 +178,23 @@ class ProductPageDto
         }
 
         $converter = CurrencyConverter::new();
-        $base = $converter->targetCurrency();
-        $money = fn (float $value): string => $converter->formatAmount($value, $base, $viewer);
-        $cheapest = $product->cheapestInStockListing();
-        $current = $cheapest === null ? null : $converter->convertBetween($cheapest->getPrice(), $cheapest->getCurrency(), $base, $cheapest->getLastScrapeDate());
+        $currency = $product->targetPriceCurrency();
+        $cheapest = $product->cheapestInStockListing($currency);
+        $unconverted = $cheapest === null ? $product->cheapestInStockListing() : null;
+        $date = $cheapest?->getLastScrapeDate();
+        $current = $cheapest?->priceInCurrency($currency);
         $reached = $current > 0 && $current <= $target;
-        $meterTarget = $verdictCurrency === null ? null : $converter->convertBetween($target, $base, $verdictCurrency);
+        $meterTarget = $verdictCurrency === null ? null : $converter->convertBetween($target, $currency, $verdictCurrency, $date);
         $onMeter = $high > 0 && $cheapest !== null && ! $cheapest->hasPriceFactor() && $meterTarget !== null;
 
         return [
-            'price' => $money($target),
+            'price' => $product->formattedTargetPrice($viewer),
             'note' => match (true) {
                 $reached && $cheapest->hasPriceFactor() => __('Reached at :store (:price pack)', ['store' => $cheapest->getStoreName(), 'price' => $viewer?->primary_currency === null ? $cheapest->getPriceFormatted() : $cheapest->displayPrice($viewer, unit: false)->text()]),
                 $reached => __('Reached at :store', ['store' => $cheapest->getStoreName()]),
-                $cheapest !== null && $current === null => __('No exchange rate for :from to :to', ['from' => $cheapest->getCurrency(), 'to' => $base]),
+                $unconverted !== null => __('No exchange rate for :from to :to', ['from' => $unconverted->getOriginalCurrency() ?? $unconverted->getCurrency(), 'to' => $currency]),
                 $current <= 0 => __('No listing in stock'),
-                default => __(':amount away', ['amount' => $money($current - $target)]),
+                default => __(':amount away', ['amount' => $converter->formatAmount($current - $target, $currency, $viewer, date: $date)]),
             },
             'position' => $onMeter ? ProductCardDto::meterPosition($meterTarget, $low, $high) : null,
             'reached' => $reached,

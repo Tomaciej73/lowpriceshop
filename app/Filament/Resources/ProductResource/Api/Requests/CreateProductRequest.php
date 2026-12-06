@@ -5,6 +5,7 @@ namespace App\Filament\Resources\ProductResource\Api\Requests;
 use App\Enums\Statuses;
 use App\Filament\Resources\ProductResource;
 use App\Rules\PublicHttpUrl;
+use App\Services\Helpers\LocaleHelper;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Fluent;
@@ -27,6 +28,8 @@ class CreateProductRequest extends FormRequest
      */
     public function rules(): array
     {
+        $currencies = array_keys(LocaleHelper::getAllCurrencyLocalesAsOptions());
+
         return [
             'title' => 'required',
             'url' => ['bail', 'required', 'url', app(PublicHttpUrl::class)],
@@ -36,12 +39,14 @@ class CreateProductRequest extends FormRequest
             'status' => 'sometimes|in:'.implode(',', Statuses::values()),
             'weight' => 'sometimes|numeric',
             'notify_price' => 'sometimes|numeric',
+            'notify_price_currency' => ['sometimes', 'required', Rule::in($currencies)],
             'notify_percent' => 'sometimes|numeric',
             'ignore_price_below' => 'sometimes|nullable|numeric|min:0',
             'ignore_price_above' => [
                 'sometimes', 'nullable', 'numeric', 'min:0',
                 Rule::when(fn (Fluent $input): bool => filled($input->get('ignore_price_below')), 'gt:ignore_price_below'),
             ],
+            'price_range_currency' => ['sometimes', 'required', Rule::in($currencies)],
             'favourite' => 'sometimes|boolean',
             'only_official' => 'nullable|boolean',
             'create_store' => 'sometimes|boolean',

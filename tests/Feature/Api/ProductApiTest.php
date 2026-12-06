@@ -150,11 +150,17 @@ class ProductApiTest extends TestCase
         $this->postJson('/api/products', [
             'title' => 'Range Product',
             'url' => 'https://example.com/range-product',
+            'notify_price' => 80,
+            'notify_price_currency' => 'USD',
             'ignore_price_below' => 5,
             'ignore_price_above' => 100,
-        ])->assertCreated();
+            'price_range_currency' => 'USD',
+        ])->assertCreated()->assertJsonPath('data.notify_price_currency', 'USD');
 
         $product = Product::query()->where('title', 'Range Product')->firstOrFail();
+        $this->assertSame(80.0, (float) $product->notify_price);
+        $this->assertSame('USD', $product->targetPriceCurrency());
+        $this->assertSame('USD', $product->priceRangeCurrency());
         $this->assertSame([5.0, 100.0], [$product->ignore_price_below, $product->ignore_price_above]);
     }
 

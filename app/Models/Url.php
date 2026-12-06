@@ -1081,7 +1081,8 @@ class Url extends Model
                 // @phpstan-ignore-next-line - withContext is valid.
                 Log::channel('db')->withContext(['url' => $url->url])->warning(
                     'Cena poza zakresem produktu; nie zapisano ceny',
-                    ['price' => $finalPrice, 'currency' => $url->store?->currency, 'below' => $product->ignore_price_below, 'above' => $product->ignore_price_above],
+                    ['price' => $finalPrice, 'currency' => $url->store?->currency,
+                        'below' => $product->ignore_price_below, 'above' => $product->ignore_price_above, 'range_currency' => $product->priceRangeCurrency()],
                 );
 
                 if ($availabilityChanged || $checkChanged || $rebuildInsights) {

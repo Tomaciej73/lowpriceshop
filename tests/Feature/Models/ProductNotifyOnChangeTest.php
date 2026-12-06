@@ -9,12 +9,14 @@ use App\Models\Url;
 use App\Models\User;
 use App\Notifications\PriceAlertNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
+use Tests\Traits\CurrencyConversionTrait;
 
 class ProductNotifyOnChangeTest extends TestCase
 {
-    use RefreshDatabase;
+    use CurrencyConversionTrait, RefreshDatabase;
 
     protected User $user;
 
@@ -140,5 +142,30 @@ class ProductNotifyOnChangeTest extends TestCase
         $this->addPrice($url, 80);
 
         $this->assertAlertSent('Price drop: Widget ($80.00)', 'Rival Store has had a price drop for Widget - $80.00');
+    }
+
+    public function test_target_alert_sends_once_when_an_offer_reaches_the_saved_currency_amount(): void
+    {
+        Http::preventStrayRequests();
+        $this->travelTo(now()->startOfDay());
+        $this->enableCurrencyConversion(currency: 'CZK', enabled: false);
+        $this->addExchangeRate(now()->toDateString(), 22, 'USD', 'CZK');
+        $this->addExchangeRate(now()->toDateString(), 5.5, 'PLN', 'CZK');
+        $url = $this->createUrl([
+            'notify_on_change' => false,
+            'notify_price' => 100,
+            'notify_price_currency' => 'USD',
+        ]);
+        $url->store->update(['settings' => ['locale_settings' => ['locale' => 'pl_PL', 'currency' => 'PLN']]]);
+
+        $this->addPrice($url, 500);
+        $this->addPrice($url, 430);
+        Notification::assertNothingSent();
+
+        $atTarget = $this->addPrice($url, 400);
+        $this->addPrice($url, 400);
+
+        $this->assertTrue($atTarget->fresh()->notified);
+        Notification::assertSentToTimes($this->user, PriceAlertNotification::class, 1);
     }
 }

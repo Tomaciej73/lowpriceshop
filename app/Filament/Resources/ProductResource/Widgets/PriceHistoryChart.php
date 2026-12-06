@@ -165,13 +165,13 @@ class PriceHistoryChart extends ChartWidget
         }
 
         // The target uses the same unit as every other dataset on this axis.
-        $base = $converter->targetCurrency();
-        if ($this->record->notify_price !== null && $converter->convertBetween(1, $base, $commonCurrency) !== null) {
+        $targetCurrency = $this->record->targetPriceCurrency();
+        if ($this->record->notify_price !== null && $converter->convertBetween(1, $targetCurrency, $commonCurrency) !== null) {
             $target = (float) $this->record->notify_price;
             $datasets[] = [
                 'label' => __('Your target'),
                 'yAxisID' => 'y'.$commonCurrency,
-                'data' => array_map(fn (string $date): ?float => $converter->convertBetween($target, $base, $commonCurrency, $date), $labels),
+                'data' => array_map(fn (string $date): ?float => $converter->convertBetween($target, $targetCurrency, $commonCurrency, $date), $labels),
                 'borderColor' => 'rgba('.Color::Violet[600].', 0.9)',
                 'backgroundColor' => 'rgba(0, 0, 0, 0)',
                 'borderWidth' => 1,

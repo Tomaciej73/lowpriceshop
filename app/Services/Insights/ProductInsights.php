@@ -38,7 +38,7 @@ class ProductInsights
 
         self::$built ??= new \WeakMap;
         // The target tracker reads the target, so a new target builds the insights again.
-        $raw = [$product->getAttributes()['price_cache'] ?? null, $product->getAttributes()['notify_price'] ?? null];
+        $raw = [$product->getAttributes()['price_cache'] ?? null, $product->notify_price, $product->notify_price_currency];
         $memo = self::$built[$product] ?? null;
 
         if ($memo !== null && $memo['raw'] === $raw) {
@@ -132,22 +132,17 @@ class ProductInsights
             return null;
         }
 
-        // One target cannot be compared with prices in two currencies.
-        $prices = $product->getPriceCache();
-        if ($prices->isNotEmpty() && PriceCacheDto::verdictCurrency($prices) === null) {
-            return null;
-        }
-
         // Pack prices of different pack sizes are not comparable, so the outlier
         // filter is off. The alert also checks every pack price as it is.
-        $series = (new DailyBestSeriesBuilder)->fromListings((new ListingHistoriesBuilder)->build($product, 'price'), dropOutliers: false);
+        $currency = $product->targetPriceCurrency();
+        $series = (new DailyBestSeriesBuilder)->fromListings((new ListingHistoriesBuilder)->build($product, 'price', $currency), dropOutliers: false);
 
         // "Now" is the price the alert checks today: the lowest in-stock price.
         // With no listing in stock there is no current price (0). Only a product
         // without a price cache uses the newest daily best.
         $current = $product->getPriceCache()->isEmpty()
             ? ($series->isEmpty() ? 0.0 : (float) $series->last())
-            : ($product->cheapestInStockListing()?->getPrice() ?? 0.0);
+            : ($product->cheapestInStockListing($currency)?->priceInCurrency($currency) ?? 0.0);
 
         return (new TargetTrackerCalculator)->calculate($series, $current, $target);
     }

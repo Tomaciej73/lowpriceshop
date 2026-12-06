@@ -10,10 +10,11 @@ use App\Models\User;
 use App\Services\Insights\ProductInsights;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\Traits\CurrencyConversionTrait;
 
 class ProductPageDtoTest extends TestCase
 {
-    use RefreshDatabase;
+    use CurrencyConversionTrait, RefreshDatabase;
 
     /**
      * @param  array<string, float>  $history
@@ -116,6 +117,25 @@ class ProductPageDtoTest extends TestCase
         $this->assertNotNull($target);
         $this->assertSame('$10.00', $target['price']);
         $this->assertSame('$2.00 away', $target['note']);
+    }
+
+    public function test_target_matches_the_cheapest_comparable_offer_in_its_saved_currency(): void
+    {
+        $this->enableCurrencyConversion(currency: 'USD', enabled: false);
+        $today = now()->toDateString();
+        $this->addExchangeRate($today, 0.25, 'PLN', 'USD');
+        $product = $this->product([
+            $this->cacheRow('Alpha', 1, 105, [$today => 105]),
+            array_replace($this->cacheRow('Beta', 2, 396, [$today => 396]), ['currency' => 'PLN']),
+            array_replace($this->cacheRow('Gamma', 3, 10, [$today => 10]), ['currency' => 'EUR']),
+        ], ['notify_price' => 100, 'notify_price_currency' => 'USD']);
+
+        $target = ProductPageDto::fromProduct($product)->target;
+
+        $this->assertTrue($product->is_notified_price);
+        $this->assertTrue($target['reached']);
+        $this->assertSame('$100.00', $target['price']);
+        $this->assertSame('Reached at Beta', $target['note']);
     }
 
     /**
