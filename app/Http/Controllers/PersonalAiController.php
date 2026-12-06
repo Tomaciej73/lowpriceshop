@@ -110,6 +110,12 @@ class PersonalAiController
 
     public function completePlan(Request $request, ChatGptPlan $plan): RedirectResponse
     {
+        if (! $request->session()->has(self::PLAN_AUTHORIZATION) || ! $request->filled('state')) {
+            Notification::make()->title(__('Start the connection in My AI by selecting Continue with ChatGPT.'))->warning()->send();
+
+            return new RedirectResponse(PersonalAiSettingsPage::getUrl(isAbsolute: false, panel: 'admin').'#chatgpt-plan');
+        }
+
         $mode = $plan->modeAt($request->user(), $request->getSchemeAndHttpHost());
         abort_if($mode === null, 403);
 

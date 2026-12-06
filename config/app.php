@@ -1,5 +1,7 @@
 <?php
 
+use Dotenv\Dotenv;
+
 return [
 
     /*
@@ -46,10 +48,10 @@ return [
     | Application version
     |--------------------------------------------------------------------------
     |
-    | The env var should get updated when building the image in CI.
+    | Use the release version shipped with the code and the application image.
     |
     */
-    'version' => env('APP_VERSION', 'development'),
+    'version' => Dotenv::createArrayBacked(base_path(), '.env.example')->safeLoad()['APP_VERSION'] ?? 'development',
 
     /*
     |--------------------------------------------------------------------------

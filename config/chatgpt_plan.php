@@ -16,6 +16,7 @@ return [
     'revoke_url' => 'https://auth.openai.com/api/accounts/oauth/revoke',
     'jwks_url' => 'https://auth.openai.com/.well-known/jwks.json',
     'resource' => 'https://api.openai.com/v1',
+    'client_registration_url' => 'https://developers.openai.com/siwc/request-client-id',
     'usage_url' => 'https://chatgpt.com/settings/usage',
     'authorization_timeout_seconds' => 600,
     'stream_limit_bytes' => 1_000_000,

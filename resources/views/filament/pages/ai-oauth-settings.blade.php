@@ -22,9 +22,29 @@
 
         <x-filament::section :id="'ai-oauth-'.$provider">
             <x-slot name="heading">{{ $heading }}</x-slot>
+            @if ($provider === 'chatgpt')
+                <x-slot name="description">{{ __('Public ChatGPT connections require an OpenAI OAuth client approved for ChatGPT plan usage.') }}</x-slot>
+                <div class="mb-4 space-y-2 text-sm">
+                    <a class="text-primary-600 dark:text-primary-400 underline" href="{{ config('chatgpt_plan.client_registration_url') }}" target="_blank" rel="noopener noreferrer">
+                        {{ __('How to request an OpenAI client ID') }}
+                    </a>
+                    <p>{{ __('Register the redirect URL in OpenAI. Enter the issued client ID and its authentication method below. After saving, open My AI and select Continue with ChatGPT.') }}</p>
+                </div>
+            @endif
 
             @if ($callbackUrls[$provider] !== null)
-                <p class="mb-4 text-sm break-all">{{ __('Registered redirect URL') }} <code>{{ $callbackUrls[$provider] }}</code></p>
+                <div class="mb-4 space-y-1" x-data="{ copied: false }">
+                    <label class="block text-sm font-medium" for="{{ $provider }}-oauth-redirect-url">{{ __('Registered redirect URL') }}</label>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <x-filament::input.wrapper class="min-w-0 flex-1">
+                            <x-filament::input id="{{ $provider }}-oauth-redirect-url" :value="$callbackUrls[$provider]" x-ref="url" x-on:focus="$el.select()" readonly />
+                        </x-filament::input.wrapper>
+                        <x-filament::button color="gray" type="button" x-on:click="navigator.clipboard.writeText($refs.url.value).then(() => copied = true).catch(() => $refs.url.select())">
+                            {{ __('Copy redirect URL') }}
+                        </x-filament::button>
+                    </div>
+                    <p x-cloak x-show="copied" role="status" class="text-sm">{{ __('Redirect URL copied') }}</p>
+                </div>
             @endif
 
             <form action="{{ route('ai-oauth.save', $provider) }}" method="POST" class="space-y-4">
@@ -66,7 +86,6 @@
                             </x-filament::input.wrapper>
                             @error('client_authentication', $provider) <p class="text-sm text-danger-600">{{ $message }}</p> @enderror
                         </div>
-                        <p class="text-sm">{{ __('Use an OpenAI client approved for ChatGPT plan usage.') }}</p>
                     @endif
 
                     @if ($provider === 'claude')

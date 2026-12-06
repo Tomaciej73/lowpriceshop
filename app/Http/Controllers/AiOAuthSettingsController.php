@@ -21,10 +21,12 @@ class AiOAuthSettingsController
         abort_unless(AiOAuthSettingsPage::canAccess(), 403);
         $enabled = $request->boolean('enabled');
         $rules = ['enabled' => ['required', 'boolean']];
+        $messages = [];
         if ($provider === 'local') {
             $rules['loopback_url'] = ['nullable', 'string', 'url', 'max:128', 'regex:~\Ahttp://127\.0\.0\.1(?::[0-9]{1,5})?/?\z~'];
         } else {
-            $rules['client_id'] = [Rule::requiredIf($enabled), 'nullable', 'string', 'max:255', 'regex:/\A[a-zA-Z0-9._-]+\z/'];
+            $clientIdPattern = $provider === 'chatgpt' ? ChatGptPlan::CLIENT_ID_PATTERN : '/\A[a-zA-Z0-9._-]+\z/';
+            $rules['client_id'] = [Rule::requiredIf($enabled), 'nullable', 'string', 'max:255', 'regex:'.$clientIdPattern];
             if ($provider === 'claude') {
                 $rules['credential_source'] = ['required', Rule::in(['panel', 'mounted'])];
                 $rules['client_assertion'] = ['nullable', 'string', 'max:16384', 'regex:/\A[!-~]+\z/'];
@@ -33,12 +35,13 @@ class AiOAuthSettingsController
                 $rules['client_secret'] = ['nullable', 'string', 'max:4096', 'regex:/\A[!-~]+\z/'];
                 if ($provider === 'chatgpt') {
                     $rules['client_authentication'] = ['required', Rule::in(['none', 'client_secret_basic', 'client_secret_post'])];
+                    $messages['client_id.required'] = $messages['client_id.regex'] = __('Enter the oaiapp_ client ID issued by OpenAI for this application.');
                 }
             }
         }
 
         $publicInput = $request->only(['enabled', 'loopback_url', 'client_id', 'client_authentication', 'credential_source']);
-        $input = Validator::make($request->post(), $rules);
+        $input = Validator::make($request->post(), $rules, $messages);
         if ($input->fails()) {
             return $this->settings($provider)->withErrors($input, $provider)->withInput($publicInput);
         }

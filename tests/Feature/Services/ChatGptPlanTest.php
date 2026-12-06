@@ -80,6 +80,20 @@ class ChatGptPlanTest extends TestCase
         $this->assertNull(session('chatgpt-plan.authorization'));
     }
 
+    public function test_opening_the_redirect_url_directly_returns_the_user_to_my_ai(): void
+    {
+        config(['app.url' => 'https://cenowiec.example.test', 'chatgpt_plan.hosted_client_id' => null]);
+        $user = User::factory()->create();
+        $origin = config('app.url');
+        $callback = $origin.route('personal-ai.plan.callback', absolute: false);
+
+        $page = route('filament.admin.pages.personal-ai', absolute: false);
+        $this->actingAs($user)->get($callback)->assertRedirect()->assertHeader('Location', $page.'#chatgpt-plan')
+            ->assertSessionHas('filament.notifications.0.title', 'Start the connection in My AI by selecting Continue with ChatGPT.');
+        $this->assertFalse($user->aiConnections()->exists());
+        Http::assertNothingSent();
+    }
+
     #[DataProvider('hostedClientAuthentication')]
     public function test_a_verified_user_can_choose_the_registered_hosted_chatgpt_connection(string $authentication): void
     {

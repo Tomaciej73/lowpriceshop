@@ -93,6 +93,21 @@ class AiOAuthSettingsTest extends TestCase
         $this->assertFalse($plan->allowsLocal($admin));
     }
 
+    public function test_chatgpt_settings_show_the_registered_address_and_reject_an_invalid_client_id(): void
+    {
+        config(['app.url' => 'https://cenowiec.example.test', 'chatgpt_plan.hosted_client_id' => null]);
+        $callback = config('app.url').route('personal-ai.plan.callback', absolute: false);
+        $this->actingAs(User::factory()->admin()->create());
+
+        $this->get(AiOAuthSettingsPage::getUrl(panel: 'admin'))->assertOk()
+            ->assertSee($callback)->assertSeeText('Copy redirect URL')->assertSee(config('chatgpt_plan.client_registration_url'));
+
+        $this->post(route('ai-oauth.save', 'chatgpt'), [
+            'enabled' => '1', 'client_id' => 'invalid-client', 'client_authentication' => 'none',
+        ])->assertSessionHasErrors(['client_id' => 'Enter the oaiapp_ client ID issued by OpenAI for this application.'], errorBag: 'chatgpt');
+        $this->assertNull(app(ChatGptPlan::class)->hostedOrigin());
+    }
+
     public function test_claude_panel_tokens_are_used_for_the_operator_check_without_being_displayed(): void
     {
         config(['app.url' => 'https://cenowiec.example.test']);

@@ -48,7 +48,6 @@ class PersonalAiSettingsPage extends Page
         $origin = request()->getSchemeAndHttpHost();
         $canReceiveChatGpt = $transfer->canReceiveInBrowser($user, $origin);
         $oauthOrigin = PersonalAiOAuth::webOrigin();
-        $planOrigin = PersonalAiOAuth::webOrigin(allowLoopback: false);
         $oauthProviders = [];
         foreach (PersonalAiOAuth::CONNECTIONS as $provider => $kind) {
             $connection = $connections->get($kind);
@@ -71,7 +70,6 @@ class PersonalAiSettingsPage extends Page
             'isAdmin' => $user->isAdmin(),
             'planEnabled' => $plan->connection($user) !== null,
             'planSignIn' => $plan->modeAt($user, $origin) !== null,
-            'planCallback' => $planOrigin === null ? null : $planOrigin.route('personal-ai.plan.callback', absolute: false),
             'planSettings' => Arr::only($planConnection->credentials ?? [], ['email', 'model', 'models', 'limit_reached']),
             'canReceiveChatGpt' => $canReceiveChatGpt,
             'canExportChatGpt' => $planConnection !== null && $transfer->canExportInBrowser($user, $origin),

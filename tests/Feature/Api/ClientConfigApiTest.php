@@ -4,6 +4,7 @@ namespace Tests\Feature\Api;
 
 use App\Enums\ApiAbility;
 use App\Models\User;
+use Dotenv\Dotenv;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Tests\TestCase;
@@ -86,6 +87,13 @@ class ClientConfigApiTest extends TestCase
         $this->getJson('/api/client-config')
             ->assertSuccessful()
             ->assertJsonPath('data.app_version', '9.9.9');
+    }
+
+    public function test_app_version_matches_the_shipped_release(): void
+    {
+        $release = Dotenv::createArrayBacked(base_path(), '.env.example')->load();
+        $this->authenticateWith(['*']);
+        $this->getJson('/api/client-config')->assertSuccessful()->assertJsonPath('data.app_version', $release['APP_VERSION']);
     }
 
     public function test_etag_is_stable_and_if_none_match_returns_304(): void

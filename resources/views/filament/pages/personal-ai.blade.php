@@ -135,7 +135,7 @@
         </x-filament::section>
     @endforeach
 
-    <x-filament::section>
+    <x-filament::section id="chatgpt-plan">
         <x-slot name="heading">{{ __('ChatGPT plan') }}</x-slot>
         <x-slot name="description">{{ __('Use your own ChatGPT plan for eligible manual searches.') }}</x-slot>
 
@@ -169,6 +169,7 @@
             @endif
 
             @if ($planSignIn)
+                <p class="text-sm">{{ __('Sign in to your ChatGPT account on the OpenAI website and confirm access. You will return here automatically.') }}</p>
                 <form action="{{ route('personal-ai.plan.connect') }}" method="POST">
                     @csrf
                     <x-filament::button color="gray" type="submit" data-oai-siwc-button>{{ __('Continue with ChatGPT') }}</x-filament::button>
@@ -184,9 +185,6 @@
                 <p class="text-sm">
                     <a class="text-primary-600 dark:text-primary-400 underline" href="{{ config('chatgpt_plan.usage_url') }}" target="_blank" rel="noopener noreferrer">{{ __('Manage ChatGPT usage') }}</a>
                 </p>
-            @endif
-            @if ($isAdmin && $planCallback !== null)
-                <p class="text-sm break-all">{{ __('Registered redirect URL') }} <code>{{ $planCallback }}</code></p>
             @endif
         </div>
     </x-filament::section>

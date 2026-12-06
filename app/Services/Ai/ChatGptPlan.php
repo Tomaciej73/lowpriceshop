@@ -20,6 +20,8 @@ use Throwable;
 
 class ChatGptPlan
 {
+    public const string CLIENT_ID_PATTERN = '/\Aoaiapp_[A-Za-z0-9_-]+\z/';
+
     private const string SCOPES = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct';
 
     private const string LOCAL = 'local';
@@ -394,7 +396,7 @@ class ChatGptPlan
 
     private function validClientId(mixed $value): bool
     {
-        return is_string($value) && preg_match('/^oaiapp_[A-Za-z0-9_-]+$/D', $value) === 1;
+        return is_string($value) && preg_match(self::CLIENT_ID_PATTERN, $value) === 1;
     }
 
     private function hostId(): string
