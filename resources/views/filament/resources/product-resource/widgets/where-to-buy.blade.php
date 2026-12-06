@@ -101,9 +101,12 @@
                                 </td>
                                 <td class="pb-where__checked pb-where__c-checked">
                                     @if ($row['stale'])
-                                        <span class="pb-pill pb-pill--health" @if ($row['checkReason']) title="{{ $row['checkReason'] }}" @endif>
+                                        <span class="pb-pill pb-pill--health">
                                             <x-filament::icon icon="heroicon-m-exclamation-triangle" class="h-3.5 w-3.5" />{{ $row['checkedAgo'] ?? __('Never') }}
                                         </span>
+                                        @if ($row['checkReason'])
+                                            <div class="mt-1 max-w-40 whitespace-normal">{{ $row['checkReason'] }}</div>
+                                        @endif
                                     @else
                                         {{ $row['checkedAgo'] ?? '-' }}
                                     @endif

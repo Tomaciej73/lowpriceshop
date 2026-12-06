@@ -54,13 +54,15 @@
                 {{-- Verdict panel --}}
                 <section class="pb-panel pb-verdict" aria-labelledby="pb-verdict-heading">
                     <div class="pb-verdict__main pb-verdict__main--{{ $verdictPanelTone }}">
-                        <div class="pb-verdict__label">
-                            <x-verdict-pill :card="$card" />
-                            {{-- The same reason as the dashboard card, so the two never disagree. --}}
-                            @if ($card->verdictReason)
-                                <span class="pb-verdict__percent pb-tone-flat">{{ $card->verdictReason }}</span>
-                            @endif
-                        </div>
+                        @if ($latest?->hasVisiblePrice())
+                            <div class="pb-verdict__label">
+                                <x-verdict-pill :card="$card" />
+                                {{-- The same reason as the dashboard card, so the two never disagree. --}}
+                                @if ($card->verdictReason)
+                                    <span class="pb-verdict__percent pb-tone-flat">{{ $card->verdictReason }}</span>
+                                @endif
+                            </div>
+                        @endif
                         <h2 id="pb-verdict-heading" class="pb-verdict__headline">{{ $page->headline }}</h2>
 
                         @if ($latest?->hasVisiblePrice())
@@ -90,7 +92,7 @@
                                     </p>
                                 @endif
                             </div>
-                        @else
+                        @elseif ($latest?->isUnavailable())
                             <div class="pb-verdict__price pb-tone-flat">{{ __('Unavailable') }}</div>
                         @endif
 

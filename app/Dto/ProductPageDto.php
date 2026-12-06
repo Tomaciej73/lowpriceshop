@@ -84,7 +84,9 @@ class ProductPageDto
 
         return new self(
             card: $card,
-            headline: self::headline($card->verdictTone, $latest?->getStoreName(), $mixedCurrencies),
+            headline: $latest?->hasVisiblePrice()
+                ? self::headline($card->verdictTone, $latest->getStoreName(), $mixedCurrencies)
+                : __('Price not confirmed'),
             lowestEver: $lowestEver,
             lowestEverPrice: $lowestEver
                 ? $converter->formatAmount($lowestEver['price'], $latest?->getCurrency(), $viewer, $latest?->getLocale(), $lowestEver['date'])

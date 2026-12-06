@@ -3,6 +3,7 @@
 namespace Tests\Feature\Filament;
 
 use App\Dto\ProductCardDto;
+use App\Enums\CheckFailureReason;
 use App\Enums\StockStatus;
 use App\Filament\Resources\ProductResource;
 use App\Filament\Resources\ProductResource\Widgets\ProductUrlStats;
@@ -224,6 +225,34 @@ class ViewProductOverviewTest extends TestCase
             ->assertSeeHtml("mountAction('fetch'")
             ->assertSeeHtml("mountAction('delete'")
             ->assertSeeHtml('pb-where__menu');
+    }
+
+    public function test_blocked_offer_shows_an_unconfirmed_price_and_the_reason_for_the_failed_check(): void
+    {
+        $product = Product::factory()->create(['user_id' => $this->user->id]);
+        $offer = $product->urls()->create([
+            'url' => 'https://store.example.test/p/shoes',
+            'variant' => ['values' => ['42']],
+            'last_checked_at' => now(),
+            'last_check_failed' => true,
+            'last_check_reason' => CheckFailureReason::AccessDenied,
+        ]);
+
+        $response = $this->get(ProductResource::getUrl('view', ['record' => $product]));
+        $response->assertOk()
+            ->assertSeeText('1 offer without a price history')
+            ->assertSeeText('Price not confirmed')
+            ->assertDontSeeText('0 listings at 0 stores');
+
+        $overview = (new Crawler($response->getContent()))->filter('.pb-verdict');
+        $this->assertStringNotContainsString('Best price at', $overview->text());
+        $this->assertStringNotContainsString('Unavailable', $overview->text());
+
+        $widget = Livewire::test(ProductUrlStats::class, ['record' => $product]);
+        $widget->assertSeeText('Waiting for the first price')->assertSeeText('Store denied access');
+        $row = (new Crawler($widget->html()))->filter('.pb-where__table tbody > tr');
+        $this->assertSame('-', $row->filter('.pb-where__c-unit')->text());
+        $this->assertSame($offer->url, $row->filter('.pb-where__actions a')->attr('href'));
     }
 
     public function test_where_to_buy_keeps_unavailable_offers_in_the_table_and_describes_their_alerts(): void

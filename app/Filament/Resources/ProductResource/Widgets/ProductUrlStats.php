@@ -110,7 +110,7 @@ class ProductUrlStats extends BaseWidget implements HasActions, HasForms
                     && ! $cache->isConverted() && $page->showsCurrency($row),
                 'priceTitle' => $unitPrice->hint,
                 'packPriceTitle' => $packPrice?->hint,
-                'checkReason' => null,
+                'checkReason' => $cache->getCheckFailureReason()?->label(),
             ];
         })->concat($this->pendingListingRows($product, $pending, $unit));
 
@@ -165,7 +165,7 @@ class ProductUrlStats extends BaseWidget implements HasActions, HasForms
                 'sparkline' => null,
                 'checkedAgo' => $checkedAt?->diffForHumans(syntax: CarbonInterface::DIFF_RELATIVE_TO_NOW, short: true),
                 'stale' => $url->last_check_failed === true,
-                'checkReason' => $url->last_check_reason?->label(),
+                'checkReason' => $url->last_check_failed ? ($url->last_check_reason?->label() ?? __('Check failed')) : null,
             ];
         });
     }

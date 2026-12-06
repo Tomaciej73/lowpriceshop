@@ -95,13 +95,21 @@ class ViewProduct extends ViewRecord
     {
         $prices = $this->record->getPriceCache();
         $listings = $prices->count();
+        $pending = $this->record->urls()->whereNull('store_id')->count();
         $stores = $prices->map(fn (PriceCacheDto $price): ?int => $price->getStoreId())->filter()->unique()->count();
         $checkedAgo = ProductCardDto::fromProduct($this->record)->checkedAgo;
 
-        $parts = [
-            trans_choice(':count listing|:count listings', $listings, ['count' => $listings])
-            .' '.trans_choice('at :count store|at :count stores', $stores, ['count' => $stores]),
-        ];
+        $parts = [];
+        if ($listings > 0) {
+            $parts[] = trans_choice(':count listing|:count listings', $listings, ['count' => $listings])
+                .' '.trans_choice('at :count store|at :count stores', $stores, ['count' => $stores]);
+        }
+        if ($pending > 0) {
+            $parts[] = trans_choice(':count offer without a price history|:count offers without a price history', $pending);
+        }
+        if ($parts === []) {
+            $parts[] = __('No saved offers');
+        }
 
         if ($checkedAgo) {
             $parts[] = __('Checked :ago', ['ago' => $checkedAgo]);

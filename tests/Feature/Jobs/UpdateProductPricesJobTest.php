@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Jobs;
 
+use App\Enums\CheckFailureReason;
 use App\Jobs\RetryUrlPriceJob;
 use App\Jobs\UpdateProductPricesJob;
 use App\Models\Product;
@@ -62,6 +63,34 @@ class UpdateProductPricesJobTest extends TestCase
             ->withArgs(fn (string $message, array $context) => ($context['product_id'] ?? null) === $product->id
                 && str_contains($message, $product->title))
             ->twice();
+    }
+
+    public function test_job_logs_the_store_and_reason_for_a_failed_check(): void
+    {
+        Log::spy();
+        $offer = Url::factory()->create([
+            'url' => 'https://www.store.example.test/p/shoes?size=42',
+            'store_id' => null,
+            'last_check_failed' => true,
+            'last_check_reason' => CheckFailureReason::AccessDenied,
+        ]);
+        $product = $this->partialMock(Product::class, function ($mock) use ($offer) {
+            $mock->shouldReceive('updatePrices')->once()->andReturn(new EloquentCollection([$offer]));
+        });
+        $product->id = $offer->product_id;
+        $product->title = 'Running shoes';
+
+        (new UpdateProductPricesJob($product, true))->handle();
+
+        Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context): bool =>
+            str_contains($message, 'store.example.test - Sklep odmówił dostępu')
+            && ! str_contains($message, $offer->url)
+            && $context['failed_offers'][0] === [
+                'url_id' => $offer->id,
+                'host' => 'store.example.test',
+                'reason' => 'access_denied',
+                'description' => 'Sklep odmówił dostępu',
+            ])->once();
     }
 
     public function test_job_schedules_retries_for_failed_urls_and_suppresses_notification(): void

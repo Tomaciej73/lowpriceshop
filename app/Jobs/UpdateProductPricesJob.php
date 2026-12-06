@@ -33,11 +33,24 @@ class UpdateProductPricesJob implements ShouldQueue
         $failedUrls = $this->product->updatePrices();
         $successful = $failedUrls->isEmpty();
 
-        if ($this->logging) {
-            $prefix = $successful ? 'Pomyślnie zakończono' : 'Nie udało się zakończyć (w całości lub częściowo)';
-            $method = $successful ? 'info' : 'warning';
-            logger()->{$method}("$prefix pobieranie ceny produktu: '{$this->product->title}'", [
+        if ($this->logging && $successful) {
+            logger()->info("Pomyślnie zakończono pobieranie ceny produktu: '{$this->product->title}'", [
                 'product_id' => $this->product->id,
+            ]);
+        } elseif ($this->logging) {
+            $failures = $failedUrls->map(fn (Url $url): array => [
+                'url_id' => $url->id,
+                'host' => Url::normalizeHost((string) parse_url($url->url ?? '', PHP_URL_HOST)),
+                'reason' => $url->last_check_reason?->value,
+                'description' => $url->last_check_reason?->label('pl'),
+            ]);
+            $details = $failures->whereNotNull('description')
+                ->map(fn (array $failure): string => $failure['host'].' - '.$failure['description'])
+                ->unique()->implode(', ');
+            $message = "Nie udało się odczytać wszystkich ofert produktu „{$this->product->title}”.";
+            logger()->warning($details === '' ? $message : "$message $details.", [
+                'product_id' => $this->product->id,
+                'failed_offers' => $failures->all(),
             ]);
         }
 
