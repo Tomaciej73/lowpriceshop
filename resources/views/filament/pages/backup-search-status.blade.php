@@ -29,10 +29,10 @@
     }"
 >
     @if (collect($providers)->every(fn (array $provider): bool => ! in_array($provider['status'], ['ok', 'unchecked'], true)))
-        <p class="text-sm font-medium text-gray-950 dark:text-white">{{ __('Both backup search sources are off') }}</p>
+        <p class="text-sm font-medium text-gray-950 dark:text-white">{{ __('No backup search source is currently available') }}</p>
     @endif
 
-    <dl class="grid gap-4 sm:grid-cols-2">
+    <dl class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         @foreach ($providers as $name => $provider)
             @php
                 $status = $provider['status'];
@@ -57,9 +57,9 @@
                 <dd class="space-y-1 text-sm text-gray-600 dark:text-gray-400">
                     <p>{{ $label }}</p>
                     @if (in_array($status, ['ok', 'unchecked', 'quota_exhausted'], true) && $provider['limit'] !== null && $provider['remaining'] !== null)
-                        <p>{{ $name === 'brave'
-                            ? __('Cenowiec requests remaining :remaining / :limit', $provider)
-                            : __('Tavily credits remaining at last check :remaining / :limit', $provider) }}</p>
+                        <p>{{ $name === 'tavily'
+                            ? __('Tavily credits remaining at last check :remaining / :limit', $provider)
+                            : __('Cenowiec requests remaining :remaining / :limit', $provider) }}</p>
                     @endif
                     @if ($provider['renewal_at'] !== null)
                         @php

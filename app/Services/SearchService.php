@@ -8,7 +8,6 @@ use App\Models\ProductSource;
 use App\Models\Store;
 use App\Models\Url;
 use App\Models\UrlResearch;
-use App\Services\Ai\ChatGptOfferAssistant;
 use App\Services\Helpers\IntegrationHelper;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
@@ -41,8 +40,6 @@ class SearchService
     protected ?ProductSource $productSource = null;
 
     private ?Product $additionalStoresProduct = null;
-
-    private ?string $chatGptPlanConnection = null;
 
     protected bool $useLaravelLog = false;
 
@@ -99,13 +96,6 @@ class SearchService
     public function forAdditionalStores(?Product $product): self
     {
         $this->additionalStoresProduct = $product;
-
-        return $this;
-    }
-
-    public function withChatGptPlan(?string $connectionId): self
-    {
-        $this->chatGptPlanConnection = $connectionId;
 
         return $this;
     }
@@ -200,7 +190,6 @@ class SearchService
             if (! $this->productSource) {
                 $this->searchRelatedQueries();
                 $this->searchWithFallback();
-                $this->consultChatGptPlan();
             }
 
             $this->logCompletion($searchQuery);
@@ -494,47 +483,6 @@ class SearchService
             if ($this->verifiedStoreCount() >= $minimumStores) {
                 break;
             }
-        }
-    }
-
-    private function consultChatGptPlan(): void
-    {
-        if ($this->chatGptPlanConnection === null || $this->userId === null
-            || blank($query = $this->getLookupQuery()) || filter_var($query, FILTER_VALIDATE_URL)) {
-            return;
-        }
-
-        $assistant = app(ChatGptOfferAssistant::class);
-        $candidates = $this->results->reject(fn (array $offer): bool =>
-            array_intersect($this->referenceIdentifiers ?? [], $offer['product_identifiers'] ?? []) !== []);
-        $rejected = $assistant->rejectedUrls($this->userId, $this->chatGptPlanConnection, $query, $candidates);
-        if ($rejected === null) {
-            $this->log('The ChatGPT plan is unavailable for this search.', ['icon' => Icons::Warning->value]);
-
-            return;
-        }
-
-        if ($rejected !== []) {
-            $this->results = $this->results->reject(fn (array $offer): bool => in_array($offer['url'], $rejected, true))->values();
-            $this->log('ChatGPT review omitted :count mismatched offers', parameters: ['count' => count($rejected)]);
-        }
-
-        if ($this->verifiedStoreCount() >= min((int) config('search_offers.followup_min_stores'), $this->getMaxPricedResults())) {
-            return;
-        }
-
-        $additional = $assistant->findOffers(
-            $this->userId,
-            $this->chatGptPlanConnection,
-            $query,
-            $this->preferences()->fallbackCountries(),
-            $this->preferences()->fallbackLanguage(),
-        );
-        if ($additional === null) {
-            $this->log('The ChatGPT plan is unavailable for this search.', ['icon' => Icons::Warning->value]);
-        } elseif ($additional !== []) {
-            $this->log('Checking links found through the ChatGPT plan');
-            $this->verifyAdditionalResults($additional, (int) config('chatgpt_plan.search_limit'));
         }
     }
 

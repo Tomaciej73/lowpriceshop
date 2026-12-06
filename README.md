@@ -100,46 +100,17 @@ frazy po identyfikatorach i domenie znalezionej oferty.
 Opcja **Wyszukiwarki internetowe** w preferencjach umożliwia użycie zapasowych API.
 Cenowiec najpierw sprawdza wybrane źródła podstawowe i dodatkowe frazy.
 Gdy żadna pasująca oferta nie ma potwierdzonej ceny i dostępności, próbuje Brave
-Search API, a w razie potrzeby Tavily. Oba API dostarczają linki do weryfikacji.
-`SEARCH_FALLBACK_ORDER=tavily,brave` odwraca kolejność.
+Search API, Tavily i Exa w tej kolejności. Zapytania zapasowe dostarczają linki
+do weryfikacji. Zmienna `SEARCH_FALLBACK_ORDER` ustala kolejność dostawców.
 
 - **Brave Search API.** Na koncie z planem Search w trybie prepaid wybierz doładowanie 0 USD, wyłącz Auto-reload i ustaw dodatkowy miesięczny limit wydatków na 0 USD. W `.env` ustaw `BRAVE_SEARCH_API_KEY` oraz `BRAVE_SEARCH_MONTHLY_LIMIT` od 1 do 1000. Wartość 0 wyłącza API w Cenowcu. Licznik w aplikacji obejmuje każdą próbę wysłania zapytania i resetuje się na początku miesiąca UTC. Bezpłatne 5 USD odpowiada 1000 zapytań Web Search przy obecnej stawce. [Cennik Brave](https://api-dashboard.search.brave.com/app/plans?tab=normal) · [Ustawienia doładowań i limitów](https://api-dashboard.search.brave.com/documentation/resources/help-feedback)
 - **Tavily.** Ustaw `TAVILY_API_KEY` z planu Researcher i pozostaw wyłączone Pay as you go. Przed wyszukiwaniem Cenowiec sprawdza plan oraz pozostałe kredyty konta i klucza. Wyszukiwanie podstawowe zużywa jeden z 1000 miesięcznych kredytów. [Dokumentacja Tavily](https://docs.tavily.com/documentation/api-credits)
+- **Exa.** Utwórz klucz w pierwszym zespole w planie Starter bez metody płatności i automatycznych doładowań. Ustaw `EXA_API_KEY` i `EXA_SEARCH_MONTHLY_LIMIT` od 1 do 2500. Wartość 0 wyłącza źródło. Standardowa pula wynosi 10 USD na miesiąc, co odpowiada 2500 zapytaniom Lite przy maksymalnie 10 wynikach na zapytanie. Licznik Cenowca resetuje się na początku miesiąca UTC i może zatrzymać zapytania wcześniej po komunikacie o wyczerpaniu kredytów. [Rozliczenia Exa](https://exa.ai/docs/admin/billing) · [Cennik Exa](https://exa.ai/pricing)
 
 W **Ustawienia → Pobieranie danych → Zapasowe źródła wyszukiwania** administrator
 widzi stan i pozostałą pulę każdego API. Wyczerpany limit wyłącza dane API do
-kolejnego miesiąca. Przy obu wyłączonych źródłach wyszukiwanie nadal korzysta
+kolejnego miesiąca. Przy wyłączonych źródłach zapasowych wyszukiwanie nadal korzysta
 ze źródeł podstawowych.
-
-### Własne konta testowe i plan ChatGPT na VPS
-
-Ta konfiguracja służy do testowania własnego planu ChatGPT z kilku kont
-Cenowca należących do jednej osoby. Przy `APP_ENV=production` włącz **AI**
-w ustawieniach administratora i uzupełnij poniższe wartości w prywatnym `.env`.
-
-```dotenv
-CHATGPT_PLAN_ENABLED=true
-CHATGPT_PLAN_LOOPBACK_URL=http://127.0.0.1:8081
-CHATGPT_PLAN_TEST_OWNER_EMAIL=admin@example.test
-CHATGPT_PLAN_TEST_EMAILS=tester1@example.test,tester2@example.test
-```
-
-`APP_BIND_HOST` musi mieć wartość `127.0.0.1`. Z komputera, na którym otwierasz
-przeglądarkę, zestaw tunel SSH do portu `APP_PORT` na VPS. Lokalny port tunelu
-musi zgadzać się z portem w `CHATGPT_PLAN_LOOPBACK_URL`. Poniższe polecenie
-używa portu 8081 po obu stronach.
-
-```sh
-ssh -N -L 127.0.0.1:8081:127.0.0.1:8081 UZYTKOWNIK@HOST_VPS
-```
-
-W przeglądarce otwórz adres z `CHATGPT_PLAN_LOOPBACK_URL`, zaloguj się jako
-administrator i w **Ustawienia → AI → Prywatny test ChatGPT Plus** połącz swoje
-konto ChatGPT. Logowanie OAuth używa prywatnego adresu loopback, a wyszukiwanie
-ze wskazanych kont działa też pod publicznym adresem Cenowca. Po potwierdzeniu
-adresu e-mail konto z listy otrzyma przełącznik **Użyj ChatGPT w tym
-wyszukiwaniu**. Przy zmianie listy w `.env` odtwórz kontener aplikacji, żeby
-procesy HTTP i kolejki wczytały ustawienia. [Dokumentacja logowania OpenAI](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
 
 ## Diagnostyka i rozwój
 

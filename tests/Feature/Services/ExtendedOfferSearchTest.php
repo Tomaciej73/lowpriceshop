@@ -50,6 +50,8 @@ class ExtendedOfferSearchTest extends TestCase
             'services.brave.monthly_limit' => 1000,
             'services.tavily.api_key' => null,
             'services.tavily.base_url' => 'https://tavily.example.test',
+            'services.exa.api_key' => null,
+            'services.exa.base_url' => 'https://exa.example.test',
         ]);
     }
 
@@ -251,9 +253,11 @@ class ExtendedOfferSearchTest extends TestCase
         $this->assertSame([$known], $ordinary->getCachedResultUrls());
         Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'brave.example.test'));
 
-        Queue::fake();
+        $queue = Queue::fake();
         $form = Livewire::test(CreateViaSearchForm::class, ['product' => $product]);
-        $job = Queue::pushed(CacheSearchResults::class)->sole();
+        $queue->assertNothingPushed();
+        $form->call('save')->assertHasNoErrors();
+        $job = $queue->pushed(CacheSearchResults::class)->sole();
         $this->assertSame($product->id, $job->productId);
         $this->assertNotSame((new CacheSearchResults(self::TITLE))->uniqueId(), $job->uniqueId());
 
@@ -316,7 +320,7 @@ class ExtendedOfferSearchTest extends TestCase
         $this->actingAs(User::factory()->admin()->create())->withSession(['ui_locale' => 'pl'])
             ->get(AppSettingsPage::getUrl())
             ->assertOk()
-            ->assertSeeText('Oba zapasowe źródła wyszukiwania są wyłączone')
+            ->assertSeeText('Żadne zapasowe źródło wyszukiwania nie jest obecnie dostępne')
             ->assertSeeText('Wykorzystano bezpłatną pulę')
             ->assertSeeText('2027-01-01')
             ->assertDontSee('test-brave-key')
@@ -342,6 +346,96 @@ class ExtendedOfferSearchTest extends TestCase
         $this->assertSame(['quota_exhausted', 'ok'], array_column($search->providerDiagnostics, 'status'));
         Http::assertSentCount(2);
         Http::assertNotSent(fn (Request $request): bool => $request->url() === 'https://tavily.example.test/search');
+    }
+
+    public function test_exa_verifies_links_after_brave_and_tavily_cannot_supply_an_offer(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-05 16:00:00', 'UTC'));
+        auth()->user()->forceFill(['search_preferences' => ['countries' => ['PL'], 'language' => 'pl-PL']])->save();
+        config([
+            'services.brave.api_key' => 'test-brave-key',
+            'services.tavily.api_key' => 'test-tavily-key',
+            'services.exa.api_key' => 'test-exa-key',
+            'services.exa.monthly_limit' => 10,
+            'services.exa.max_results' => 100,
+        ]);
+        $available = 'https://retailer.example.test/p/available';
+        $unavailable = 'https://retailer.example.test/p/unavailable';
+        Http::fake([
+            'brave.example.test/*' => Http::response([], 402),
+            'tavily.example.test/usage' => Http::response($this->usage(['plan_usage' => 1000])),
+            'exa.example.test/search' => Http::response(['results' => [
+                ['title' => self::TITLE, 'url' => $available],
+                ['title' => self::TITLE, 'url' => $unavailable],
+                ['title' => 'missing URL'],
+            ]]),
+            $available => Http::response($this->offer()),
+            $unavailable => Http::response($this->offer(stock: 'OutOfStock')),
+        ]);
+
+        $search = SearchService::new()->build(self::TITLE);
+
+        $this->assertSame([$available], $search->getResults()->pluck('url')->all());
+        $this->assertSame(['brave', 'tavily', 'exa'], array_column($search->providerDiagnostics, 'provider'));
+        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://exa.example.test/search'
+            && $request->hasHeader('x-api-key', 'test-exa-key') && $request['type'] === 'lite'
+            && $request['query'] === self::TITLE && $request['userLocation'] === 'PL'
+            && str_contains($request['objective'], 'Polish') && $request['numResults'] === 10
+            && ! isset($request['contents']) && ! isset($request['decisions']) && ! isset($request['userIdentifier']));
+        $this->assertSame(9, app(SearchFallbackService::class)->statuses()['exa']['remaining']);
+    }
+
+    public function test_exa_shares_its_monthly_limit_between_accounts_and_renews_in_utc(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-31 23:59:58', 'UTC'));
+        config(['services.exa.api_key' => 'test-exa-key', 'services.exa.monthly_limit' => 0]);
+        Http::fake(['exa.example.test/search' => Http::response(['results' => []])]);
+        $fallback = app(SearchFallbackService::class);
+
+        $this->assertFalse(SearchFallbackService::canSearch());
+        $this->assertSame('disabled', $fallback->search('exa', self::TITLE)['status']);
+        Http::assertNothingSent();
+
+        config(['services.exa.monthly_limit' => 1]);
+        $this->assertTrue(SearchFallbackService::canSearch());
+        $this->assertSame('ok', $fallback->search('exa', self::TITLE)['status']);
+
+        $this->actingAs(User::factory()->create());
+        Cache::flush();
+        $this->assertSame('quota_exhausted', $fallback->search('exa', self::TITLE)['status']);
+        $exa = $fallback->statuses()['exa'];
+        $this->assertSame(0, $exa['remaining']);
+        $this->assertSame($exa['renewal_at'], $exa['retry_at']);
+        Http::assertSentCount(1);
+
+        $this->travel(2)->seconds();
+        $this->assertSame(1, $fallback->statuses()['exa']['remaining']);
+        $this->assertSame('ok', $fallback->search('exa', self::TITLE)['status']);
+        Http::assertSentCount(2);
+    }
+
+    public function test_exa_stops_on_remote_exhaustion_and_handles_rate_limits_after_renewal(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-31 20:00:00', 'UTC'));
+        config(['services.exa.api_key' => 'test-exa-key', 'services.exa.monthly_limit' => 10]);
+        Http::fake(['exa.example.test/search' => Http::sequence()
+            ->push([], 402)
+            ->push([], 429, ['Retry-After' => '30'])
+            ->push(['results' => []])]);
+        $fallback = app(SearchFallbackService::class);
+
+        $this->assertSame('quota_exhausted', $fallback->search('exa', self::TITLE)['status']);
+        $this->assertSame('quota_exhausted', $fallback->search('exa', self::TITLE)['status']);
+        $this->assertSame(0, $fallback->statuses()['exa']['remaining']);
+        Http::assertSentCount(1);
+
+        $this->travel(4)->hours();
+        $this->assertSame('rate_limited', $fallback->search('exa', self::TITLE)['status']);
+        $this->assertSame('rate_limited', $fallback->search('exa', self::TITLE)['status']);
+        Http::assertSentCount(2);
+        $this->travel(30)->seconds();
+        $this->assertSame('ok', $fallback->search('exa', self::TITLE)['status']);
+        Http::assertSentCount(3);
     }
 
     public function test_brave_local_limit_survives_cache_flush_and_resets_in_utc(): void
@@ -428,25 +522,32 @@ class ExtendedOfferSearchTest extends TestCase
             'services.brave.api_key' => 'test-brave-key',
             'services.brave.monthly_limit' => 200,
             'services.tavily.api_key' => 'test-tavily-key',
+            'services.exa.api_key' => 'test-exa-key',
+            'services.exa.monthly_limit' => 9000,
         ]);
 
         $renewal = Carbon::parse('2027-01-01 00:00:00', 'UTC')->timestamp;
         $statuses = app(SearchFallbackService::class)->statuses();
         $this->assertSame($renewal, $statuses['brave']['renewal_at']);
         $this->assertSame($renewal, $statuses['tavily']['renewal_at']);
+        $this->assertSame($renewal, $statuses['exa']['renewal_at']);
         $this->assertSame(200, $statuses['brave']['remaining']);
         $this->assertNull($statuses['tavily']['remaining']);
+        $this->assertSame(2500, $statuses['exa']['remaining']);
 
         $this->actingAs(User::factory()->admin()->create())->withSession(['ui_locale' => 'pl'])
             ->get(AppSettingsPage::getUrl())
             ->assertOk()
             ->assertSeeText('Pakiet odnowi się za')
             ->assertSeeText('Szacowane odnowienie pakietu za')
+            ->assertSeeText('Exa')
+            ->assertSeeText('Pozostałe zapytania w Cenowcu 2500 / 2500')
             ->assertSeeText('(2027-01-01 01:00 CET)')
             ->assertSeeHtml('datetime="2027-01-01T01:00:00+01:00"')
             ->assertDontSeeText(':time')
             ->assertDontSee('test-brave-key')
-            ->assertDontSee('test-tavily-key');
+            ->assertDontSee('test-tavily-key')
+            ->assertDontSee('test-exa-key');
         Http::assertNothingSent();
     }
 

@@ -56,12 +56,8 @@ class CacheSearchResults implements ShouldBeUnique, ShouldQueue
     /**
      * Create a new job instance.
      */
-    public function __construct(
-        public string $searchQuery,
-        public ?int $productSourceId = null,
-        ?int $productId = null,
-        public ?string $chatGptPlanConnection = null,
-    ) {
+    public function __construct(public string $searchQuery, public ?int $productSourceId = null, ?int $productId = null)
+    {
         $this->userId = auth()->id();
         $this->productId = $productId;
         $this->searchPreferences = SearchPreferences::forUser($this->userId)->toArray();
@@ -82,7 +78,6 @@ class CacheSearchResults implements ShouldBeUnique, ShouldQueue
 
         $this->searchService = SearchService::new($this->searchQuery)->forUser($this->userId)
             ->forAdditionalStores($product)
-            ->withChatGptPlan($this->chatGptPlanConnection ?? null)
             ->usingPreferences($this->searchPreferences !== [] ? new SearchPreferences($this->searchPreferences) : SearchPreferences::forUser($this->userId));
 
         try {

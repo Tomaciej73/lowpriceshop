@@ -60,7 +60,7 @@ return [
     ],
 
     'search_fallback' => [
-        'order' => env('SEARCH_FALLBACK_ORDER', 'brave,tavily'),
+        'order' => env('SEARCH_FALLBACK_ORDER', 'brave,tavily,exa'),
         'retry_delay' => (int) env('SEARCH_FALLBACK_RETRY_DELAY', 60),
     ],
 
@@ -77,6 +77,14 @@ return [
         'base_url' => env('TAVILY_BASE_URL', 'https://api.tavily.com'),
         'timeout' => (int) env('TAVILY_TIMEOUT', 10),
         'max_results' => (int) env('TAVILY_MAX_RESULTS', 8),
+    ],
+
+    'exa' => [
+        'api_key' => env('EXA_API_KEY'),
+        'base_url' => env('EXA_SEARCH_BASE_URL', 'https://api.exa.ai'),
+        'monthly_limit' => (int) env('EXA_SEARCH_MONTHLY_LIMIT', 0),
+        'timeout' => (int) env('EXA_SEARCH_TIMEOUT', 10),
+        'max_results' => (int) env('EXA_SEARCH_MAX_RESULTS', 8),
     ],
 
 ];

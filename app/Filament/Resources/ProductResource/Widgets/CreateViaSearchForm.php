@@ -7,14 +7,12 @@ use App\Filament\Resources\ProductResource;
 use App\Filament\Traits\HasLoadingMessage;
 use App\Jobs\CacheSearchResults;
 use App\Models\Product;
-use App\Services\Ai\ChatGptPlan;
 use App\Services\Localization\UiMessage;
 use App\Services\SearchService;
 use Carbon\Carbon;
 use Filament\Forms\Components\Actions\Action;
 use Filament\Forms\Components\Section;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Toggle;
 use Filament\Forms\Concerns\InteractsWithForms;
 use Filament\Forms\Contracts\HasForms;
 use Filament\Forms\Form;
@@ -114,11 +112,7 @@ class CreateViaSearchForm extends Widget implements HasForms
                             ->helperText(__('Enter a product name or paste an offer link. Choose which results you want to monitor.'))
                             ->autocomplete()
                             ->required(),
-                        Toggle::make('use_chatgpt_plan')
-                            ->label(__('Use ChatGPT for this search'))
-                            ->helperText(__('Send the product name and offer titles to ChatGPT to review matches and find more stores.'))
-                            ->visible(fn (): bool => app(ChatGptPlan::class)->searchConnectionId(auth()->user()) !== null)
-                            ->default(false),
+
                     ])
                     ->footerActions([
                         Action::make('search_now')
@@ -140,21 +134,17 @@ class CreateViaSearchForm extends Widget implements HasForms
 
         $this->form->validate();
         $formSearchQuery = $this->getSearchKeywordFromForm();
-        $planConnection = $force && ($this->data['use_chatgpt_plan'] ?? false)
-            ? app(ChatGptPlan::class)->searchConnectionId(auth()->user())
-            : null;
         session()->put($this->searchSessionKey(), $formSearchQuery);
 
         // To prevent issues with livewire not refreshing the page we
         // simply redirect to the page to refresh the component.
-        if ($planConnection === null && ! $this->product && $this->searchQuery !== $formSearchQuery
-            && ! empty($formSearchQuery) && ! empty($this->searchQuery)) {
+        if (! $this->product && $this->searchQuery !== $formSearchQuery && ! empty($formSearchQuery) && ! empty($this->searchQuery)) {
             $this->redirect(ProductResource::getUrl('create'), navigate: true);
 
             return;
         }
 
-        if (($this->product || $planConnection !== null) && $this->searchQuery !== $formSearchQuery) {
+        if ($this->product && $this->searchQuery !== $formSearchQuery) {
             $this->inProgress = false;
             $this->isComplete = false;
             $this->progressLog = [];
@@ -200,8 +190,7 @@ class CreateViaSearchForm extends Widget implements HasForms
         $this->progressLog[] = UiMessage::entry('Dispatching search job for ":query"', ['query' => $this->searchQuery]);
         $this->isComplete = false;
 
-        CacheSearchResults::dispatch($this->searchQuery, productId: $this->product?->getKey(), chatGptPlanConnection: $planConnection);
-        $this->data['use_chatgpt_plan'] = false;
+        CacheSearchResults::dispatch($this->searchQuery, productId: $this->product?->getKey());
 
         Notification::make('searchJobDispatched')
             ->title(__('Search job dispatched'))
