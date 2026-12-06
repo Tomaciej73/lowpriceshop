@@ -53,6 +53,30 @@ class SearchOfferVerifierTest extends TestCase
         $this->assertSame('in_stock', $result['availability']);
     }
 
+    public function test_marketplace_catalogues_are_not_verified_as_direct_offers(): void
+    {
+        $verifier = app(SearchOfferVerifier::class);
+        foreach ([
+            'https://allegro.pl/produkt/example-product',
+            'https://allegrolokalnie.pl/oferty/q/example-offer',
+            'https://www.olx.pl/d/oferty/q-example/',
+            'https://www.vinted.pl/catalog?search_text=example',
+        ] as $url) {
+            $result = $verifier->inspect($url, $this->page());
+            $this->assertSame('non_offer_page', $result['verification_reason'], $url);
+            $this->assertFalse($result['verified_offer'], $url);
+        }
+
+        foreach ([
+            'https://allegro.pl/oferta/example-product-123456789',
+            'https://allegrolokalnie.pl/oferta/example-offer',
+            'https://www.olx.pl/d/oferta/example-product-CID99-IDabc.html',
+            'https://www.vinted.pl/items/123456789-example-item',
+        ] as $url) {
+            $this->assertTrue($verifier->inspect($url, $this->page())['verified_offer'], $url);
+        }
+    }
+
     public function test_eltrox_like_out_of_stock_product_with_a_price_is_not_an_available_offer(): void
     {
         $result = app(SearchOfferVerifier::class)->inspect('https://shop.example.test/p/1',

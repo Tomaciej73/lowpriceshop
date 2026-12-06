@@ -32,6 +32,8 @@ class SearchService
 
     public const int DEFAULT_MAX_PRICED_RESULTS = 10;
 
+    private const array OFFER_READ_FAILURES = ['access_denied', 'fetch_timeout', 'fetch_failed', 'unconfirmed_product'];
+
     public Collection $results;
     public Collection $leads;
 
@@ -152,8 +154,6 @@ class SearchService
                         throw new \RuntimeException('Nie udało się odczytać danych produktu z podanego linku.');
                     }
                     $source['title'] = $estimated;
-                    $this->lookupQuery = $estimated;
-                    $this->rememberLead(['title' => $estimated, 'url' => $searchQuery, 'verification_reason' => 'fetch_failed']);
                     $this->log('Product name estimated from the link: :product', parameters: ['product' => $estimated]);
                 }
                 $this->lookupQuery = $source['title'];
@@ -263,7 +263,25 @@ class SearchService
             $lead['code_unconfirmed'] = ! $matches;
         }
 
-        $this->leads->put($url, $lead);
+        $this->leads->put($url, $this->addIndexQuote($lead, $result));
+    }
+
+    private function addIndexQuote(array $lead, array $candidate): array
+    {
+        $source = $candidate['search_index'] ?? null;
+        $title = (string) ($candidate['title'] ?? '');
+        if (isset($lead['discovery_quote']) || ! is_string($source) || $lead['kind'] !== 'offer'
+            || ! in_array($lead['reason'], self::OFFER_READ_FAILURES, true) || ! OfferUrl::hasOfferPath($lead['url'])
+            || ! $this->matchesIdentity($title) || ! $this->preferences()->allowsResult($title, $lead['url'])) {
+            return $lead;
+        }
+
+        $snippet = (string) ($candidate['snippet'] ?? $candidate['content'] ?? '');
+        if ($quote = SearchLeadPrice::fromSnippet($snippet, $source)) {
+            $lead['discovery_quote'] = $quote;
+        }
+
+        return $lead;
     }
 
     public function getLookupQuery(): string
@@ -495,7 +513,12 @@ class SearchService
     private function searchWithFallback(): void
     {
         $preferences = $this->preferences();
-        if (! $preferences->uses('searxng') || ($this->results->isNotEmpty() && $this->additionalStoresProduct === null)) {
+        $minimumStores = min((int) config('search_offers.followup_min_stores'), $this->getMaxPricedResults());
+        $hasReadFailure = $this->leads->contains(fn (array $lead): bool => $lead['kind'] === 'offer'
+            && in_array($lead['reason'], self::OFFER_READ_FAILURES, true));
+        $hasEnoughOffers = $this->results->isNotEmpty()
+            && (! $hasReadFailure || $this->verifiedStoreCount() >= $minimumStores);
+        if (! $preferences->uses('searxng') || ($hasEnoughOffers && $this->additionalStoresProduct === null)) {
             return;
         }
 
@@ -527,7 +550,10 @@ class SearchService
                     continue;
                 }
 
-                $this->verifyAdditionalResults($result['candidates'], (int) config("services.{$provider}.max_results"));
+                $this->verifyAdditionalResults(
+                    $this->indexCandidates($result['candidates'], ucfirst($provider)),
+                    (int) config("services.{$provider}.max_results"),
+                );
                 if ($this->verifiedStoreCount($trackedHosts) > $knownStoreCount) {
                     break;
                 }
@@ -579,7 +605,17 @@ class SearchService
             $rawUrl = data_get($candidate, 'url');
             $url = is_string($rawUrl) ? OfferUrl::normalize($rawUrl) : null;
 
-            return $url !== null && ! isset($this->checkedUrls[$url]);
+            if ($url === null) {
+                return false;
+            }
+            if (! isset($this->checkedUrls[$url])) {
+                return true;
+            }
+            if ($lead = $this->leads->get($url)) {
+                $this->leads->put($url, $this->addIndexQuote($lead, $candidate));
+            }
+
+            return false;
         });
         if ($candidates->isEmpty()) {
             return;
@@ -605,7 +641,7 @@ class SearchService
             $key = $this->getRawResultsCacheKey($page, $query);
             $cached = Cache::get($key);
             if (is_array($cached)) {
-                return $cached;
+                return $this->indexCandidates($cached, 'SearXNG');
             }
 
             $settings = self::getSettings();
@@ -639,7 +675,7 @@ class SearchService
                 $this->logUnresponsiveEngines($unresponsiveEngines);
             }
 
-            return $results;
+            return $this->indexCandidates($results, 'SearXNG');
         } catch (Throwable $e) {
             $this->recordSearxngFailure();
             logger()->warning('Nie udało się pobrać wyników z SearXNG.', ['event' => 'search.provider_failed', 'provider' => 'searxng', 'error_type' => $e::class]);
@@ -650,6 +686,14 @@ class SearchService
         }
 
         return [];
+    }
+
+    private function indexCandidates(array $candidates, string $source): array
+    {
+        return array_map(
+            fn (array $candidate): array => array_replace($candidate, ['search_index' => $source]),
+            array_filter($candidates, is_array(...)),
+        );
     }
 
     private function recordSearxngFailure(int $results = 0): void
@@ -749,6 +793,7 @@ class SearchService
                 'domain' => parse_url(data_get($result, 'url'), PHP_URL_HOST),
                 'relevance' => $idx,
                 'discovery_quote' => data_get($result, 'discovery_quote'),
+                'search_index' => data_get($result, 'search_index'),
             ];
         });
 
@@ -875,12 +920,13 @@ class SearchService
             }
             if (empty($result['verified_offer']) || ! $matches) {
                 $this->rememberLead($result);
+                $reason = empty($result['verified_offer']) ? ($result['verification_reason'] ?? 'unconfirmed') : 'different_product';
                 $this->log('Rejected offer: :reason', ['icon' => Icons::Warning->value, 'subtitle' => $result['url']], [
-                    'reason' => UiMessage::token(match (! empty($result['verified_offer']) && ! $matches ? 'different_product' : ($result['verification_reason'] ?? 'unconfirmed')) {
+                    'reason' => UiMessage::token(match ($reason) {
                         'unavailable' => 'The product is unavailable.',
                         'unknown_availability' => 'The store did not confirm availability.',
                         'different_product' => 'The product model or variant does not match.',
-                        'fetch_failed' => 'The offer page could not be verified.',
+                        'fetch_failed', 'unconfirmed_product' => 'The offer page could not be verified.',
                         'fetch_timeout' => 'Store request timed out',
                         'insecure_redirect' => 'HTTPS to HTTP redirect blocked',
                         'access_denied' => 'Store denied access',
@@ -991,7 +1037,7 @@ class SearchService
     {
         $product = $this->additionalStoresProduct ? ':product:'.$this->additionalStoresProduct->getKey() : '';
 
-        return self::CACHE_KEY.'v6:'.$type.':'.($this->userId ?? 'public').':'.($this->productSource?->id ?? 'all').$product.':'.$this->preferences()->fingerprint().':'.md5($key);
+        return self::CACHE_KEY.'v6:'.$type.':'.($this->userId ?? 'public').':'.($this->productSource->id ?? 'all').$product.':'.$this->preferences()->fingerprint().':'.md5($key);
     }
 
     protected function getInProgressKey(): string

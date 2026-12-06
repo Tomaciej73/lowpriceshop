@@ -351,6 +351,22 @@ class SearchLeadsTest extends TestCase
         Http::assertSent(fn ($request) => str_contains($request->url(), 'searx.example.test') && $request['q'] === 'smartmi humidifier 3 lite');
     }
 
+    public function test_a_blocked_offer_with_a_trailing_variant_code_can_start_a_search_by_its_name(): void
+    {
+        $url = 'https://sport.example.test/p/buty-do-biegania-meskie-kiprun-kipcore/353286/c381c183m8873071';
+        $name = 'buty do biegania meskie kiprun kipcore';
+        Http::fake([
+            'sport.example.test/*' => Http::response('Blocked', 403),
+            'searx.example.test/*' => Http::response(['results' => []]),
+        ]);
+
+        $service = SearchService::new()->build($url);
+
+        $this->assertSame($name, $service->getLookupQuery());
+        $this->assertSame('access_denied', $service->getCachedLeads()[0]['reason']);
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'searx.example.test') && $request['q'] === $name);
+    }
+
     public function test_link_extraction_is_bounded_and_rejects_private_or_active_content_urls(): void
     {
         config(['search_offers.max_linked_candidates' => 1]);

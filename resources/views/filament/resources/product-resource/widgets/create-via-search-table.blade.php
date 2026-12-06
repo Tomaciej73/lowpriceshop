@@ -33,7 +33,7 @@
                                     <span class="text-sm">
                                         {{ __('Indicative price from :source', ['source' => $quote['source']]) }}
                                         {{ \App\Services\CurrencyConverter::new()->offerPrice($quote['price'], $quote['currency'], date: $quote['read_at'], viewer: auth()->user())->text() }}
-                                        @if ($quote['country'])
+                                        @if (filled($quote['country'] ?? null))
                                             ({{ $quote['country'] }})
                                         @endif
                                         <time datetime="{{ $quote['read_at'] }}">

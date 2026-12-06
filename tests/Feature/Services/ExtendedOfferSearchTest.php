@@ -157,7 +157,9 @@ class ExtendedOfferSearchTest extends TestCase
         Http::fake([
             'searx.example.test/*' => Http::response(['results' => [['title' => self::TITLE, 'url' => $blocked]]]),
             'blocked.example.test/*' => Http::response('Access denied', 403),
-            'brave.example.test/*' => Http::response(['web' => ['results' => [['title' => self::TITLE, 'url' => $blocked]]]]),
+            'brave.example.test/*' => Http::response(['web' => ['results' => [
+                ['title' => self::TITLE, 'url' => $blocked, 'description' => 'Cena: 319,99 zł'],
+            ]]]),
             'tavily.example.test/usage' => Http::response($this->usage()),
             'tavily.example.test/search' => Http::response(['results' => [
                 ['title' => self::TITLE, 'url' => $blocked],
@@ -169,6 +171,10 @@ class ExtendedOfferSearchTest extends TestCase
         $search = SearchService::new()->build(self::TITLE);
 
         $this->assertSame([$available], $search->getResults()->pluck('url')->all());
+        $lead = collect($search->getCachedLeads())->firstWhere('url', $blocked);
+        $this->assertSame(319.99, $lead['discovery_quote']['price']);
+        $this->assertSame('Brave', $lead['discovery_quote']['source']);
+        $this->assertNull(UrlResearch::where('url', $blocked)->sole()->price);
         $requests = Http::recorded()->pluck('0');
         $visited = $requests->map(fn (Request $request): string => $request->url())->all();
         $brave = $requests->search(fn (Request $request): bool => str_contains($request->url(), 'brave.example.test'));
@@ -178,6 +184,81 @@ class ExtendedOfferSearchTest extends TestCase
         $this->assertSame(1, count(array_keys($visited, $blocked, true)));
         Http::assertSent(fn (Request $request): bool => $request->url() === 'https://tavily.example.test/search'
             && $request['search_depth'] === 'basic' && $request['auto_parameters'] === false && ! isset($request['country']));
+    }
+
+    public function test_a_single_verified_store_does_not_skip_backup_when_an_offer_cannot_be_read(): void
+    {
+        config(['services.searxng.enabled' => true, 'services.brave.api_key' => 'test-key']);
+        $blocked = 'https://blocked.example.test/oferta/air-washer';
+        $available = 'https://store.example.test/p/available';
+        $alternative = 'https://backup.example.test/p/available';
+        Http::fake([
+            'searx.example.test/*' => Http::response(['results' => [
+                ['url' => $blocked, 'title' => self::TITLE, 'content' => 'Cena: 289,99 PLN'],
+                ['url' => $available, 'title' => self::TITLE],
+            ]]),
+            'blocked.example.test/*' => Http::response('Access denied', 403),
+            'store.example.test/*' => Http::response($this->offer()),
+            'backup.example.test/*' => Http::response($this->offer()),
+            'brave.example.test/*' => Http::response(['web' => ['results' => [
+                ['url' => $alternative, 'title' => self::TITLE],
+            ]]]),
+        ]);
+
+        $search = SearchService::new()->build(self::TITLE);
+
+        $this->assertSame([$available, $alternative], $search->getResults()->pluck('url')->all());
+        $lead = collect($search->getCachedLeads())->firstWhere('url', $blocked);
+        $this->assertSame('SearXNG', $lead['discovery_quote']['source']);
+        $this->assertSame(289.99, $lead['discovery_quote']['price']);
+        $this->assertFalse(UrlResearch::where('url', $blocked)->sole()->verified_offer);
+        $this->assertSame(0, Price::count());
+        Livewire::test(CreateViaSearchTable::class, ['searchQuery' => self::TITLE])
+            ->assertSee(__('Indicative price from :source', ['source' => 'SearXNG']));
+    }
+
+    public function test_search_excerpts_do_not_attach_prices_to_catalogues_or_to_an_unconfirmed_variant(): void
+    {
+        config(['services.searxng.enabled' => true]);
+        $catalogue = 'https://blocked.example.test/listing?string=air-washer';
+        $offer = 'https://blocked.example.test/oferta/air-washer';
+        Http::fake([
+            'searx.example.test/*' => Http::response(['results' => [
+                ['url' => $catalogue, 'title' => self::TITLE, 'content' => 'Cena: 289,99 PLN'],
+                ['url' => $offer, 'title' => 'Example Air Washer', 'content' => self::TITLE.'. Cena: 299 PLN'],
+            ]]),
+            'blocked.example.test/*' => Http::response('Access denied', 403),
+        ]);
+
+        $search = SearchService::new()->build(self::TITLE);
+        $leads = collect($search->getCachedLeads())->keyBy('url');
+
+        $this->assertTrue($search->getResults()->isEmpty());
+        $this->assertSame('reference', $leads[$catalogue]['kind']);
+        $this->assertArrayNotHasKey('discovery_quote', $leads[$catalogue]);
+        $this->assertSame('offer', $leads[$offer]['kind']);
+        $this->assertArrayNotHasKey('discovery_quote', $leads[$offer]);
+    }
+
+    public function test_a_direct_url_without_product_data_can_show_an_indexed_price_as_a_lead(): void
+    {
+        config(['services.searxng.enabled' => true]);
+        $url = 'https://market.example.test/d/oferta/air-washer-CID99-IDabc.html';
+        Http::fake([
+            'searx.example.test/*' => Http::response(['results' => [
+                ['url' => $url, 'title' => self::TITLE, 'content' => 'Cena: 269 PLN'],
+            ]]),
+            'market.example.test/*' => Http::response('<html><title>Marketplace</title><div id="app"></div></html>'),
+        ]);
+
+        $search = SearchService::new()->build(self::TITLE);
+
+        $this->assertTrue($search->getResults()->isEmpty());
+        $lead = collect($search->getCachedLeads())->sole();
+        $this->assertSame('offer', $lead['kind']);
+        $this->assertSame('unconfirmed_product', $lead['reason']);
+        $this->assertSame(269.0, $lead['discovery_quote']['price']);
+        $this->assertNull(UrlResearch::sole()->price);
     }
 
     public function test_brave_returns_a_verified_offer_without_spending_tavily_credits(): void

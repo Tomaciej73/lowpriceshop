@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Url;
 use GuzzleHttp\Psr7\Uri;
 use GuzzleHttp\Psr7\UriResolver;
 use Symfony\Component\DomCrawler\Crawler;
@@ -30,15 +31,28 @@ class OfferUrl
     public static function isListing(string $url): bool
     {
         $path = strtolower(trim((string) parse_url($url, PHP_URL_PATH), '/'));
-        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+        $host = Url::normalizeHost((string) parse_url($url, PHP_URL_HOST));
+
         return in_array($path, ['listing', 'search', 'szukaj'], true)
-            || (preg_match('/(^|\.)allegro\.[a-z.]+$/', $host) && str_starts_with($path, 'produkt/'));
+            || (preg_match('/(^|\.)allegro\.[a-z.]+$/', $host) && str_starts_with($path, 'produkt/'))
+            || ($host === 'allegrolokalnie.pl' && preg_match('~^oferty(?:/|$)~', $path))
+            || ($host === 'olx.pl' && preg_match('~^(?:d/)?oferty(?:/|$)|(?:^|/)q-[^/]+(?:/|$)~', $path))
+            || (str_starts_with($host, 'vinted.') && preg_match('~^catalog(?:/|$)~', $path));
+    }
+
+    public static function hasOfferPath(string $url): bool
+    {
+        return ! self::isListing($url)
+            && preg_match('~^/(?:d/)?(?:oferta|items?|p|product|products)/[^/]+~i', (string) parse_url($url, PHP_URL_PATH)) === 1;
     }
 
     public static function canonical(Crawler $dom, string $page): string
     {
         $original = self::normalize($page) ?? $page;
         foreach ($dom->filter('link[rel~="canonical"]') as $link) {
+            if (! $link instanceof \DOMElement) {
+                continue;
+            }
             $candidate = self::normalize($link->getAttribute('href'), $page);
             if (! $candidate || ! self::isPage($candidate) || self::isListing($candidate)
                 || strtolower((string) parse_url($candidate, PHP_URL_HOST)) !== strtolower((string) parse_url($original, PHP_URL_HOST))

@@ -15,11 +15,18 @@ class SearchLeadExtractor
     {
         if (! app(SearchOfferVerifier::class)->permitsUrl($url)) { return null; }
         $path = trim((string) parse_url($url, PHP_URL_PATH), '/');
-        $slug = rawurldecode(basename($path));
-        $slug = preg_replace('/\.[a-zA-Z]{2,5}$/', '', $slug);
-        $slug = preg_replace('/(?:^|[-_])\d{7,}(?:[-_]|$)/', ' ', $slug);
-        $name = trim(preg_replace('/[-_\s]+/u', ' ', $slug));
-        return mb_strlen($name) >= 12 && preg_match('/\p{L}{3,}/u', $name) ? $name : null;
+        foreach (array_reverse(explode('/', $path)) as $segment) {
+            $slug = preg_replace('/\.[a-zA-Z]{2,5}$/', '', rawurldecode($segment));
+            $slug = preg_replace('/-CID\d+-ID[a-z0-9]+$/i', '', $slug);
+            $slug = preg_replace('/(?:^|[-_])\d{7,}(?:[-_]|$)/', ' ', $slug);
+            $name = trim(preg_replace('/[-_\s]+/u', ' ', $slug) ?? '');
+
+            if (mb_strlen($name) >= 12 && preg_match('/\p{L}{3,}/u', $name)) {
+                return $name;
+            }
+        }
+
+        return null;
     }
 
     public function links(string $html, string $source, string $query, SearchPreferences $preferences): array
@@ -33,7 +40,7 @@ class SearchLeadExtractor
             && app(SearchOfferVerifier::class)->matchesQuery($query, (string) ($product['name'] ?? ''));
         foreach ($dom->filter('a[href]') as $anchor) {
             if (count($links) >= $maximum) { break; }
-            if ($anchor->hasAttribute('download') || $anchor->getAttribute('itemprop') === 'image'
+            if (! $anchor instanceof \DOMElement || $anchor->hasAttribute('download') || $anchor->getAttribute('itemprop') === 'image'
                 || str_starts_with($anchor->getAttribute('type'), 'image/')) { continue; }
             try {
                 $uri = UriResolver::resolve(new Uri($source), new Uri(trim($anchor->getAttribute('href'))))->withFragment('');

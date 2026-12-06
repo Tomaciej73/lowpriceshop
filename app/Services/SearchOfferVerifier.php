@@ -15,7 +15,7 @@ use Symfony\Component\Intl\Currencies;
 /** A number in arbitrary HTML is not evidence of a purchasable product. */
 class SearchOfferVerifier
 {
-    public const int VERSION = 4;
+    public const int VERSION = 5;
 
     public function permitsUrl(string $url): bool
     {
@@ -138,7 +138,9 @@ class SearchOfferVerifier
             $availability = $fields['availability'] ?? null;
             $strategies = collect(['title', 'price', 'image', 'availability'])->mapWithKeys(fn ($key) => [$key => ['type' => 'schema_org', 'value' => null]])->all();
         } elseif (! $product && ! $store) {
-            return array_replace($base, ['verification_reason' => 'non_offer_page']);
+            return array_replace($base, [
+                'verification_reason' => OfferUrl::hasOfferPath($url) ? 'unconfirmed_product' : 'non_offer_page',
+            ]);
         }
         $product ??= $fields;
         $currency = is_string($currency) ? strtoupper(trim($currency)) : '';
@@ -170,12 +172,15 @@ class SearchOfferVerifier
         if (is_string($availability) && trim($availability) !== '') {
             $status = $availabilityFromSchema
                 ? StockStatus::fromSchemaOrgAvailability($availability)
-                : ScrapeUrl::resolveStockStatus($scraped, $store?->scrape_strategy->availability);
+                : ScrapeUrl::resolveStockStatus($scraped, $store->scrape_strategy->availability);
         }
         // Explicit unavailable messages near the main purchase controls override
         // stale InStock metadata. Text from recommendations/footer is not scanned.
         $unavailable = $dom->filter('[itemprop="availability"], #product-availability, .product-availability, [data-stock-status]');
         foreach ($unavailable as $node) {
+            if (! $node instanceof \DOMElement) {
+                continue;
+            }
             $text = Str::lower(trim($node->textContent.' '.$node->getAttribute('content').' '.$node->getAttribute('data-stock-status')));
             if (preg_match('/niedost[eę]pn|brak\s+(?:na\s+stanie|w\s+magazynie)|out[ -]of[ -]stock|sold[ -]out|discontinued/u', $text)) {
                 $status = StockStatus::OutOfStock;
@@ -276,25 +281,6 @@ class SearchOfferVerifier
     {
         $actual = array_map(fn ($type) => strtolower(Str::afterLast((string) $type, '/')), (array) ($node['@type'] ?? []));
         return (bool) array_intersect($actual, array_map('strtolower', $types));
-    }
-
-    private function collectNodes(mixed $value, array &$nodes): void
-    {
-        if (! is_array($value)) { return; }
-        if (array_is_list($value)) {
-            foreach ($value as $item) { $this->collectNodes($item, $nodes); }
-        } else {
-            $nodes[] = $value;
-            $this->collectNodes($value['@graph'] ?? null, $nodes);
-        }
-    }
-
-    private function primaryProduct(array $products, string $url, Crawler $dom): ?array
-    {
-        if (count($products) === 1) { return $products[0]; }
-        // The tracking scraper must read the same product as verification. A page
-        // with several root Product objects is ambiguous for its generic schema rule.
-        return null;
     }
 
     private function offer(mixed $offers, array $nodes, ?string $page = null): ?array
