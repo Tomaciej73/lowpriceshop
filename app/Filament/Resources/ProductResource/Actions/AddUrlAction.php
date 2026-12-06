@@ -3,19 +3,16 @@
 namespace App\Filament\Resources\ProductResource\Actions;
 
 use App\Actions\AddUrlsToProductAction;
-use App\Dto\VariantFilterDto;
 use App\Enums\Icons;
 use App\Filament\Forms\UrlSettingsFields;
 use App\Filament\Forms\VariantFilterFields;
 use App\Models\Product;
 use App\Models\Url;
 use App\Rules\PublicHttpUrl;
-use App\Rules\StoreUrl;
 use Closure;
 use Exception;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
-use Filament\Forms\Get;
 use Filament\Notifications\Notification;
 
 /**
@@ -54,17 +51,13 @@ class AddUrlAction extends Action
                 ->live(onBlur: true)
                 ->afterStateUpdated(VariantFilterFields::resetOnUrlChange())
                 ->rules([
-                    fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+                    fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
                         $urls = AddUrlsToProductAction::parse((string) $value);
 
                         if (count($urls) > AddUrlsToProductAction::MAX_URLS) {
                             $fail(__('Add no more than :max URLs at once.', ['max' => AddUrlsToProductAction::MAX_URLS]));
                         } elseif (count($urls) === 1) {
-                            $variant = (array) $get('variant');
-                            $rule = VariantFilterDto::fromArray($variant)
-                                ? StoreUrl::forVariant($variant)
-                                : app(PublicHttpUrl::class);
-                            $rule->validate($attribute, $urls[0], $fail);
+                            app(PublicHttpUrl::class)->validate($attribute, $urls[0], $fail);
                         }
                     },
                 ]),

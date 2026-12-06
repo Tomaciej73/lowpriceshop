@@ -6,7 +6,10 @@ use App\Actions\AddUrlsToProductAction;
 use App\Dto\VariantDto;
 use App\Enums\Icons;
 use App\Rules\PublicHttpUrl;
+use App\Services\AutoCreateStore;
 use App\Services\ScrapeUrl;
+use App\Services\SearchPreferences;
+use App\Services\VariantExtractor;
 use Closure;
 use Filament\Forms\Components\Actions\Action;
 use Filament\Forms\Components\Group;
@@ -132,12 +135,13 @@ class VariantFilterFields
                     return;
                 }
 
-                $variants = self::detect($urls[0]);
+                $failure = null;
+                $variants = self::detect($urls[0], $failure);
 
                 if ($variants === null) {
                     Notification::make()
                         ->title(__('Unable to scrape this URL'))
-                        ->body(__('Check a store exists for this URL.'))
+                        ->body($failure ?? __('The store page could not be read.'))
                         ->danger()
                         ->send();
 
@@ -169,32 +173,48 @@ class VariantFilterFields
      *
      * @return array<int, array{label: string, options: array<int, string>, id: ?string, display: string}>|null
      */
-    public static function detect(string $url): ?array
+    public static function detect(string $url, ?string &$failure = null): ?array
     {
+        $failure = null;
         if (Validator::make(['url' => $url], ['url' => [app(PublicHttpUrl::class)]])->fails()) {
             return null;
         }
 
         try {
-            $scrape = ScrapeUrl::new($url)
-                ->setSendUiNotifications(false)
-                ->scrape(['with_variants' => true]);
+            $scraper = ScrapeUrl::new($url)->setSendUiNotifications(false);
+            if ($scraper->getStore()) {
+                $scrape = $scraper->scrape(['with_variants' => true]);
+                if ($reason = ScrapeUrl::requestFailure($scrape)) {
+                    $failure = ScrapeUrl::readFailureMessage($reason, $scrape['errors'] ?? []);
+
+                    return null;
+                }
+
+                $variants = collect(data_get($scrape, ScrapeUrl::VARIANTS_KEY, []))
+                    ->map(fn ($variant): VariantDto => VariantDto::fromArray((array) $variant));
+            } else {
+                $page = AutoCreateStore::new($url, timeout: max(1, (int) config('search_offers.timeout_seconds')));
+                if ($reason = $page->requestFailure()) {
+                    $failure = ScrapeUrl::readFailureMessage($reason, status: $page->responseStatus());
+
+                    return null;
+                }
+
+                $variants = VariantExtractor::extract($page->getHtml()) ?? collect();
+            }
         } catch (Throwable) {
             return null;
         }
 
-        if (! data_get($scrape, 'store')) {
-            return null;
-        }
+        $system = (new SearchPreferences(auth()->user()->search_preferences ?? []))->variantSizeSystem();
 
-        return collect(data_get($scrape, ScrapeUrl::VARIANTS_KEY, []))
-            ->map(fn ($variant): VariantDto => VariantDto::fromArray((array) $variant))
+        return $variants
             ->map(fn (VariantDto $variant): array => [
                 'label' => $variant->label,
                 'options' => $variant->options,
                 'id' => $variant->id,
                 'display' => implode(' · ', array_filter([
-                    $variant->label ?: $variant->id,
+                    ($system?->preferIn($variant->label) ?? $variant->label) ?: $variant->id,
                     $variant->status->getLabel(),
                     $variant->price,
                 ])),

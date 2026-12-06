@@ -43,9 +43,10 @@ class StoreUrl implements DataAwareRule, ValidationRule
         }
 
         $invalidTarget = false;
-        app(PublicHttpUrl::class)->validate($attribute, $value, function (string $message) use ($fail, &$invalidTarget): void {
+        app(PublicHttpUrl::class)->validate($attribute, $value, function (string $message) use ($fail, &$invalidTarget) {
             $invalidTarget = true;
-            $fail($message);
+
+            return $fail($message);
         });
         if ($invalidTarget) {
             return;
@@ -71,6 +72,12 @@ class StoreUrl implements DataAwareRule, ValidationRule
             // its variants is judged by the chosen variant's price and stock.
             $scrape = ScrapeUrl::new($value)->scrape(['variant' => $this->variant]);
 
+            if ($failure = ScrapeUrl::requestFailure($scrape)) {
+                $fail(ScrapeUrl::readFailureMessage($failure, $scrape['errors'] ?? []));
+
+                return;
+            }
+
             if (data_get($scrape, ScrapeUrl::VARIANT_ERROR_KEY)) {
                 $fail(__('The page lists no variants for ":variant". Check the store\'s variants strategy.', [
                     'variant' => $this->variant?->label(),
@@ -85,8 +92,14 @@ class StoreUrl implements DataAwareRule, ValidationRule
             if (empty($scrape['title']) || (empty($scrape['price']) && ! $isUnavailable)) {
                 $fail(__('The url does not contain a valid title or price'));
             }
-        } elseif ($shouldCreateStore && ! AutoCreateStore::canAutoCreateFromUrl($value)) {
-            $fail(__('Unable to auto create store'));
+        } elseif ($shouldCreateStore) {
+            $detector = AutoCreateStore::new($value);
+            if ($detector->getStoreAttributes() === null) {
+                $failure = $detector->requestFailure();
+                $fail($failure === null
+                    ? __('Unable to auto create store')
+                    : ScrapeUrl::readFailureMessage($failure, status: $detector->responseStatus()));
+            }
         }
     }
 

@@ -1,5 +1,6 @@
 {
   "US": {
+    "variant_size_system": "US",
     "name": "United States",
     "currency": "USD",
     "symbol": "$",
@@ -16,6 +17,7 @@
     "google_domain": "google.com.au"
   },
   "GB": {
+    "variant_size_system": "UK",
     "name": "United Kingdom",
     "currency": "GBP",
     "symbol": "£",
@@ -24,6 +26,7 @@
     "google_domain": "google.co.uk"
   },
   "DE": {
+    "variant_size_system": "EU",
     "name": "Germany",
     "currency": "EUR",
     "symbol": "€",
@@ -48,6 +51,7 @@
     "google_domain": "google.ca"
   },
   "FR": {
+    "variant_size_system": "EU",
     "name": "France",
     "currency": "EUR",
     "symbol": "€",
@@ -96,6 +100,7 @@
     "google_domain": "google.com.br"
   },
   "IT": {
+    "variant_size_system": "EU",
     "name": "Italy",
     "currency": "EUR",
     "symbol": "€",
@@ -104,6 +109,7 @@
     "google_domain": "google.it"
   },
   "ES": {
+    "variant_size_system": "EU",
     "name": "Spain",
     "currency": "EUR",
     "symbol": "€",
@@ -112,6 +118,7 @@
     "google_domain": "google.es"
   },
   "NL": {
+    "variant_size_system": "EU",
     "name": "Netherlands",
     "currency": "EUR",
     "symbol": "€",
@@ -120,6 +127,7 @@
     "google_domain": "google.nl"
   },
   "SE": {
+    "variant_size_system": "EU",
     "name": "Sweden",
     "currency": "SEK",
     "symbol": "kr",
@@ -136,6 +144,7 @@
     "google_domain": "google.com.mx"
   },
   "PL": {
+    "variant_size_system": "EU",
     "name": "Polska",
     "currency": "PLN",
     "symbol": "zł",

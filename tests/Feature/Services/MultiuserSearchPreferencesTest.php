@@ -3,6 +3,7 @@
 namespace Tests\Feature\Services;
 
 use App\Enums\Role;
+use App\Enums\VariantSizeSystem;
 use App\Filament\Pages\SearchPreferencesPage;
 use App\Jobs\CacheSearchResults;
 use App\Models\Product;
@@ -75,10 +76,13 @@ class MultiuserSearchPreferencesTest extends TestCase
         Livewire::test(SearchPreferencesPage::class)->fillForm([
             'providers' => ['searxng'], 'countries' => ['PL', 'DE'], 'primary_country' => 'PL',
             'language' => 'pl-PL', 'excluded_terms' => ['filtr'], 'excluded_domains' => ['example.org'],
+            'variant_size_system' => 'US',
             'monitoring_enabled' => true, 'monitoring_interval' => 7200,
         ])->set('data.user_id', $second->id)->call('save')->assertHasNoFormErrors();
         $this->assertSame(['filtr'], $first->fresh()->search_preferences['excluded_terms']);
         $this->assertSame(['reserved'], $second->fresh()->search_preferences['excluded_terms']);
+        $this->assertSame(VariantSizeSystem::American, SearchPreferences::forUser($first->id)->variantSizeSystem());
+        $this->assertNull(SearchPreferences::forUser($second->id)->variantSizeSystem());
         $this->assertArrayNotHasKey('user_id', $first->fresh()->search_preferences);
         $this->assertTrue(SearchPreferences::forUser($second->id)->allowsResult('Filtr do produktu', 'https://example.org/p/1'));
     }
@@ -96,6 +100,14 @@ class MultiuserSearchPreferencesTest extends TestCase
         $this->actingAs($this->user());
         Livewire::test(SearchPreferencesPage::class)->fillForm(['countries' => ['DE'], 'primary_country' => 'PL'])
             ->call('save')->assertHasFormErrors(['primary_country']);
+    }
+
+    public function test_size_system_suggestions_follow_the_market_and_leave_the_search_fingerprint_unchanged(): void
+    {
+        $this->assertSame(VariantSizeSystem::American, (new SearchPreferences(['countries' => ['US']]))->variantSizeSystem());
+        $this->assertSame(VariantSizeSystem::European, (new SearchPreferences(['primary_country' => 'PL']))->variantSizeSystem());
+        $this->assertSame(VariantSizeSystem::British, (new SearchPreferences(['language' => 'en-GB']))->variantSizeSystem());
+        $this->assertSame((new SearchPreferences)->fingerprint(), (new SearchPreferences(['variant_size_system' => 'UK']))->fingerprint());
     }
 
     public function test_two_users_get_different_results_for_the_same_query_without_sharing_filters_or_cache(): void

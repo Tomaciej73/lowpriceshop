@@ -2,8 +2,11 @@
 
 namespace App\Services;
 
+use App\Enums\VariantSizeSystem;
 use App\Models\User;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
+use Locale;
 use Symfony\Component\Intl\Countries;
 use Symfony\Component\Intl\Locales;
 
@@ -46,7 +49,21 @@ class SearchPreferences
 
     public function fingerprint(): string
     {
-        return hash('sha256', json_encode($this->values, JSON_THROW_ON_ERROR));
+        return hash('sha256', json_encode(Arr::except($this->values, ['variant_size_system']), JSON_THROW_ON_ERROR));
+    }
+
+    public function variantSizeSystem(): ?VariantSizeSystem
+    {
+        $system = (string) $this->get('variant_size_system');
+        if ($system !== VariantSizeSystem::AUTOMATIC) {
+            return VariantSizeSystem::tryFrom($system);
+        }
+
+        $countries = $this->values['countries'];
+        $singleCountry = count($countries) === 1 && $countries[0] !== 'ALL' ? $countries[0] : null;
+        $country = $this->get('primary_country') ?: ($singleCountry ?? Locale::getRegion((string) $this->get('language')));
+
+        return VariantSizeSystem::tryFrom((string) data_get(self::countryMetadata(), $country.'.variant_size_system'));
     }
 
     public function uses(string $provider): bool

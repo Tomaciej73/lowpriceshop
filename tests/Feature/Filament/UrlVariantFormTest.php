@@ -17,8 +17,10 @@ use App\Models\User;
 use App\Rules\StoreUrl;
 use App\Services\Helpers\SettingsHelper;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Once;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -397,9 +399,41 @@ class UrlVariantFormTest extends TestCase
         $this->assertSame('Small · Out of stock · 30', $options[1]['display']);
     }
 
-    public function test_detect_returns_null_without_a_store()
+    public function test_detect_reports_an_access_denial_for_an_unknown_store(): void
     {
-        $this->assertNull(VariantFilterFields::detect('https://unknown-store.test/product'));
+        $url = 'https://unknown-store.test/product';
+        Http::swap(new HttpFactory);
+        Http::preventStrayRequests();
+        Http::fake([$url => Http::response('Access denied', 403)]);
+        $failure = null;
+
+        $this->assertNull(VariantFilterFields::detect($url, $failure));
+        $this->assertSame('The store refused the automated read (HTTP 403).', $failure);
+    }
+
+    public function test_detected_sizes_use_the_accounts_preferred_label_and_keep_the_store_values(): void
+    {
+        $address = 'https://shoe-store.example.test/p/shoes';
+        Http::swap(new HttpFactory);
+        Http::preventStrayRequests();
+        Http::fake([$address => Http::response('<script type="application/ld+json">'.json_encode([
+            '@type' => 'ProductGroup', 'variesBy' => ['https://schema.org/size'],
+            'hasVariant' => [[
+                '@type' => 'Product', 'size' => 'EU 42 / US 9', 'sku' => 'RUN-42',
+                'offers' => ['@type' => 'Offer', 'price' => 99, 'availability' => 'https://schema.org/InStock'],
+            ]],
+        ]).'</script>')]);
+        $this->user->forceFill(['search_preferences' => ['primary_country' => 'US']])->save();
+        $american = VariantFilterFields::detect($address)[0];
+
+        $this->user->forceFill(['search_preferences' => ['primary_country' => 'PL']])->save();
+        $european = VariantFilterFields::detect($address)[0];
+
+        $this->assertStringStartsWith('US 9 / EU 42', $american['display']);
+        $this->assertStringStartsWith('EU 42 / US 9', $european['display']);
+        $this->assertSame($american['options'], $european['options']);
+        $this->assertSame($american['id'], $european['id']);
+        $this->assertFalse(Store::query()->domainFilter('shoe-store.example.test')->exists());
     }
 
     public function test_store_test_modal_lists_variants()

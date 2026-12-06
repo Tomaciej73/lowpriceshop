@@ -7,3 +7,9 @@
 * Przed testami zapisz sumę kontrolną głównego `.env`; po testach potwierdź, że plik się nie zmienił.
 * Po zakończeniu opisz zmiany konfiguracji i wymagane działania na VPS. Jawnie potwierdź, czy zmieniano `.env`.
 * Zmiany produkcyjnego `.env` wykonuj wyłącznie w ramach wyraźnie zleconej zmiany konfiguracji, nigdy jako efekt uboczny testów.
+
+## Commit i wersja
+
+* Po weryfikacji utwórz lokalny commit obejmujący zmiany wykonane dla zadania.
+* Ustal wersję według SemVer i zapisz ją w `APP_VERSION` w śledzonym `.env.example`.
+* W podsumowaniu podaj krótki hash commita oraz wersję aplikacji w formacie SemVer.

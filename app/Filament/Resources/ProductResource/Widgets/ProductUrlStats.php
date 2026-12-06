@@ -71,7 +71,7 @@ class ProductUrlStats extends BaseWidget implements HasActions, HasForms
     #[On('product-monitoring-refreshed')]
     public function refreshOffers(int $productId): void
     {
-        if ($this->record?->id === $productId) {
+        if ($this->record?->getKey() === $productId) {
             $this->record->refresh();
         }
     }
@@ -150,7 +150,7 @@ class ProductUrlStats extends BaseWidget implements HasActions, HasForms
                 'store' => Url::normalizeHost((string) parse_url($url->url, PHP_URL_HOST)),
                 'stock' => $stock,
                 'cache' => null,
-                'pack' => null,
+                'pack' => $url->variantLabel(),
                 'unitPrice' => $unitPrice?->primary,
                 'unitPriceEquivalent' => $unitPrice?->secondary,
                 'packPrice' => $packPrice?->primary,
@@ -158,7 +158,7 @@ class ProductUrlStats extends BaseWidget implements HasActions, HasForms
                 'currency' => $currency,
                 'showCurrency' => false,
                 'hasVisiblePrice' => $hasPrice,
-                'priceTitle' => $unitPrice?->hint ?? ($hasPrice ? __('Last price read from the store') : null),
+                'priceTitle' => $unitPrice->hint ?? ($hasPrice ? __('Last price read from the store') : null),
                 'packPriceTitle' => $packPrice?->hint,
                 'delta30' => null,
                 'delta30Tone' => 'flat',

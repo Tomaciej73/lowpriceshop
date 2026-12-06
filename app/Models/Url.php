@@ -167,7 +167,7 @@ class Url extends Model
 
     public function offerStoreName(): string
     {
-        return $this->store?->name ?? self::normalizeHost((string) parse_url((string) $this->url, PHP_URL_HOST));
+        return $this->store->name ?? self::normalizeHost((string) parse_url((string) $this->url, PHP_URL_HOST));
     }
 
     protected function buyUrl(): Attribute
@@ -418,7 +418,7 @@ class Url extends Model
         ['store' => $store, 'scrape' => $scrape, 'isUnavailable' => $isUnavailable] = self::scrapeAndResolveStore($url, $createStore, $userId, $variant, $allowPending);
 
         if (! $store || data_get($scrape, ScrapeUrl::VARIANT_ERROR_KEY) || (! data_get($scrape, 'price') && ! $isUnavailable)) {
-            if ($allowPending && $userId && ($store || $createStore) && ! data_get($scrape, ScrapeUrl::VARIANT_ERROR_KEY)) {
+            if ($allowPending && $userId && ($store || $createStore)) {
                 return self::trackPendingOffer($url, $userId, $productId, $pendingTitle, $priceFactor, $variant?->toArray(), $ignoreShipping);
             }
 
@@ -781,8 +781,17 @@ class Url extends Model
         if ($store = $scraper->getStore()) {
             return [$store, $scraper->scrape(['store' => $store, 'variant' => $this->getVariantFilter(), 'use_cache' => false])];
         }
-        if ($this->getVariantFilter()) {
-            return [null, []];
+        if ($variant = $this->getVariantFilter()) {
+            $detector = AutoCreateStore::new($this->url, timeout: $timeout);
+            $attributes = $detector->getStoreAttributes();
+            if ($attributes === null) {
+                return [null, ['verification_reason' => $detector->requestFailure()]];
+            }
+
+            $attributes['user_id'] = $product->user_id;
+            $store = $scraper->getStore() ?? (new CreateStoreAction)($attributes);
+
+            return [$store, $scraper->scrape(['store' => $store, 'variant' => $variant])];
         }
 
         $offer = app(SearchOfferVerifier::class)->verifyUrl($this->url);
@@ -826,7 +835,8 @@ class Url extends Model
                 return true;
             }
 
-            if ($url->pending_offer_quote === null && ($observation = $url->lastResearchObservation($product->user_id))) {
+            if ($url->pending_offer_quote === null && $url->getVariantFilter() === null
+                && ($observation = $url->lastResearchObservation($product->user_id))) {
                 $url->applyPendingObservation($observation);
             }
             $url->applyPendingObservation([
@@ -935,7 +945,7 @@ class Url extends Model
 
             [$store, $scrapeResult] = $this->scrapePendingOffer($product);
             $price = data_get($scrapeResult, 'price');
-            $currency = $store?->currency ?? data_get($scrapeResult, 'price_currency');
+            $currency = $store->currency ?? data_get($scrapeResult, 'price_currency');
             $quote = CurrencyHelper::toFloat($price, locale: $store?->locale, iso: $currency);
             $scrapeFailed = data_get($scrapeResult, ScrapeUrl::SCRAPE_FAILED_KEY) || data_get($scrapeResult, ScrapeUrl::VARIANT_ERROR_KEY);
             if (! $scrapeFailed && self::scrapeIsUnavailable($scrapeResult, $store)) {
@@ -964,7 +974,8 @@ class Url extends Model
         // and no alerts. Healing is skipped because the price selector isn't the problem.
         if ($variantState === self::VARIANT_SCRAPE_FAILED) {
             // A standalone check refreshes the cache, so "checked X ago" moves on.
-            if ($this->recordCheck(failed: true) || $rebuildInsights) {
+            $failure = CheckFailureReason::tryFrom(ScrapeUrl::requestFailure($scrapeResult ?? []) ?? '');
+            if ($this->recordCheck(failed: true, reason: $failure) || $rebuildInsights) {
                 $this->product?->updatePriceCache();
             }
 
@@ -977,7 +988,7 @@ class Url extends Model
             return $this->prices()->latest('id')->first();
         }
 
-        if ($needsPrice && ! $awaitingStore && ! in_array(ScrapeUrl::requestFailure($scrapeResult ?? []), ['access_denied', 'insecure_redirect'], true)) {
+        if ($needsPrice && ! $awaitingStore && ! in_array(ScrapeUrl::requestFailure($scrapeResult), ['access_denied', 'insecure_redirect'], true)) {
             $scrapeResult = AiConfigHealer::new()->heal($this, $scrapeResult);
             $scrapeResult = AiScrapeEnhancer::new()->enhance($this, $scrapeResult);
             $price = data_get($scrapeResult, 'price');
@@ -999,8 +1010,10 @@ class Url extends Model
                     return $url->prices()->latest('id')->first() ?? true;
                 }
 
-                $previousAvailability = $url->getAvailabilityStatus()
-                    ?? StockStatus::tryFrom((string) data_get($url->lastResearchObservation($product->user_id), 'availability'));
+                $previousAvailability = $url->getAvailabilityStatus();
+                if ($previousAvailability === null && $url->getVariantFilter() === null) {
+                    $previousAvailability = StockStatus::tryFrom((string) data_get($url->lastResearchObservation($product->user_id), 'availability'));
+                }
                 if ($previousAvailability?->isUnavailable() || $url->pending_offer_quote !== null) {
                     if (! self::hasExplicitStockEvidence($scrapeResult)) {
                         $url->recordCheck(failed: true);

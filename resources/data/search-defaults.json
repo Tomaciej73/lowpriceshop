@@ -7,5 +7,6 @@
     "excluded_domains": [],
     "monitoring_enabled": true,
     "monitoring_interval": 3600,
-    "minimum_title_overlap": 0.6
+    "minimum_title_overlap": 0.6,
+    "variant_size_system": "auto"
 }

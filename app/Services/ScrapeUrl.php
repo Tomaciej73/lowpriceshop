@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Dto\AvailabilityStrategyDto;
 use App\Dto\StandardStrategyDto;
 use App\Dto\VariantFilterDto;
+use App\Enums\CheckFailureReason;
 use App\Enums\ScraperService;
 use App\Enums\ScraperStrategyType;
 use App\Enums\StockStatus;
@@ -476,6 +477,17 @@ class ScrapeUrl
         }
 
         return 'fetch_failed';
+    }
+
+    public static function readFailureMessage(string $reason, array $errors = [], ?int $status = null): string
+    {
+        $status ??= collect($errors)->pluck('code')->map(fn ($code): int => (int) $code)
+            ->first(fn (int $code): bool => $code >= 400 && $code < 600);
+        if ($status !== null && $status >= 400) {
+            return __($reason === 'access_denied' ? 'The store refused the automated read (HTTP :status).' : 'The store returned HTTP :status.', ['status' => $status]);
+        }
+
+        return CheckFailureReason::tryFrom($reason)?->label() ?? __('The store page could not be read.');
     }
 
     public static function requestFailure(array $scrape): ?string

@@ -7,6 +7,7 @@ use App\Enums\ScraperService;
 use App\Enums\ScraperStrategyType;
 use App\Models\Store;
 use App\Services\Helpers\CurrencyHelper;
+use App\Services\Scrapers\Utf8WebScraperHttp;
 use Closure;
 use Exception;
 use Illuminate\Support\Uri;
@@ -83,18 +84,42 @@ class AutoCreateStore
 
     public function getStoreAttributes(): ?array
     {
-        $detected = $this->detect();
+        $failure = $this->requestFailure();
+        $detected = $failure === null ? $this->detect() : null;
 
         if ($detected === null) {
-            $this->errorLog('Unable to auto create store', [
-                'url' => $this->url,
-                'html' => $this->html,
+            $status = $this->responseStatus();
+            $message = $status >= 400
+                ? __('The store returned HTTP :status.', ['status' => $status], 'pl')
+                : 'Nie udało się rozpoznać sklepu z adresu oferty.';
+            $this->errorLog($message, [
+                'event' => 'store.auto_create_failed',
+                'host' => Uri::of($this->url)->host(),
+                'http_status' => $status,
+                'reason' => $failure ?? 'unreadable_product',
             ]);
 
             return null;
         }
 
         return self::buildAttributes($this->url, $detected['fields']);
+    }
+
+    public function responseStatus(): ?int
+    {
+        return $this->scraperService instanceof Utf8WebScraperHttp ? $this->scraperService->getResponseStatus() : null;
+    }
+
+    public function requestFailure(): ?string
+    {
+        if ($errors = $this->scraperService->getErrors()) {
+            return ScrapeUrl::failureReason($errors);
+        }
+        if ($this->responseStatus() >= 400) {
+            return 'fetch_failed';
+        }
+
+        return ScrapeUrl::looksLikeBlockedPage(['body' => $this->html]) ? 'access_denied' : null;
     }
 
     /**

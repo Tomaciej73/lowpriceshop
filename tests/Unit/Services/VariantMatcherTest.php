@@ -63,6 +63,20 @@ class VariantMatcherTest extends TestCase
         $this->assertSame(['S-BLK'], $matched->pluck('id')->all());
     }
 
+    public function test_sizes_match_the_explicit_equivalent_from_the_same_variant(): void
+    {
+        $variants = collect([
+            new VariantDto('EU 42 / US 9', ['EU 42 / US 9'], id: 'paired'),
+            new VariantDto('EU 42,5', id: 'half-size'),
+            new VariantDto('US 10', ['US 10'], id: 'us-only'),
+        ]);
+
+        $this->assertSame(['paired'], VariantMatcher::match($variants, $this->filter(['US9']))->pluck('id')->all());
+        $this->assertSame(['paired'], VariantMatcher::match($variants, $this->filter(['42 EU']))->pluck('id')->all());
+        $this->assertSame(['half-size'], VariantMatcher::match($variants, $this->filter(['EU 42.5']))->pluck('id')->all());
+        $this->assertTrue(VariantMatcher::match($variants, $this->filter(['EU 43']))->isEmpty());
+    }
+
     public function test_pinned_id_narrows_the_matching_values_to_one_variant()
     {
         $matched = VariantMatcher::match($this->sizesAndColours(), $this->filter(['Small'], 'S-GRY'));

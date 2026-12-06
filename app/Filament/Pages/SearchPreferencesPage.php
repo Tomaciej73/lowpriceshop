@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Enums\VariantSizeSystem;
 use App\Filament\Resources\ProductResource;
 use App\Services\SearchPreferences;
 use Filament\Forms\Components\CheckboxList;
@@ -58,6 +59,12 @@ class SearchPreferencesPage extends Page implements HasForms
                     ->rules([Rule::in(array_keys(SearchPreferences::countryOptions()))]),
                 Select::make('language')->label(__('Search language'))->options(SearchPreferences::languageOptions())
                     ->required()->rules([Rule::in(array_keys(SearchPreferences::languageOptions()))]),
+            ]),
+            Section::make(__('Sizes'))->schema([
+                Select::make('variant_size_system')->label(__('Preferred size system'))
+                    ->options(VariantSizeSystem::options())->required()
+                    ->rules([Rule::in(array_keys(VariantSizeSystem::options()))])
+                    ->helperText(__('When a store gives the same variant in several size systems, show your preferred label first.')),
             ]),
             Section::make(__('Optional exclusions'))
                 ->description(__('No words or stores are excluded by default. Add only the exclusions you want for your account.'))

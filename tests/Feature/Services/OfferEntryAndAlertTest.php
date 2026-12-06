@@ -2,10 +2,12 @@
 
 namespace Tests\Feature\Services;
 
+use App\Enums\CheckFailureReason;
 use App\Enums\Role;
 use App\Enums\StockStatus;
 use App\Events\PriceCreatedEvent;
 use App\Filament\Resources\ProductResource\Pages\CreateProduct;
+use App\Filament\Resources\ProductResource\Widgets\ProductUrlStats;
 use App\Jobs\DiscoverProductOffersJob;
 use App\Listeners\PriceCreatedListener;
 use App\Models\Product;
@@ -148,6 +150,47 @@ class OfferEntryAndAlertTest extends TestCase
         $this->assertSame($url, $offer->url);
         $this->assertNull($offer->store_id);
         $this->assertSame(0, $offer->prices()->count());
+        Notification::assertNothingSent();
+    }
+
+    public function test_a_denied_offer_keeps_its_size_and_can_be_read_on_a_later_check(): void
+    {
+        $address = 'https://blocked.example.test/p/shoes';
+        $body = null;
+        Http::fake([$address => function () use (&$body) {
+            return $body === null ? Http::response('Access denied', 403) : Http::response($body);
+        }]);
+
+        Livewire::test(CreateProduct::class)->fillForm([
+            'title' => 'Running shoes', 'url' => $address, 'create_store' => true,
+            'variant' => ['values' => ['42']], 'auto_discovery_enabled' => false,
+        ])->call('create')->assertHasNoFormErrors();
+
+        $offer = Product::sole()->urls()->sole();
+        $this->assertNull($offer->store_id);
+        $this->assertSame(['values' => ['42']], $offer->variant);
+        Livewire::test(ProductUrlStats::class, ['record' => $offer->product])
+            ->assertSeeText('Waiting for the first price')->assertSeeText('42');
+        $this->assertNull($offer->updatePrice());
+        $this->assertSame(CheckFailureReason::AccessDenied, $offer->fresh()->last_check_reason);
+        $this->assertSame(0, $offer->prices()->count());
+
+        $body = $this->offerHtml(379, 'USD');
+        $this->assertNull($offer->fresh()->updatePrice());
+        $this->assertSame(0, $offer->prices()->count());
+
+        $body .= '<script type="application/ld+json">'.json_encode([
+            '@type' => 'ProductGroup', 'name' => 'Running shoes', 'variesBy' => ['https://schema.org/size'],
+            'hasVariant' => [[
+                '@type' => 'Product', 'size' => '42', 'sku' => 'RUN-42',
+                'offers' => ['@type' => 'Offer', 'price' => 349, 'priceCurrency' => 'USD', 'availability' => 'https://schema.org/InStock'],
+            ]],
+        ]).'</script>';
+
+        $offer->fresh()->updatePrice();
+
+        $this->assertNotNull($offer->fresh()->store_id);
+        $this->assertSame(349.0, (float) $offer->prices()->sole()->price);
         Notification::assertNothingSent();
     }
 

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Dto\VariantDto;
 use App\Dto\VariantFilterDto;
 use App\Enums\StockStatus;
+use App\Enums\VariantSizeSystem;
 use App\Services\Helpers\CurrencyHelper;
 use Illuminate\Support\Collection;
 
@@ -37,7 +38,7 @@ class VariantMatcher
      */
     public static function match(Collection $variants, VariantFilterDto $filter): Collection
     {
-        $wanted = array_map(self::normalize(...), $filter->values);
+        $wanted = array_map(self::optionKey(...), $filter->values);
 
         $byValues = $variants->filter(function (VariantDto $variant) use ($wanted): bool {
             $have = self::comparableValues($variant);
@@ -121,10 +122,25 @@ class VariantMatcher
         $values = $variant->options;
 
         if ($values === []) {
-            $values = preg_split('~\s*[/,|]\s*|\s+\p{Pd}\s+~u', $variant->label) ?: [];
-            $values[] = $variant->label;
+            $parts = preg_split('~\s+\p{Pd}\s+~u', $variant->label) ?: [];
+            $values = [$variant->label, ...array_merge(...array_map(VariantSizeSystem::labelParts(...), $parts))];
         }
 
-        return array_values(array_unique(array_map(self::normalize(...), $values)));
+        $keys = [];
+        foreach ($values as $value) {
+            $keys[] = self::optionKey($value);
+            foreach (VariantSizeSystem::labels($value) as $label) {
+                $keys[] = self::optionKey($label);
+            }
+        }
+
+        return array_values(array_unique($keys));
+    }
+
+    private static function optionKey(string $value): string
+    {
+        $size = VariantSizeSystem::parse($value);
+
+        return $size === null ? self::normalize($value) : strtolower($size['system']->value).$size['number'];
     }
 }

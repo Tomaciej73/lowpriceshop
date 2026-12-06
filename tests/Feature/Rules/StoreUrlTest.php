@@ -7,6 +7,7 @@ use App\Rules\StoreUrl;
 use App\Services\Helpers\SettingsHelper;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Once;
 use Tests\TestCase;
 use Tests\Traits\ScraperTrait;
@@ -81,6 +82,15 @@ class StoreUrlTest extends TestCase
         $failures = $this->runRule('https://93.184.216.34/p', createStore: false);
 
         $this->assertContains('The domain does not belong to any stores', $failures);
+    }
+
+    public function test_an_unknown_store_refusing_the_request_reports_its_http_status(): void
+    {
+        $url = 'https://blocked.example.test/p/shoes';
+        Http::fake([$url => Http::response('<title>Access denied</title>', 403)]);
+
+        $this->assertSame(['The store refused the automated read (HTTP 403).'], $this->runRule($url, createStore: true));
+        $this->assertFalse(Store::query()->domainFilter('blocked.example.test')->exists());
     }
 
     public function test_defers_unknown_domain_when_healing_enabled(): void
