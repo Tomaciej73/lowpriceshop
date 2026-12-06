@@ -111,6 +111,36 @@ widzi stan i pozostałą pulę każdego API. Wyczerpany limit wyłącza dane API
 kolejnego miesiąca. Przy obu wyłączonych źródłach wyszukiwanie nadal korzysta
 ze źródeł podstawowych.
 
+### Własne konta testowe i plan ChatGPT na VPS
+
+Ta konfiguracja służy do testowania własnego planu ChatGPT z kilku kont
+Cenowca należących do jednej osoby. Przy `APP_ENV=production` włącz **AI**
+w ustawieniach administratora i uzupełnij poniższe wartości w prywatnym `.env`.
+
+```dotenv
+CHATGPT_PLAN_ENABLED=true
+CHATGPT_PLAN_LOOPBACK_URL=http://127.0.0.1:8081
+CHATGPT_PLAN_TEST_OWNER_EMAIL=admin@example.test
+CHATGPT_PLAN_TEST_EMAILS=tester1@example.test,tester2@example.test
+```
+
+`APP_BIND_HOST` musi mieć wartość `127.0.0.1`. Z komputera, na którym otwierasz
+przeglądarkę, zestaw tunel SSH do portu `APP_PORT` na VPS. Lokalny port tunelu
+musi zgadzać się z portem w `CHATGPT_PLAN_LOOPBACK_URL`. Poniższe polecenie
+używa portu 8081 po obu stronach.
+
+```sh
+ssh -N -L 127.0.0.1:8081:127.0.0.1:8081 UZYTKOWNIK@HOST_VPS
+```
+
+W przeglądarce otwórz adres z `CHATGPT_PLAN_LOOPBACK_URL`, zaloguj się jako
+administrator i w **Ustawienia → AI → Prywatny test ChatGPT Plus** połącz swoje
+konto ChatGPT. Logowanie OAuth używa prywatnego adresu loopback, a wyszukiwanie
+ze wskazanych kont działa też pod publicznym adresem Cenowca. Po potwierdzeniu
+adresu e-mail konto z listy otrzyma przełącznik **Użyj ChatGPT w tym
+wyszukiwaniu**. Przy zmianie listy w `.env` odtwórz kontener aplikacji, żeby
+procesy HTTP i kolejki wczytały ustawienia. [Dokumentacja logowania OpenAI](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
+
 ## Diagnostyka i rozwój
 
 ```sh

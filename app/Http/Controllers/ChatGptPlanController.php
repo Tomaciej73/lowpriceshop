@@ -18,7 +18,7 @@ class ChatGptPlanController
     {
         $this->authorizeLocalRequest($request, $plan);
 
-        $callback = rtrim((string) config('app.url'), '/').route('chatgpt-plan.callback', absolute: false);
+        $callback = $plan->authorizationOrigin().route('chatgpt-plan.callback', absolute: false);
         [$authorizationUrl, $transaction] = $plan->begin($request->user(), $callback);
         $request->session()->put(self::SESSION_KEY, $transaction);
 
@@ -51,6 +51,6 @@ class ChatGptPlanController
     private function authorizeLocalRequest(Request $request, ChatGptPlan $plan): void
     {
         abort_unless($plan->allows($request->user())
-            && $request->getSchemeAndHttpHost() === rtrim((string) config('app.url'), '/'), 403);
+            && $request->getSchemeAndHttpHost() === $plan->authorizationOrigin(), 403);
     }
 }

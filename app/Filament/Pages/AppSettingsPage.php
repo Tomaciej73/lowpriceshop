@@ -808,7 +808,7 @@ class AppSettingsPage extends SettingsPage
             ->footerActions([
                 Action::make('connectChatGptPlan')
                     ->label(__('Connect with ChatGPT'))
-                    ->url(fn (): string => route('chatgpt-plan.connect')),
+                    ->url(fn (): string => $plan->authorizationOrigin().route('chatgpt-plan.connect', absolute: false)),
                 Action::make('chatGptPlanLimits')
                     ->label(__('ChatGPT usage limits'))
                     ->color('gray')

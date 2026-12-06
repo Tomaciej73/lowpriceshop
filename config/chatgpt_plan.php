@@ -1,8 +1,16 @@
 <?php
 
+use App\Services\Accounts\AccountRules;
+
 return [
     'enabled' => (bool) env('CHATGPT_PLAN_ENABLED', false),
     'bind_host' => env('APP_BIND_HOST'),
+    'loopback_url' => env('CHATGPT_PLAN_LOOPBACK_URL'),
+    'test_owner_email' => AccountRules::email(env('CHATGPT_PLAN_TEST_OWNER_EMAIL')),
+    'test_emails' => array_values(array_filter(array_map(
+        AccountRules::email(...),
+        explode(',', (string) env('CHATGPT_PLAN_TEST_EMAILS')),
+    ))),
     'directory' => storage_path('framework/chatgpt-plan'),
     'issuer' => 'https://auth.openai.com',
     'authorize_url' => 'https://auth.openai.com/api/accounts/authorize',

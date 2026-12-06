@@ -8,6 +8,8 @@ use App\Jobs\CacheSearchResults;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\Ai\ChatGptPlan;
+use App\Services\Helpers\IntegrationHelper;
+use App\Services\Helpers\SettingsHelper;
 use Firebase\JWT\JWT;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -15,6 +17,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Once;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -78,6 +81,94 @@ class ChatGptPlanTest extends TestCase
 
         Http::assertNothingSent();
         $this->assertFalse(File::exists($this->directory));
+    }
+
+    public function test_production_oauth_requires_a_private_loopback_installation_and_enabled_ai(): void
+    {
+        app()->instance('env', 'production');
+        $plan = app(ChatGptPlan::class);
+        $disabled = $plan->available();
+
+        IntegrationHelper::setSettings(['ai' => ['enabled' => true]]);
+        Once::flush();
+        try {
+            $directLoopback = $plan->available();
+
+            $publicUrl = 'https://cenowiec.example.test';
+            $loopback = config('app.url');
+            config(['app.url' => $publicUrl]);
+            $publicOnly = $plan->available();
+            config(['chatgpt_plan.loopback_url' => $loopback]);
+
+            $this->assertSame([false, true, false, true], [$disabled, $directLoopback, $publicOnly, $plan->available()]);
+            $admin = User::factory()->admin()->create();
+            $endpoint = route('chatgpt-plan.connect', absolute: false);
+            $this->actingAs($admin)->withSession(['account.auth_version' => (int) $admin->auth_version]);
+            $this->get($publicUrl.$endpoint)->assertForbidden();
+            $response = $this->get($loopback.$endpoint)->assertRedirect();
+            parse_str((string) parse_url($response->baseResponse->headers->get('Location'), PHP_URL_QUERY), $params);
+            $this->assertSame($loopback.route('chatgpt-plan.callback', absolute: false), $params['redirect_uri']);
+        } finally {
+            SettingsHelper::$settings = null;
+            Once::flush();
+        }
+
+        Http::assertNothingSent();
+    }
+
+    public function test_verified_test_accounts_inherit_usage_but_cannot_manage_the_admin_connection(): void
+    {
+        app()->instance('env', 'production');
+        $admin = User::factory()->admin()->create();
+        $existing = User::factory()->create();
+        $unverified = User::factory()->unverified()->create();
+        $outsider = User::factory()->create();
+        $newEmail = 'new-test-account@example.test';
+        config([
+            'chatgpt_plan.loopback_url' => config('app.url'),
+            'app.url' => 'https://cenowiec.example.test',
+            'chatgpt_plan.test_owner_email' => $admin->email,
+            'chatgpt_plan.test_emails' => [$existing->email, $newEmail, $unverified->email],
+        ]);
+        IntegrationHelper::setSettings(['ai' => ['enabled' => true]]);
+        Once::flush();
+        try {
+            $this->linkPlan($admin);
+            $plan = app(ChatGptPlan::class);
+            $new = User::factory()->create(['email' => $newEmail]);
+            $connection = $plan->status($admin)['id'];
+
+            $this->assertSame($connection, $plan->searchConnectionId($existing));
+            $this->assertSame($connection, $plan->searchConnectionId($new));
+            $this->assertNull($plan->status($new));
+            $this->assertNull($plan->searchConnectionId($unverified));
+            $this->assertNull($plan->searchConnectionId($outsider));
+            $this->assertNull($plan->credentials($outsider->id, $connection));
+            $this->assertSame(self::ACCESS_TOKEN, $plan->credentials($new->id, $connection)['access_token']);
+            $this->actingAs($new)->withSession(['account.auth_version' => (int) $new->auth_version])
+                ->get(config('chatgpt_plan.loopback_url').route('chatgpt-plan.connect', absolute: false))->assertForbidden();
+
+            $queue = Queue::fake();
+            $product = Product::factory()->create(['title' => self::QUERY, 'user_id' => $new->id]);
+            Livewire::test(CreateViaSearchForm::class, ['product' => $product])
+                ->assertSee('Use ChatGPT for this search')
+                ->set('data.use_chatgpt_plan', true)
+                ->assertSet('data.use_chatgpt_plan', true)
+                ->call('save')->assertHasNoErrors();
+            $job = $queue->pushed(CacheSearchResults::class)->sole();
+            $this->assertSame($new->id, $job->userId);
+            $this->assertSame($connection, $job->chatGptPlanConnection);
+
+            config(['chatgpt_plan.test_emails' => []]);
+            $this->assertNull($plan->credentials($new->id, $connection));
+            config(['chatgpt_plan.test_emails' => [$newEmail]]);
+            IntegrationHelper::setSettings(['ai' => ['enabled' => false]]);
+            $this->app->forgetScopedInstances();
+            $this->assertNull($plan->credentials($new->id, $connection));
+        } finally {
+            SettingsHelper::$settings = null;
+            Once::flush();
+        }
     }
 
     public function test_oauth_uses_pkce_verifies_the_signed_identity_and_keeps_tokens_private_to_the_admin(): void
@@ -153,7 +244,7 @@ class ChatGptPlanTest extends TestCase
     {
         $admin = User::factory()->admin()->create();
         $plan = app(ChatGptPlan::class);
-        [, $transaction] = $plan->begin($admin, config('app.url').route('chatgpt-plan.callback', absolute: false));
+        [, $transaction] = $plan->begin($admin, $plan->authorizationOrigin().route('chatgpt-plan.callback', absolute: false));
         $this->fakeAuthorization($transaction['nonce'], scope: 'openid profile email');
 
         try {
@@ -246,7 +337,7 @@ class ChatGptPlanTest extends TestCase
     private function linkPlan(User $admin): void
     {
         $plan = app(ChatGptPlan::class);
-        [, $transaction] = $plan->begin($admin, config('app.url').route('chatgpt-plan.callback', absolute: false));
+        [, $transaction] = $plan->begin($admin, $plan->authorizationOrigin().route('chatgpt-plan.callback', absolute: false));
         $this->fakeAuthorization($transaction['nonce']);
         $plan->complete($admin, $transaction, [
             'state' => $transaction['state'], 'code' => 'fixture-code', 'client_id' => 'oaiapp_fixture',

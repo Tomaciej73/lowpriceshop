@@ -2,7 +2,10 @@
 
 namespace App\Services\Ai;
 
+use App\Enums\IntegratedServices;
 use App\Models\User;
+use App\Services\Accounts\AccountRules;
+use App\Settings\AppSettings;
 use Firebase\JWT\JWK;
 use Firebase\JWT\JWT;
 use Illuminate\Cache\FileStore;
@@ -22,13 +25,22 @@ class ChatGptPlan
 
     public function available(): bool
     {
-        $url = parse_url((string) config('app.url'));
-
-        return config('chatgpt_plan.enabled') && app()->environment(['local', 'testing'])
+        return config('chatgpt_plan.enabled')
             && config('chatgpt_plan.bind_host') === '127.0.0.1'
-            && ($url['scheme'] ?? null) === 'http' && ($url['host'] ?? null) === '127.0.0.1'
+            && $this->authorizationOrigin() !== null
+            && (app()->environment(['local', 'testing'])
+                || (app()->isProduction() && $this->aiEnabled()));
+    }
+
+    public function authorizationOrigin(): ?string
+    {
+        $origin = rtrim((string) (config('chatgpt_plan.loopback_url') ?: config('app.url')), '/');
+        $url = parse_url($origin);
+
+        return ($url['scheme'] ?? null) === 'http' && ($url['host'] ?? null) === '127.0.0.1'
             && ! isset($url['user']) && ! isset($url['pass']) && ! isset($url['query']) && ! isset($url['fragment'])
-            && in_array($url['path'] ?? '', ['', '/'], true);
+            && ($url['path'] ?? '') === ''
+            ? $origin : null;
     }
 
     public function allows(?User $user): bool
@@ -142,6 +154,13 @@ class ChatGptPlan
         ];
     }
 
+    public function searchConnectionId(?User $user): ?string
+    {
+        $owner = $this->searchOwner($user);
+
+        return $owner === null ? null : ($this->read($owner)['connection_id'] ?? null);
+    }
+
     public function selectModel(User $user, string $model): void
     {
         $this->requireAllowed($user);
@@ -187,13 +206,13 @@ class ChatGptPlan
 
     public function credentials(int $userId, string $connectionId): ?array
     {
-        $user = $this->available() ? User::find($userId) : null;
-        if (! $this->allows($user)) {
+        $owner = $this->searchOwner(User::find($userId));
+        if ($owner === null) {
             return null;
         }
 
-        return $this->lock((string) $user->getKey())->block(5, function () use ($user, $connectionId): ?array {
-            $saved = $this->read($user);
+        return $this->lock((string) $owner->getKey())->block(5, function () use ($owner, $connectionId): ?array {
+            $saved = $this->read($owner);
             if (($saved['connection_id'] ?? null) !== $connectionId || empty($saved['model'])) {
                 return null;
             }
@@ -216,11 +235,36 @@ class ChatGptPlan
                 $tokens = $this->tokens((array) $response->json());
                 $tokens['refresh_token'] ??= $saved['refresh_token'];
                 $saved = $tokens + $saved;
-                $this->write($user, $saved);
+                $this->write($owner, $saved);
             }
 
             return ['access_token' => $saved['access_token'], 'model' => $saved['model']];
         });
+    }
+
+    private function searchOwner(?User $user): ?User
+    {
+        if (! $this->available() || ! $user?->hasVerifiedEmail()) {
+            return null;
+        }
+        if ($user->isAdmin()) {
+            return $user;
+        }
+
+        $ownerEmail = config('chatgpt_plan.test_owner_email');
+        if (blank($ownerEmail) || ! in_array(AccountRules::email($user->email), config('chatgpt_plan.test_emails'), true)
+            || ! $this->aiEnabled()) {
+            return null;
+        }
+
+        $owner = User::query()->where('email', $ownerEmail)->first();
+
+        return $owner?->isAdmin() && $owner->hasVerifiedEmail() && AccountRules::email($owner->email) === $ownerEmail ? $owner : null;
+    }
+
+    private function aiEnabled(): bool
+    {
+        return (bool) data_get(AppSettings::new()->integrated_services, IntegratedServices::Ai->value.'.enabled', false);
     }
 
     private function verifyIdToken(string $idToken, string $clientId, string $nonce): object

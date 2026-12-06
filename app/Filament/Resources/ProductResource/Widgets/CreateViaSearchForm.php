@@ -115,9 +115,9 @@ class CreateViaSearchForm extends Widget implements HasForms
                             ->autocomplete()
                             ->required(),
                         Toggle::make('use_chatgpt_plan')
-                            ->label(__('Use my ChatGPT plan for this search'))
+                            ->label(__('Use ChatGPT for this search'))
                             ->helperText(__('Send the product name and offer titles to ChatGPT to review matches and find more stores.'))
-                            ->visible(fn (): bool => app(ChatGptPlan::class)->status(auth()->user()) !== null)
+                            ->visible(fn (): bool => app(ChatGptPlan::class)->searchConnectionId(auth()->user()) !== null)
                             ->default(false),
                     ])
                     ->footerActions([
@@ -141,7 +141,7 @@ class CreateViaSearchForm extends Widget implements HasForms
         $this->form->validate();
         $formSearchQuery = $this->getSearchKeywordFromForm();
         $planConnection = $force && ($this->data['use_chatgpt_plan'] ?? false)
-            ? app(ChatGptPlan::class)->status(auth()->user())['id'] ?? null
+            ? app(ChatGptPlan::class)->searchConnectionId(auth()->user())
             : null;
         session()->put($this->searchSessionKey(), $formSearchQuery);
 
