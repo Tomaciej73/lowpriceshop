@@ -45,6 +45,12 @@ class SearchService
 
     private ?Product $additionalStoresProduct = null;
 
+    private bool $broaderCoverage = false;
+
+    private int $exaReads = 0;
+
+    private array $initialOffer = [];
+
     private ?string $personalAiRevision = null;
 
     private ?string $personalAiRunId = null;
@@ -108,6 +114,13 @@ class SearchService
         return $this;
     }
 
+    public function withBroaderCoverage(): self
+    {
+        $this->broaderCoverage = true;
+
+        return $this;
+    }
+
     public function withPersonalAi(?string $revision, ?string $runId): self
     {
         $this->personalAiRevision = $revision;
@@ -147,6 +160,8 @@ class SearchService
         $this->referenceIdentifiers = [];
         $this->searchIdentity = [];
         $this->checkedUrls = [];
+        $this->exaReads = 0;
+        $this->initialOffer = [];
         Cache::forget($this->getCacheKey('urls', $searchQuery));
         logger()->info('Rozpoczęto wyszukiwanie produktu.', ['event' => 'search.started', 'actor_id' => $this->userId, 'source_id' => $this->productSource?->id]);
 
@@ -157,7 +172,7 @@ class SearchService
             $this->lookupQuery = $searchQuery;
             if (filter_var($searchQuery, FILTER_VALIDATE_URL)) {
                 try {
-                    $source = app(SearchOfferVerifier::class)->verifyUrl($searchQuery);
+                    $source = $this->getHydratedResultData(['url' => $searchQuery]);
                 } catch (Throwable) {
                     $source = ['verified_offer' => false, 'verification_reason' => 'fetch_failed'];
                 }
@@ -170,12 +185,14 @@ class SearchService
                     $source['title'] = $estimated;
                     $this->log('Product name estimated from the link: :product', parameters: ['product' => $estimated]);
                 }
-                $this->lookupQuery = $source['title'];
+                $this->lookupQuery = SearchOfferVerifier::matchTitle($source);
                 $this->referenceIdentifiers = $source['product_identifiers'] ?? [];
                 $this->captureSearchIdentity($source);
                 if (! empty($source['verified_offer'])) {
+                    $this->initialOffer = $source;
                     $this->results->push(['url' => $searchQuery, 'title' => $source['title'], 'thumbnail' => $source['image'] ?? null]);
                 } else {
+                    $this->checkedUrls[OfferUrl::normalize($searchQuery) ?? $searchQuery] = true;
                     $this->rememberLead(array_merge($source, ['url' => $searchQuery]));
                 }
                 $this->log('Product identified from the offer link: :product', parameters: ['product' => $this->lookupQuery]);
@@ -251,7 +268,7 @@ class SearchService
         if ($this->leads->count() >= max(0, (int) config('search_offers.max_leads', 30))
             || ! app(SearchOfferVerifier::class)->permitsUrl($url)
             || ! $this->preferences()->allowsResult($title, $url)) { return; }
-        $matches = $this->matchesIdentity($title.' '.($result['snippet'] ?? ''), $result['product_identifiers'] ?? [], data_get($result, 'product_identity.part_number'));
+        $matches = $this->matchesIdentity(SearchOfferVerifier::matchTitle($result).' '.($result['snippet'] ?? ''), $result['product_identifiers'] ?? [], data_get($result, 'product_identity.part_number'));
         if (! $matches && ! $quoteForCode) {
             return;
         }
@@ -260,6 +277,7 @@ class SearchService
             'snippet' => \Illuminate\Support\Str::limit(strip_tags((string) ($result['snippet'] ?? '')), 400),
             'reason' => $reason,
             'source_url' => $result['source_url'] ?? null,
+            'product_identity' => $result['product_identity'] ?? [],
             'kind' => OfferUrl::isListing($url) || preg_match('~/(?:click|redirect)/offer/?~i', (string) parse_url($url, PHP_URL_PATH))
                 || in_array($reason, ['non_offer_page', 'aggregate_or_multiple_offers', 'ambiguous_product'], true) ? 'reference' : 'offer',
         ];
@@ -586,7 +604,8 @@ class SearchService
             && in_array($lead['reason'], self::OFFER_READ_FAILURES, true));
         $hasEnoughOffers = $this->results->isNotEmpty()
             && (! $hasReadFailure || $this->verifiedStoreCount() >= $minimumStores);
-        if (! $preferences->uses('searxng') || ($searchPhrase === null && $hasEnoughOffers && $this->additionalStoresProduct === null)) {
+        if (! $preferences->uses('searxng') || (! $this->broaderCoverage && $searchPhrase === null
+            && $hasEnoughOffers && $this->additionalStoresProduct === null)) {
             return;
         }
 
@@ -622,7 +641,8 @@ class SearchService
                     $this->indexCandidates($result['candidates'], ucfirst($provider)),
                     (int) config("services.{$provider}.max_results"),
                 );
-                if ($this->verifiedStoreCount($trackedHosts) > $knownStoreCount) {
+                if ((! $this->broaderCoverage || $searchPhrase !== null)
+                    && $this->verifiedStoreCount($trackedHosts) > $knownStoreCount) {
                     break;
                 }
             }
@@ -655,7 +675,7 @@ class SearchService
         } else {
             $this->providerFailed = true;
             $this->log(match ($result['status']) {
-                'quota_exhausted' => 'The free :provider quota is exhausted',
+                'quota_exhausted' => $provider === 'grok' ? ':provider monthly request limit reached' : 'The free :provider quota is exhausted',
                 'requires_free_plan' => 'Tavily backup search requires the free plan with pay-as-you-go disabled',
                 'rate_limited' => ':provider has temporarily limited the search rate',
                 default => ':provider backup search is temporarily unavailable',
@@ -944,7 +964,7 @@ class SearchService
                     }
                     $logArgs = ['title' => $result['title'] ?? $originalTitle, 'url' => $result['url'], 'domain' => $canonicalDomain];
 
-                    if (! empty($result['verified_offer']) && $this->matchesIdentity((string) ($result['title'] ?? ''), $result['product_identifiers'] ?? [], data_get($result, 'product_identity.part_number'))) {
+                    if (! empty($result['verified_offer']) && $this->matchesIdentity(SearchOfferVerifier::matchTitle($result), $result['product_identifiers'] ?? [], data_get($result, 'product_identity.part_number'))) {
                         $this->replaceLastLogEntry('Price found ":title" (:domain)', ['icon' => Icons::Success->value, 'subtitle' => $result['url']], $logArgs);
                     } elseif (filled($result['price'] ?? null)) {
                         $this->replaceLastLogEntry('Product data read ":title" (:domain). Offer verification is required.', ['icon' => Icons::Warning->value], $logArgs);
@@ -987,7 +1007,7 @@ class SearchService
             $hydratedResults->push($result);
             $this->persistUrlResearchResult($result);
 
-            $matches = $this->matchesIdentity((string) ($result['title'] ?? ''), $result['product_identifiers'] ?? [], data_get($result, 'product_identity.part_number'))
+            $matches = $this->matchesIdentity(SearchOfferVerifier::matchTitle($result), $result['product_identifiers'] ?? [], data_get($result, 'product_identity.part_number'))
                 && $this->preferences()->allowsResult((string) ($result['title'] ?? ''), $result['url']);
             if ($matches && in_array($result['verification_reason'] ?? '', ['confirmed', 'unavailable', 'unknown_availability', 'unconfirmed_price'], true)) {
                 $this->captureSearchIdentity($result);
@@ -1035,7 +1055,25 @@ class SearchService
 
     protected function getHydratedResultData(array $result): array
     {
-        return app(SearchOfferVerifier::class)->verifyUrl($result['url']);
+        $url = $result['url'];
+        if ($this->initialOffer !== [] && OfferUrl::normalize($url) === OfferUrl::normalize((string) $this->searchQuery)) {
+            return $this->initialOffer;
+        }
+
+        $offer = app(SearchOfferVerifier::class)->verifyUrl($url);
+        $exa = app(ExaOfferReader::class);
+        if ($this->exaReads >= (int) config('search_offers.max_exa_reads')
+            || ! $exa->canRead($url, $offer['verification_reason'] ?? null)) {
+            return $offer;
+        }
+
+        $this->exaReads++;
+        $result = $exa->read($url, $offer);
+        if (data_get($result, 'product_identity.read_source') === 'Exa') {
+            $this->log('Offer details read via Exa', ['subtitle' => $url]);
+        }
+
+        return $result;
     }
 
     protected function persistUrlResearchResult(array $result): void

@@ -17,6 +17,12 @@
                             <x-filament::badge color="gray">{{ $this->leadStatus($lead['reason']) }}</x-filament::badge>
                         </div>
                         <a class="block text-sm text-gray-600 dark:text-gray-400 break-all whitespace-normal" href="{{ $lead['url'] }}" target="_blank" rel="noopener noreferrer">{{ $lead['url'] }}</a>
+                        @if ($variant = \App\Filament\Resources\ProductResource\Widgets\CreateViaSearchTable::variantDetails($lead['product_identity'] ?? []))
+                            <p class="text-sm text-gray-600 dark:text-gray-400">{{ $variant }}</p>
+                        @endif
+                        @if ($readSource = data_get($lead, 'product_identity.read_source'))
+                            <p class="text-sm text-gray-600 dark:text-gray-400">{{ __('Read via :provider', ['provider' => $readSource]) }}</p>
+                        @endif
                         @if ($lead['snippet'])
                             <p class="text-sm text-gray-600 dark:text-gray-300 break-words">{{ $lead['snippet'] }}</p>
                         @endif

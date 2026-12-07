@@ -15,7 +15,22 @@ use Symfony\Component\Intl\Currencies;
 /** A number in arbitrary HTML is not evidence of a purchasable product. */
 class SearchOfferVerifier
 {
-    public const int VERSION = 5;
+    public const int VERSION = 6;
+
+    public function verifyWithExa(string $url): array
+    {
+        $offer = $this->verifyUrl($url);
+
+        return app(ExaOfferReader::class)->read($url, $offer);
+    }
+
+    /** Include explicit variant attributes in matching, including when a shop omits them from the title. */
+    public static function matchTitle(array $offer): string
+    {
+        $attributes = array_intersect_key((array) ($offer['product_identity'] ?? []), array_flip(['color', 'size', 'capacity']));
+
+        return trim(implode(' ', [$offer['title'] ?? '', ...array_values(array_filter($attributes, is_string(...)))]));
+    }
 
     public function permitsUrl(string $url): bool
     {
@@ -154,6 +169,9 @@ class SearchOfferVerifier
                 'brand' => $this->identityLabel($product['brand'] ?? null),
                 'model' => $this->identityLabel($product['model'] ?? null),
                 'part_number' => $this->identityLabel($product['mpn'] ?? $offer['mpn'] ?? null),
+                'color' => $this->identityLabel($product['color'] ?? null),
+                'size' => $this->identityLabel($product['size'] ?? null),
+                'capacity' => $this->identityLabel($product['storageCapacity'] ?? null),
             ]),
             'product_identifiers' => array_values(array_filter(array_map(
                 fn ($key) => is_scalar($product[$key] ?? null) ? trim((string) $product[$key]) : null,

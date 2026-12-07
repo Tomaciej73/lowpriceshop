@@ -42,7 +42,7 @@
                     'unchecked' => __('Waiting for the first backup search'),
                     'not_configured' => __('Missing API configuration'),
                     'disabled' => __('Monthly request limit set to zero'),
-                    'quota_exhausted' => __('Free quota used up'),
+                    'quota_exhausted' => $name === 'grok' ? __('Monthly request limit reached') : __('Free quota used up'),
                     'requires_free_plan' => __('Tavily backup search requires the free plan with pay-as-you-go disabled'),
                     'rate_limited' => __('Temporary request rate limit'),
                     default => __('Provider temporarily unavailable'),

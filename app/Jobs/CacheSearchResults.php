@@ -91,6 +91,7 @@ class CacheSearchResults implements ShouldBeUnique, ShouldQueue
 
         $this->searchService = SearchService::new($this->searchQuery)->forUser($this->userId)
             ->forAdditionalStores($product)
+            ->withBroaderCoverage()
             ->withPersonalAi($this->personalAiRevision, $this->personalAiRunId)
             ->usingPreferences($this->searchPreferences !== [] ? new SearchPreferences($this->searchPreferences) : SearchPreferences::forUser($this->userId));
 
@@ -128,10 +129,10 @@ class CacheSearchResults implements ShouldBeUnique, ShouldQueue
     {
         $offers = $this->searchService->getResults()->whereStrict('verified_offer', true)
             ->map(fn (array $offer): array => Arr::only($offer, [
-                'url', 'title', 'price', 'price_currency', 'availability', 'verified_at',
+                'url', 'title', 'price', 'price_currency', 'availability', 'verified_at', 'product_identity',
             ]))->values()->all();
         $leads = array_map(fn (array $lead): array => Arr::only($lead, [
-            'url', 'title', 'kind', 'reason', 'price', 'currency', 'availability', 'checked_at',
+            'url', 'title', 'kind', 'reason', 'price', 'currency', 'availability', 'checked_at', 'product_identity',
         ]), $this->searchService->getCachedLeads());
         if ($offers === [] && $leads === [] && $this->searchService->hasProviderFailure()) {
             return;

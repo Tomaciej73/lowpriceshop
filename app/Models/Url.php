@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Actions\CreateStoreAction;
 use App\Dto\PriceAdjustmentsDto;
+use App\Dto\VariantDto;
 use App\Dto\VariantFilterDto;
 use App\Enums\CheckFailureReason;
 use App\Enums\StockStatus;
@@ -13,6 +14,7 @@ use App\Services\AiConfigHealer;
 use App\Services\AiScrapeEnhancer;
 use App\Services\AutoCreateStore;
 use App\Services\CurrencyConverter;
+use App\Services\ExaOfferReader;
 use App\Services\Helpers\AffiliateHelper;
 use App\Services\Helpers\CurrencyHelper;
 use App\Services\OfferUrl;
@@ -20,6 +22,7 @@ use App\Services\ProductListSegments;
 use App\Services\ScrapeUrl;
 use App\Services\SearchOfferVerifier;
 use App\Services\StockAlertBatch;
+use App\Services\VariantMatcher;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Database\Factories\UrlFactory;
@@ -455,6 +458,29 @@ class Url extends Model
         return $urlModel;
     }
 
+    /** Add a URL using the evidence revalidated by the caller in this request. */
+    public static function addVerifiedOffer(Product $product, Store $store, array $offer): ?self
+    {
+        if (empty($offer['verified_offer']) || $offer['price_currency'] !== $store->currency) {
+            return null;
+        }
+
+        return $product->withPriceHistoryLock(function (Product $product) use ($store, $offer): self {
+            $url = $product->urls()->firstOrCreate(
+                ['url' => $offer['url']],
+                ['store_id' => $store->id, 'price_factor' => 1],
+            );
+            if ($url->wasRecentlyCreated) {
+                $url->updatePrice($offer['price'], [
+                    'price' => $offer['price'], 'availability' => $offer['availability'],
+                    ScrapeUrl::STRUCTURED_STOCK_KEY => $offer['availability'], 'store' => $store,
+                ]);
+            }
+
+            return $url;
+        });
+    }
+
     /**
      * Save an explicitly selected product URL without creating a store or an initial price.
      *
@@ -779,22 +805,34 @@ class Url extends Model
         $scraper = ScrapeUrl::new($this->url)->setMaxAttempts(1)->setSendUiNotifications(false)
             ->setConnectTimeout($timeout)->setRequestTimeout($timeout);
         if ($store = $scraper->getStore()) {
-            return [$store, $scraper->scrape(['store' => $store, 'variant' => $this->getVariantFilter(), 'use_cache' => false])];
+            $scrape = $scraper->scrape(['store' => $store, 'variant' => $this->getVariantFilter(), 'use_cache' => false]);
+
+            return [$store, $this->withExaObservation($product, $store, $scrape)];
         }
-        if ($variant = $this->getVariantFilter()) {
+        $variant = $this->getVariantFilter();
+        if ($variant !== null) {
             $detector = AutoCreateStore::new($this->url, timeout: $timeout);
             $attributes = $detector->getStoreAttributes();
-            if ($attributes === null) {
-                return [null, ['verification_reason' => $detector->requestFailure()]];
+            if ($attributes !== null) {
+                $attributes['user_id'] = $product->user_id;
+                $store = $scraper->getStore() ?? (new CreateStoreAction)($attributes);
+
+                return [$store, $this->withExaObservation($product, $store, $scraper->scrape(['store' => $store, 'variant' => $variant]))];
             }
-
-            $attributes['user_id'] = $product->user_id;
-            $store = $scraper->getStore() ?? (new CreateStoreAction)($attributes);
-
-            return [$store, $scraper->scrape(['store' => $store, 'variant' => $variant])];
+            $offer = app(ExaOfferReader::class)->read($this->url, [
+                'verification_reason' => $detector->requestFailure() ?? 'unconfirmed_product',
+            ]);
+            if (! self::matchesExaVariant($offer['product_identity'] ?? [], $variant)) {
+                return [null, ['verification_reason' => $offer['verification_reason'] ?? 'unconfirmed_product']];
+            }
+        } else {
+            $offer = app(SearchOfferVerifier::class)->verifyWithExa($this->url);
         }
-
-        $offer = app(SearchOfferVerifier::class)->verifyUrl($this->url);
+        if (data_get($offer, 'product_identity.read_source') === 'Exa'
+            && ! app(SearchOfferVerifier::class)->matchesQuery($product->discovery_query ?: $product->title,
+                SearchOfferVerifier::matchTitle($offer), $offer['product_identifiers'], data_get($offer, 'product_identity.part_number'))) {
+            return [null, ['verification_reason' => 'unconfirmed_product']];
+        }
         $sameHost = self::normalizeHost((string) parse_url($offer['canonical_url'] ?? '', PHP_URL_HOST))
             === self::normalizeHost((string) parse_url($this->url, PHP_URL_HOST));
         $status = StockStatus::tryFrom((string) ($offer['availability'] ?? ''));
@@ -817,11 +855,67 @@ class Url extends Model
             return [null, []];
         }
 
-        return [$store, [
+        $observation = [
             'price' => $offer['price'],
             'availability' => $offer['availability'],
             ScrapeUrl::STRUCTURED_STOCK_KEY => $offer['availability'],
+        ];
+
+        return [$store, $variant === null ? $observation : $observation + [
+            ScrapeUrl::VARIANT_FILTER_KEY => $variant->toArray(),
+            ScrapeUrl::VARIANT_KEY => ['status' => $offer['availability']],
         ]];
+    }
+
+    private function withExaObservation(Product $product, ?Store $store, array $scrape): array
+    {
+        $explicitStock = self::hasExplicitStockEvidence($scrape);
+        if (filled($scrape['price'] ?? null) || ! empty($scrape[ScrapeUrl::NOT_FOUND_KEY])
+            || ($explicitStock && self::scrapeIsUnavailable($scrape, $store))) {
+            return $scrape;
+        }
+
+        $offer = app(ExaOfferReader::class)->read($this->url, [
+            'verification_reason' => ScrapeUrl::requestFailure($scrape) ?? 'unconfirmed_price',
+        ]);
+        if (data_get($offer, 'product_identity.read_source') !== 'Exa'
+            || (empty($offer['verified_offer']) && $offer['availability'] !== StockStatus::OutOfStock->value)
+            || ($offer['price'] !== null && $offer['price_currency'] !== $store?->currency)
+            || ! app(SearchOfferVerifier::class)->matchesQuery($product->discovery_query ?: $product->title,
+                SearchOfferVerifier::matchTitle($offer), $offer['product_identifiers'], data_get($offer, 'product_identity.part_number'))) {
+            return $scrape;
+        }
+
+        $observation = [
+            'price' => $offer['price'], 'availability' => $offer['availability'],
+            ScrapeUrl::STRUCTURED_STOCK_KEY => $offer['availability'], 'store' => $store,
+        ];
+        $variant = $this->getVariantFilter();
+        if ($variant === null) {
+            return $observation;
+        }
+
+        if (! self::matchesExaVariant($offer['product_identity'], $variant)) {
+            return $scrape;
+        }
+
+        return $observation + [
+            ScrapeUrl::VARIANT_FILTER_KEY => $variant->toArray(),
+            ScrapeUrl::VARIANT_KEY => ['status' => $offer['availability']],
+        ];
+    }
+
+    private static function matchesExaVariant(array $identity, VariantFilterDto $filter): bool
+    {
+        $id = $identity['variant_id'] ?? null;
+        if ($filter->id !== null && $filter->id !== $id) {
+            return false;
+        }
+
+        $options = array_values(array_intersect_key($identity, array_flip(['color', 'size', 'capacity'])));
+        $variant = new VariantDto(implode(' / ', $options), $options, id: $id);
+
+        return VariantMatcher::match(collect([$variant]), $filter)->isNotEmpty();
     }
 
     private function recordPendingUnavailable(Product $product, StockStatus $status, ?float $price, ?string $currency): ?true
@@ -966,6 +1060,9 @@ class Url extends Model
         // Scraping and optional AI requests happen before taking database locks.
         if ($needsPrice) {
             $scrapeResult = $scrapeResult ?? $this->scrape();
+            if (! $awaitingStore) {
+                $scrapeResult = $this->withExaObservation($product, $store, $scrapeResult ?? []);
+            }
         }
 
         $variantState = $this->variantScrapeState($scrapeResult);
@@ -1002,11 +1099,11 @@ class Url extends Model
         return $product->withPriceHistoryLock(function (Product $product) use ($scrapeResult, $missingPrice, $priceFloat, $rebuildInsights, $awaitingStore, $store, $failureReason, $stockAlerts): Price|Model|true|null {
             /** @var ?Url $url */
             $url = $this->newQuery()->whereKey($this->getKey())->where('product_id', $product->getKey())->lockForUpdate()->first();
-            if (! $url || $url->url !== $this->url) {
+            if (! $url || $url->url !== $this->url || $url->variantDiffers($this->variant)) {
                 return null;
             }
             if ($awaitingStore) {
-                if ($url->store_id !== null || $url->variantDiffers($this->variant)) {
+                if ($url->store_id !== null) {
                     return $url->prices()->latest('id')->first() ?? true;
                 }
 

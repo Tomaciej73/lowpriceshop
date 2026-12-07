@@ -462,7 +462,7 @@ class ExtendedOfferSearchTest extends TestCase
             && $request->hasHeader('x-api-key', 'test-exa-key') && $request['type'] === 'lite'
             && $request['query'] === self::TITLE && $request['userLocation'] === 'PL'
             && str_contains($request['objective'], 'Polish') && $request['numResults'] === 10
-            && ! isset($request['contents']) && ! isset($request['decisions']) && ! isset($request['userIdentifier']));
+            && $request['contents'] === ['highlights' => ['maxCharacters' => 1000]] && ! isset($request['decisions']) && ! isset($request['userIdentifier']));
         $this->assertSame(9, app(SearchFallbackService::class)->statuses()['exa']['remaining']);
     }
 

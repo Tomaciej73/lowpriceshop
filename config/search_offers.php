@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'max_exa_reads' => (int) env('SEARCH_MAX_EXA_READS', 3),
     'timeout_seconds' => (int) env('SEARCH_OFFER_TIMEOUT_SECONDS', 10),
     'verification_ttl_seconds' => (int) env('SEARCH_OFFER_VERIFICATION_TTL_SECONDS', 300),
     'max_linked_candidates' => (int) env('SEARCH_MAX_LINKED_CANDIDATES', 8),

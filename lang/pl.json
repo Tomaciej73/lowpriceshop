@@ -1721,5 +1721,10 @@
     "Use your ChatGPT plan to search the web for additional sources at the end of a manual product search.": "Użyj swojego planu ChatGPT, aby wyszukać dodatkowe źródła w sieci na końcu ręcznego wyszukiwania produktu.",
     "ChatGPT web search returned :total cited sources.": "Wyszukiwanie ChatGPT w sieci zwróciło cytowane źródła (:total).",
     "ChatGPT web search unavailable. Check the connection in My AI.": "Wyszukiwanie ChatGPT w sieci jest chwilowo niedostępne. Sprawdź połączenie w sekcji „Moje AI”.",
-    "Web search is unavailable for this ChatGPT model or account. Choose a model with web search and test again.": "Wyszukiwanie w sieci jest niedostępne dla tego modelu lub konta ChatGPT. Wybierz model obsługujący wyszukiwanie w sieci i ponów test."
+    "Web search is unavailable for this ChatGPT model or account. Choose a model with web search and test again.": "Wyszukiwanie w sieci jest niedostępne dla tego modelu lub konta ChatGPT. Wybierz model obsługujący wyszukiwanie w sieci i ponów test.",
+    "Offer details read via Exa": "Odczytano dane oferty przez Exa",
+    "Read via": "Źródło odczytu",
+    "Read via :provider": "Odczyt przez :provider",
+    "Monthly request limit reached": "Osiągnięto miesięczny limit zapytań",
+    ":provider monthly request limit reached": "Osiągnięto miesięczny limit zapytań do :provider"
 }

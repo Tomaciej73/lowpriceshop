@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Closure;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -12,6 +13,7 @@ class SearchFallbackService
         'brave' => BraveSearchService::class,
         'tavily' => TavilySearchService::class,
         'exa' => ExaSearchService::class,
+        'grok' => GrokSearchService::class,
     ];
 
     public static function providers(): array
@@ -39,6 +41,7 @@ class SearchFallbackService
             'brave' => BraveSearchService::isConfigured(),
             'tavily' => TavilySearchService::isEnabled(),
             'exa' => ExaSearchService::isConfigured(),
+            'grok' => GrokSearchService::isConfigured(),
             default => false,
         };
 
@@ -54,6 +57,7 @@ class SearchFallbackService
         return match ($provider) {
             'brave' => BraveSearchService::monthlyLimit(),
             'exa' => ExaSearchService::monthlyLimit(),
+            'grok' => max(0, (int) config('services.grok.monthly_limit')),
             default => null,
         };
     }
@@ -92,6 +96,16 @@ class SearchFallbackService
             return ['status' => 'unsupported_country', 'candidates' => []];
         }
 
+        return $this->request($provider, fn (): array => app(self::PROVIDERS[$provider])->search($query, $country, $language));
+    }
+
+    /** Reserve a request against the same budget for search and page extraction. */
+    public function request(string $provider, Closure $send): array
+    {
+        if ($status = self::configurationStatus($provider)) {
+            return ['status' => $status, 'candidates' => []];
+        }
+
         $now = now('UTC');
         $period = $now->format('Y-m');
         $usage = $this->usage($period)->where('provider', $provider);
@@ -110,7 +124,7 @@ class SearchFallbackService
             return ['status' => $blocked, 'candidates' => []];
         }
 
-        $result = app(self::PROVIDERS[$provider])->search($query, $country, $language);
+        $result = $send();
         $status = ($result['remaining'] ?? null) === 0 ? 'quota_exhausted' : $result['status'];
         $retryAt = match ($status) {
             'ok' => null,
@@ -130,7 +144,7 @@ class SearchFallbackService
         $usage->where(fn (Builder $row) => $row->where('status', '!=', 'quota_exhausted')
             ->orWhere('retry_at', '<=', $now->timestamp))->update($update);
 
-        return ['status' => $result['status'], 'candidates' => $result['candidates']];
+        return $result;
     }
 
     private function quotaRetryAt(string $provider, Carbon $now): int

@@ -32,6 +32,7 @@ class ExaSearchService
             'type' => 'lite',
             'numResults' => max(1, min(10, (int) config('services.exa.max_results'))),
             'objective' => 'Find direct pages for the exact product on retailer websites.',
+            'contents' => ['highlights' => ['maxCharacters' => 1000]],
         ];
         if ($country !== 'ALL') {
             $parameters['userLocation'] = $country;
@@ -70,9 +71,49 @@ class ExaSearchService
 
         $candidates = collect($results)
             ->filter(fn ($row): bool => is_array($row) && is_string($row['url'] ?? null) && is_string($row['title'] ?? null))
-            ->map(fn (array $row): array => ['url' => $row['url'], 'title' => trim($row['title']), 'content' => ''])
+            ->map(fn (array $row): array => [
+                'url' => $row['url'], 'title' => trim($row['title']),
+                'content' => implode("\n", array_filter((array) ($row['highlights'] ?? []), is_string(...))),
+            ])
             ->values()->all();
 
         return ['status' => 'ok', 'candidates' => $candidates];
+    }
+
+    /** The caller validates the public URL and reserves a request before extraction. */
+    public function readOffer(string $url): array
+    {
+        $timeout = max(1, (int) config('services.exa.timeout'));
+        try {
+            $response = Http::acceptJson()
+                ->withHeaders(['x-api-key' => (string) config('services.exa.api_key')])
+                ->withoutRedirecting()
+                ->connectTimeout($timeout)
+                ->timeout($timeout + 2)
+                ->post(rtrim((string) config('services.exa.base_url'), '/').'/contents', [
+                    'urls' => [$url],
+                    'text' => ['maxCharacters' => 10000],
+                    'maxAgeHours' => 0,
+                    'livecrawlTimeout' => min(90000, $timeout * 1000),
+                ]);
+        } catch (ConnectionException) {
+            return ['status' => 'unavailable', 'candidates' => []];
+        }
+
+        if (! $response->successful()) {
+            return ['status' => match ($response->status()) {
+                402 => 'quota_exhausted',
+                429 => 'rate_limited',
+                default => 'unavailable',
+            }, 'candidates' => []];
+        }
+
+        $page = $response->json('results.0');
+        $status = $response->json('statuses.0.status');
+        $source = $response->json('statuses.0.source');
+        $sameUrl = is_string(data_get($page, 'url')) && OfferUrl::normalize($page['url']) === OfferUrl::normalize($url);
+
+        return ['status' => 'ok', 'candidates' => []] + ($sameUrl && $status === 'success' && $source === 'crawled'
+            ? ['page' => $page] : []);
     }
 }

@@ -210,6 +210,15 @@ class CreateViaSearchTable extends BaseWidget
         $this->resetTable();
     }
 
+    public static function variantDetails(array $identity): ?string
+    {
+        $parts = array_filter([
+            $identity['size'] ?? null, $identity['color'] ?? null, $identity['capacity'] ?? null,
+        ]);
+
+        return $parts === [] ? null : implode(' · ', $parts);
+    }
+
     public static function tableColumns(): array
     {
         return [
@@ -224,6 +233,13 @@ class CreateViaSearchTable extends BaseWidget
                         ->label(__('Url'))
                         ->color('gray')
                         ->formatStateUsing(fn (string $state): HtmlString => self::offerLink($state, $state)),
+                    Tables\Columns\TextColumn::make('variant_details')
+                        ->label(__('Variant'))
+                        ->color('gray')
+                        ->getStateUsing(fn (UrlResearch $record): ?string => self::variantDetails($record->product_identity ?? [])),
+                    Tables\Columns\TextColumn::make('product_identity.read_source')
+                        ->label(__('Read via'))
+                        ->formatStateUsing(fn (string $state): string => __('Read via :provider', ['provider' => $state])),
                 ])->extraAttributes(['class' => 'min-w-0 w-full']),
 
                 Tables\Columns\Layout\Stack::make([

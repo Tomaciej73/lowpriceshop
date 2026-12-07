@@ -18,6 +18,7 @@ use Exception;
 use Filament\Actions\Concerns\CanCustomizeProcess;
 use Filament\Tables\Actions\BulkAction;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Gate;
 
 class AddSearchResultUrlBulkAction extends BulkAction
 {
@@ -53,6 +54,12 @@ class AddSearchResultUrlBulkAction extends BulkAction
                 $image = null;
                 $createdProduct = false;
 
+                $records = $records->unique('url');
+                if ($product !== null) {
+                    Gate::authorize('update', $product);
+                    $tracked = $product->urls()->pluck('url_normalized')->flip();
+                    $records = $records->reject(fn (UrlResearch $record): bool => $tracked->has(Url::normalizeForMatch($record->url)));
+                }
                 if ($records->isEmpty()) {
                     return;
                 }
@@ -61,12 +68,12 @@ class AddSearchResultUrlBulkAction extends BulkAction
                 // checked checkbox or a previous cached price at the point of adding.
                 $records = $records->filter(function (UrlResearch $record) use ($search): bool {
                     try {
-                        $verified = app(SearchOfferVerifier::class)->verifyUrl($record->url);
+                        $verified = app(SearchOfferVerifier::class)->verifyWithExa($record->url);
                         $record->fill(\Illuminate\Support\Arr::only($verified, [
                             'title', 'price', 'price_currency', 'availability', 'verified_offer',
                             'verified_at', 'verification_version', 'verification_reason', 'strategies', 'image', 'product_identifiers', 'product_identity',
                         ]))->save();
-                        return $record->verified_offer && $search->matchesIdentity((string) $record->title, $record->product_identifiers ?? [], data_get($record->product_identity, 'part_number'))
+                        return $record->verified_offer && $search->matchesIdentity(SearchOfferVerifier::matchTitle($verified), $record->product_identifiers ?? [], data_get($record->product_identity, 'part_number'))
                             && $search->preferences()->allowsResult((string) $record->title, $record->url);
                     } catch (\Throwable $error) {
                         $record->update(['verified_offer' => false, 'verification_reason' => 'recheck_failed']);
@@ -96,15 +103,22 @@ class AddSearchResultUrlBulkAction extends BulkAction
                 }
 
                 /** @pun-ignore-next-line analyse/types/argument */
+                Gate::authorize('update', $product);
                 $records->each(function (UrlResearch $result) use ($product, &$image, &$succeeded) {
                     try {
-                        if (! Store::query()->domainFilter((string) parse_url($result->url, PHP_URL_HOST))->exists()) {
+                        $store = Store::query()->domainFilter((string) parse_url($result->url, PHP_URL_HOST))->first();
+                        if (! $store) {
                             $attributes = AutoCreateStore::buildAttributes($result->url, $result->strategies, auth()->id());
                             data_set($attributes, 'settings.locale_settings.currency', $result->price_currency);
-                            (new CreateStoreAction)($attributes);
+                            $store = (new CreateStoreAction)($attributes);
                         }
-                        // Create url and pass the product id and user id.
-                        $url = Url::createFromUrl($result->url, $product->getKey(), auth()->id(), true);
+                        if (! $store || $store->currency !== $result->price_currency) {
+                            return;
+                        }
+
+                        $url = data_get($result->product_identity, 'read_source') === 'Exa'
+                            ? Url::addVerifiedOffer($product, $store, $result->only(['url', 'price', 'price_currency', 'availability', 'verified_offer']))
+                            : Url::createFromUrl($result->url, $product->getKey(), auth()->id(), true);
 
                         if ($url) {
                             $succeeded = true;

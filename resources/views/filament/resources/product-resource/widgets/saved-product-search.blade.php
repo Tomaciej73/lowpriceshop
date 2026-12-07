@@ -19,6 +19,12 @@
                         <div class="min-w-0 flex-1">
                             <a class="font-medium text-primary-600 hover:underline dark:text-primary-400" href="{{ $url }}" target="_blank" rel="noopener noreferrer">{{ filled($row['title'] ?? null) ? $row['title'] : parse_url($url, PHP_URL_HOST) }}</a>
                             <p class="text-xs text-gray-500 dark:text-gray-400">{{ parse_url($url, PHP_URL_HOST) }}</p>
+                            @if ($variant = \App\Filament\Resources\ProductResource\Widgets\CreateViaSearchTable::variantDetails($row['product_identity'] ?? []))
+                                <p class="text-sm text-gray-600 dark:text-gray-400">{{ $variant }}</p>
+                            @endif
+                            @if ($readSource = data_get($row, 'product_identity.read_source'))
+                                <p class="text-sm text-gray-600 dark:text-gray-400">{{ __('Read via :provider', ['provider' => $readSource]) }}</p>
+                            @endif
                         </div>
                         @if ($currency && filled($row['price'] ?? null))
                             <span class="font-medium">{{ CurrencyConverter::new()->offerPrice((float) $row['price'], $currency, date: $row['verified_at'] ?? $row['checked_at'] ?? $savedSearch->created_at, viewer: auth()->user())->text() }}</span>
