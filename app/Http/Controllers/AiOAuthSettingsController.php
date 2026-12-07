@@ -51,6 +51,12 @@ class AiOAuthSettingsController
 
         $data = $input->validated();
         $data['enabled'] = $enabled;
+        if ($provider === 'local' && $enabled && ChatGptPlan::loopbackOrigin(config('app.url')) === null) {
+            $message = __('Private ChatGPT sign-in requires a Cenowiec installation bound to loopback.');
+            Notification::make()->title($message)->warning()->send();
+
+            return $this->settings($provider)->withErrors(['enabled' => $message], $provider)->withInput($publicInput);
+        }
         if ($enabled) {
             $effective = array_replace($configuration->get($provider), array_filter($data, fn ($value): bool => $value !== null));
             if ($provider === 'gemini' || ($provider === 'chatgpt' && $effective['client_authentication'] !== 'none')) {
@@ -86,8 +92,7 @@ class AiOAuthSettingsController
         abort_unless(AiOAuthSettingsPage::canAccess(), 403);
         try {
             $passed = match ($provider) {
-                'local' => $plan->allowsLocal($request->user())
-                    && ($plan->authorizationOrigin() !== null || PersonalAiOAuth::webOrigin(allowLoopback: false) !== null),
+                'local' => $plan->allowsLocal($request->user()),
                 'chatgpt' => $plan->hostedOrigin() !== null && $this->verifyDiscovery(config('chatgpt_plan')),
                 'gemini' => $oauth->configured('gemini') && $this->verifyDiscovery(config('personal_ai.oauth.gemini')),
                 'claude' => $oauth->checkClaudeOperator(),

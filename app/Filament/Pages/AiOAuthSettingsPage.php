@@ -49,6 +49,7 @@ class AiOAuthSettingsPage extends Page
                 'claude' => $oauth->configured('claude') ? $webOrigin.$personalPage.'#personal-ai-claude' : null,
             ]),
             'isPublicInstallation' => $publicOrigin !== null,
+            'isPrivatePlanInstallation' => ChatGptPlan::loopbackOrigin(config('app.url')) !== null,
             'callbackUrls' => [
                 'local' => null,
                 'chatgpt' => $publicOrigin === null ? null : $publicOrigin.route('personal-ai.plan.callback', absolute: false),

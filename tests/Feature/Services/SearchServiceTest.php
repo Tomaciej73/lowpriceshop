@@ -9,6 +9,7 @@ use App\Services\SearchService;
 use App\Services\Localization\UiMessage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 class SearchServiceTest extends TestCase
@@ -115,9 +116,11 @@ class SearchServiceTest extends TestCase
                 'unresponsive_engines' => [
                     ['brave', 'Suspended: too many requests'],
                     ['duckduckgo', 'CAPTCHA'],
+                    ['qwant', 'Access denied (suspended_time=180)'],
                 ],
             ]),
         ]);
+        $log = Log::spy();
 
         $service = new SearchService('gateway max');
         $service->getRawResults();
@@ -128,12 +131,11 @@ class SearchServiceTest extends TestCase
 
         $messages = collect($service->getLog())->pluck('message');
 
-        $this->assertTrue(
-            $messages->contains(fn ($message) => str_contains($message, 'engines unavailable')
-                && str_contains($message, 'brave: Suspended: too many requests')
-                && str_contains($message, 'duckduckgo: CAPTCHA')),
-            'Expected the search log to surface the unresponsive engines. Got: '.$messages->implode(' | ')
-        );
+        $this->assertContains('Search engine brave: Too many requests', $messages);
+        $this->assertContains('Search engine duckduckgo: CAPTCHA required', $messages);
+        $this->assertContains('Search engine qwant: Access denied by provider', $messages);
+        $log->shouldHaveReceived('warning')->withArgs(fn (string $message, array $context): bool => str_contains($message, 'SearXNG pominął silnik qwant')
+            && $context['reason'] === 'Access denied by provider')->once();
     }
 
     public function test_returns_partial_search_results_and_caches_only_a_healthy_response(): void
@@ -153,15 +155,15 @@ class SearchServiceTest extends TestCase
         $this->assertTrue($unavailable->hasProviderFailure());
 
         $partial = (new SearchService('gateway max'))->getRawResults();
-        $this->assertSame([$first], $partial->getResults()->all());
+        $this->assertSame([$first['url']], $partial->getResults()->pluck('url')->all());
         $this->assertSame('partial', $partial->providerDiagnostics[0]['status']);
 
         $healthy = (new SearchService('gateway max'))->getRawResults();
-        $this->assertSame([$first, $second], $healthy->getResults()->all());
+        $this->assertSame([$first['url'], $second['url']], $healthy->getResults()->pluck('url')->all());
         $this->assertFalse($healthy->hasProviderFailure());
 
         $cached = (new SearchService('gateway max'))->getRawResults();
-        $this->assertSame([$first, $second], $cached->getResults()->all());
+        $this->assertSame($healthy->getResults()->all(), $cached->getResults()->all());
         Http::assertSentCount(3);
     }
 

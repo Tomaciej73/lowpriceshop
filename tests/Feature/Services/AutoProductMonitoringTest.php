@@ -118,6 +118,39 @@ class AutoProductMonitoringTest extends TestCase
         Http::assertSentCount(2);
     }
 
+    public function test_monitor_uses_backup_search_when_the_only_searxng_offer_is_already_tracked(): void
+    {
+        $user = auth()->user();
+        $user->forceFill(['search_preferences' => ['countries' => ['PL'], 'language' => 'pl-PL']])->save();
+        config([
+            'services.search_fallback.order' => 'brave',
+            'services.brave.base_url' => 'https://brave.example.test',
+            'services.brave.api_key' => 'fixture-brave-key',
+            'services.brave.monthly_limit' => 10,
+        ]);
+        $product = Product::factory()->create(['title' => 'Smartmi Evaporative Humidifier 3 Lite', 'user_id' => $user->id, 'auto_discovery_enabled' => true]);
+        $tracked = 'https://shop.example.test/p/one';
+        $another = 'https://other.example.test/p/two';
+        $store = Store::factory()->create(['domains' => [['domain' => 'shop.example.test']], 'user_id' => $user->id]);
+        Url::factory()->create(['product_id' => $product->id, 'store_id' => $store->id, 'url' => $tracked]);
+        Http::fake([
+            'searx.example.test/*' => Http::response([
+                'results' => [['url' => $tracked, 'title' => $product->title]],
+                'unresponsive_engines' => [['qwant', 'Access denied']],
+            ]),
+            'brave.example.test/*' => Http::response(['web' => ['results' => [['url' => $another, 'title' => $product->title]]]]),
+            $tracked => Http::response($this->html()),
+            $another => Http::response($this->html()),
+        ]);
+
+        $result = app(ProductOfferMonitor::class)->run($product);
+
+        $this->assertSame(1, $result['tracked']);
+        $this->assertSame(1, $result['added']);
+        $this->assertEqualsCanonicalizing([$tracked, $another], $product->urls()->pluck('url')->all());
+        $this->assertContains('brave', array_column($result['providers'], 'provider'));
+    }
+
     public function test_pausing_a_product_during_a_search_prevents_import_and_preserves_the_pause(): void
     {
         $product = Product::factory()->create(['title' => 'Smartmi Evaporative Humidifier 3 Lite', 'user_id' => auth()->id(), 'auto_discovery_enabled' => true]);

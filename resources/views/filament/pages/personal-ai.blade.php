@@ -21,6 +21,9 @@
             @elseif (! config('cenowiec.ai_enabled'))
                 <p class="text-sm">{{ __('AI is disabled for this installation.') }}</p>
             @elseif ($planSignIn)
+                @if ($planTransferred)
+                    <p role="status" class="text-sm">{{ __('This session was exported. The destination installation can now use and refresh it.') }}</p>
+                @endif
                 <x-chatgpt-sign-in />
                 <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('Sign in to your ChatGPT account on the OpenAI website and confirm access. You will return here automatically.') }}</p>
             @elseif ($localPlanPage !== null)
@@ -247,7 +250,7 @@
             <x-slot name="heading">{{ __('Transfer ChatGPT plan') }}</x-slot>
 
             @if ($canReceiveChatGpt)
-                <x-slot name="description">{{ __('Generate a public key here. In your local Cenowiec, use that key to download an encrypted file, then upload it here.') }}</x-slot>
+                <p class="mb-3 text-sm">{{ __('Generate a public key here. In your local Cenowiec, use that key to download an encrypted file, then upload it here.') }}</p>
 
                 @if ($chatGptPublicKey === null)
                     <form action="{{ route('personal-ai.plan.transfer.key') }}" method="POST">
@@ -281,9 +284,9 @@
             @endif
 
             @if ($canExportChatGpt)
-                <x-slot name="description">{{ __('Paste the public key from the destination installation. Downloading the encrypted file pauses plan use on this installation.') }}</x-slot>
-                <form action="{{ route('personal-ai.plan.transfer.export') }}" method="POST" class="space-y-3">
+                <form action="{{ route('personal-ai.plan.transfer.export') }}" method="POST" class="mt-4 space-y-3">
                     @csrf
+                    <p class="text-sm">{{ __('Paste the public key from the destination installation. Downloading the encrypted file pauses plan use on this installation.') }}</p>
                     <label class="block text-sm font-medium" for="chatgpt-transfer-recipient">{{ __('Recipient public key') }}</label>
                     <x-filament::input.wrapper>
                         <x-filament::input id="chatgpt-transfer-recipient" name="recipient_key" :value="old('recipient_key')" maxlength="128" required />

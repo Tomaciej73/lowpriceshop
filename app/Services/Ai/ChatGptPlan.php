@@ -35,12 +35,14 @@ class ChatGptPlan
     public function allowsLocal(?User $user): bool
     {
         return (bool) config('cenowiec.ai_enabled') && $user?->isAdmin() && $user->hasVerifiedEmail()
-            && (bool) $this->configuration->get('local')['enabled'];
+            && (bool) $this->configuration->get('local')['enabled'] && $this->authorizationOrigin() !== null;
     }
 
     public function authorizationOrigin(): ?string
     {
-        return self::loopbackOrigin($this->configuration->get('local')['loopback_url'] ?: config('app.url'));
+        $privateOrigin = self::loopbackOrigin(config('app.url'));
+
+        return $privateOrigin === null ? null : self::loopbackOrigin($this->configuration->get('local')['loopback_url'] ?: $privateOrigin);
     }
 
     public static function loopbackOrigin(?string $url): ?string
@@ -83,7 +85,7 @@ class ChatGptPlan
             ? $this->hostedOrigin() !== null && ($saved['client_id'] ?? null) === $this->configuration->get('chatgpt')['client_id']
             : $this->allowsLocal($user);
 
-        return $allowed ? $connection : null;
+        return $allowed && empty($saved['transferred_to']) ? $connection : null;
     }
 
     public function begin(User $user, string $redirectUri, string $mode): array
@@ -212,7 +214,7 @@ class ChatGptPlan
 
             return $credentials;
         });
-        if ($saved === null) {
+        if ($saved === null || ! empty($saved['transferred_to'])) {
             return true;
         }
 
@@ -263,19 +265,23 @@ class ChatGptPlan
         abort_unless($this->allowsLocal($user), 403);
 
         return $this->lock((string) $user->getKey())->block(5, function () use ($user, $recipient): string {
-            $connection = $this->connection($user);
+            $connection = $this->storedConnection($user);
             if ($connection === null || ($connection->credentials['mode'] ?? self::LOCAL) !== self::LOCAL
                 || $connection->credentials['expires_at'] <= now()->timestamp) {
                 throw new RuntimeException('A recently authorized ChatGPT plan is required.');
             }
 
             $saved = $connection->credentials;
+            $recipientFingerprint = hash('sha256', $recipient);
+            if (isset($saved['transferred_to']) && $saved['transferred_to'] !== $recipientFingerprint) {
+                throw new RuntimeException('Authorize a new ChatGPT session before exporting to another recipient.');
+            }
             $bundle = Arr::only($saved, ['client_id', 'access_token', 'refresh_token', 'expires_at', 'scope', 'id_token', 'model']);
             $package = base64_encode(sodium_crypto_box_seal(json_encode($bundle, JSON_THROW_ON_ERROR), $recipient));
 
             $connection->update([
                 'revision' => (string) Str::uuid(),
-                'credentials' => array_replace($saved, ['use_in_search' => false]),
+                'credentials' => array_replace($saved, ['use_in_search' => false, 'transferred_to' => $recipientFingerprint]),
             ]);
             $user->newQuery()->whereKey($user->getKey())->where('personal_ai_method', UserAiConnection::CHATGPT_PLAN)
                 ->update(['personal_ai_method' => UserAiConnection::OFF]);
@@ -294,9 +300,9 @@ class ChatGptPlan
         }
 
         $tokens = $this->tokens(array_replace($bundle, ['expires_in' => $remaining, 'token_type' => 'Bearer']));
+        $this->hostId();
         $identity = $this->verifyIdToken($bundle['id_token'], $clientId);
         $details = $this->connectionDetails($tokens, $bundle['id_token'], $clientId, $identity);
-        $this->hostId();
 
         $this->lock((string) $user->getKey())->block(5, fn () => $this->save($user, $details, $bundle['model'] ?? null));
     }

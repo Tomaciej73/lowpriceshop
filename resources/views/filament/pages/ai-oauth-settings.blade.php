@@ -44,10 +44,10 @@
                 </div>
             @elseif ($provider === 'local')
                 <div class="mb-4 space-y-3 text-sm">
-                    @if ($isPublicInstallation)
-                        <p>{{ __('Transfer an already connected administrator account from a private installation using My AI.') }}</p>
-                    @else
+                    @if ($isPrivatePlanInstallation)
                         <p>{{ __('Local sign-in creates a client ID automatically. Open My AI at the local address and select Continue with ChatGPT.') }}</p>
+                    @else
+                        <p>{{ __('Private ChatGPT sign-in requires a Cenowiec installation bound to loopback.') }}</p>
                     @endif
                     @if ($localPlanPage !== null)
                         <x-filament::button tag="a" :href="$localPlanPage">{{ __('Open local ChatGPT sign-in') }}</x-filament::button>
@@ -59,6 +59,7 @@
                 </x-filament::button>
             @endif
 
+            @if ($provider !== 'local' || $isPrivatePlanInstallation)
             <details class="text-sm" @if ($hasErrors) open @endif>
                 <summary class="cursor-pointer font-medium">{{ $provider === 'local' ? __('Local connection settings') : __('OAuth client settings') }}</summary>
                 <div class="mt-4">
@@ -92,7 +93,7 @@
                                 <x-filament::input.wrapper>
                                     <x-filament::input id="chatgpt-loopback-url" name="loopback_url" type="url" :value="$hasErrors ? old('loopback_url') : $saved['loopback_url']" />
                                 </x-filament::input.wrapper>
-                                <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('Use the HTTP address on 127.0.0.1 to authorize the local installation. A server using HTTPS can receive the encrypted transfer.') }}</p>
+                                <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('Use the HTTP address on 127.0.0.1. On a private server, open that address through an SSH tunnel to transfer the connection.') }}</p>
                                 @error('loopback_url', $provider) <p class="text-sm text-danger-600">{{ $message }}</p> @enderror
                             </div>
                         @else
@@ -160,6 +161,7 @@
                     </form>
                 </div>
             </details>
+            @endif
         </x-filament::section>
     @endforeach
 </x-filament-panels::page>

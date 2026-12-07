@@ -42,6 +42,7 @@ class ProductOfferMonitor
             $context = ['product_id' => $product->id, 'actor_id' => $product->user_id];
             logger()->info('Rozpoczęto automatyczne wyszukiwanie ofert produktu „'.$product->title.'”.', $context + ['event' => 'product.discovery.started']);
             $search = SearchService::new()->forUser($product->user_id)->usingPreferences($preferences)
+                ->forAdditionalStores($product)
                 ->withMaxPricedResults(max(1, (int) config('product_discovery.max_candidates')))
                 ->withCandidateLimit(max(1, (int) config('product_discovery.max_candidates')))->build($query);
             $summary = ['verified' => $search->getResults()->count(), 'added' => 0, 'tracked' => 0, 'skipped' => 0,

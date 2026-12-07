@@ -48,7 +48,7 @@ class PersonalAiSettingsPage extends Page
         $origin = request()->getSchemeAndHttpHost();
         $localOrigin = ChatGptPlan::loopbackOrigin($origin);
         $availableLocalOrigin = $localOrigin !== null ? $plan->authorizationOrigin() : null;
-        $canReceiveChatGpt = $transfer->canReceiveInBrowser($user, $origin);
+        $canTransferChatGpt = $transfer->canTransferInBrowser($user, $origin);
         $oauthOrigin = PersonalAiOAuth::webOrigin();
         $oauthProviders = [];
         foreach (PersonalAiOAuth::CONNECTIONS as $provider => $kind) {
@@ -71,14 +71,15 @@ class PersonalAiSettingsPage extends Page
             'apiAllowed' => $ai->apiAllowed(),
             'isAdmin' => $user->isAdmin(),
             'planEnabled' => $plan->connection($user) !== null,
+            'planTransferred' => $canTransferChatGpt && filled($planConnection->credentials['transferred_to'] ?? null),
             'planSignIn' => $plan->modeAt($user, $origin) !== null,
             'localPlanPage' => $availableLocalOrigin !== null && $availableLocalOrigin !== $origin && $plan->allowsLocal($user)
                 ? $availableLocalOrigin.self::getUrl(isAbsolute: false, panel: 'admin').'#chatgpt-plan' : null,
             'planSetupSection' => $availableLocalOrigin !== null ? 'local' : 'chatgpt',
             'planSettings' => Arr::only($planConnection->credentials ?? [], ['email', 'model', 'models', 'limit_reached']),
-            'canReceiveChatGpt' => $canReceiveChatGpt,
-            'canExportChatGpt' => $planConnection !== null && $transfer->canExportInBrowser($user, $origin),
-            'chatGptPublicKey' => $canReceiveChatGpt ? $transfer->existingPublicKey($user) : null,
+            'canReceiveChatGpt' => $canTransferChatGpt,
+            'canExportChatGpt' => $planConnection !== null && $canTransferChatGpt,
+            'chatGptPublicKey' => $canTransferChatGpt ? $transfer->existingPublicKey($user) : null,
             'oauthProviders' => $oauthProviders,
         ];
     }

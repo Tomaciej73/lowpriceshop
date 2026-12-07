@@ -18,7 +18,7 @@ class ChatGptPlanTransferController
     public function key(Request $request): RedirectResponse
     {
         $user = $request->user();
-        abort_unless($this->transfer->canReceiveInBrowser($user, $request->getSchemeAndHttpHost()), 403);
+        abort_unless($this->transfer->canTransferInBrowser($user, $request->getSchemeAndHttpHost()), 403);
         try {
             $this->transfer->createPublicKey($user);
         } catch (Throwable $failure) {
@@ -32,7 +32,7 @@ class ChatGptPlanTransferController
     public function export(Request $request): RedirectResponse|StreamedResponse
     {
         $user = $request->user();
-        abort_unless($this->transfer->canExportInBrowser($user, $request->getSchemeAndHttpHost()), 403);
+        abort_unless($this->transfer->canTransferInBrowser($user, $request->getSchemeAndHttpHost()), 403);
         $data = $request->validateWithBag('chatgptTransfer', ['recipient_key' => ['required', 'string', 'max:128']]);
 
         try {
@@ -52,7 +52,7 @@ class ChatGptPlanTransferController
     public function import(Request $request): RedirectResponse
     {
         $user = $request->user();
-        abort_unless($this->transfer->canReceiveInBrowser($user, $request->getSchemeAndHttpHost()), 403);
+        abort_unless($this->transfer->canTransferInBrowser($user, $request->getSchemeAndHttpHost()), 403);
         $request->validateWithBag('chatgptTransfer', ['transfer_file' => ['required', 'file', 'max:'.config('chatgpt_plan.transfer_max_kib')]]);
 
         try {

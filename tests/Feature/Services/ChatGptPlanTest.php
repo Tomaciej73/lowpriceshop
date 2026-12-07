@@ -15,6 +15,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Http\Request as ServerRequest;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
@@ -29,6 +30,7 @@ class ChatGptPlanTest extends TestCase
     {
         parent::setUp();
         config([
+            'app.url' => 'http://127.0.0.1:8080',
             'chatgpt_plan.enabled' => true,
             'chatgpt_plan.bind_host' => '127.0.0.1',
             'chatgpt_plan.loopback_url' => 'http://127.0.0.1:8080',
@@ -293,11 +295,17 @@ class ChatGptPlanTest extends TestCase
         $this->assertFalse($connection->fresh()->credentials['use_in_search']);
         $this->assertSame(UserAiConnection::OFF, $admin->fresh()->personal_ai_method);
         $this->assertNotSame($connection->revision, $connection->fresh()->revision);
+        $plan = app(ChatGptPlan::class);
+        $this->assertNull($plan->connection($admin));
+        $this->artisan('cenowiec:chatgpt-plan', [
+            'operation' => 'export', '--recipient' => base64_encode(sodium_crypto_box_publickey($recipient)),
+        ])->assertSuccessful();
+        $this->assertTrue($plan->disconnect($admin));
+        Http::assertNothingSent();
     }
 
     public function test_administrators_can_transfer_a_local_plan_in_the_browser_with_a_user_scoped_key(): void
     {
-        config(['app.url' => 'https://receiver.example.test']);
         $receiver = User::factory()->admin()->create();
         $sender = User::factory()->admin()->create();
         $other = User::factory()->admin()->create();
@@ -341,9 +349,30 @@ class ChatGptPlanTest extends TestCase
         Http::assertSentCount(2);
     }
 
+    public function test_public_installation_cannot_import_or_use_a_private_plan_even_if_the_switch_is_enabled(): void
+    {
+        $origin = 'https://public.example.test';
+        config(['app.url' => $origin, 'chatgpt_plan.hosted_client_id' => null]);
+        $admin = User::factory()->admin()->create();
+        $this->planConnection($admin);
+        $this->actingAs($admin);
+
+        $this->get($origin.route('filament.admin.pages.personal-ai', absolute: false))->assertOk()->assertDontSeeText('Generate public key');
+        $this->post($origin.route('personal-ai.plan.transfer.key', absolute: false))->assertForbidden();
+        $this->post($origin.route('personal-ai.plan.transfer.import', absolute: false))->assertForbidden();
+        $this->post(config('chatgpt_plan.loopback_url').route('personal-ai.plan.connect', absolute: false))->assertForbidden();
+        $this->artisan('cenowiec:chatgpt-plan', ['operation' => 'public-key'])->assertFailed();
+        $this->assertNull(app(ChatGptPlan::class)->connection($admin));
+        Http::assertNothingSent();
+    }
+
     public function test_import_revalidates_the_account_and_catalog_without_enabling_paid_usage(): void
     {
         $admin = User::factory()->admin()->create();
+        $path = config('chatgpt_plan.host_id_file');
+        $recipientHost = 'urn:uuid:'.Str::uuid();
+        File::ensureDirectoryExists(dirname($path));
+        file_put_contents($path, $recipientHost);
         $token = $this->fakeAuthorization('transfer-nonce');
         app(ChatGptPlan::class)->import($admin, [
             'client_id' => 'oaiapp_fixture', 'id_token' => $token,
@@ -355,7 +384,7 @@ class ChatGptPlanTest extends TestCase
         $this->assertSame('fixture-owner', $connection->credentials['subject']);
         $this->assertSame('fixture-model', $connection->credentials['model']);
         $this->assertFalse($connection->credentials['use_in_search']);
-        $this->assertStringStartsWith('urn:uuid:', file_get_contents(config('chatgpt_plan.host_id_file')));
+        $this->assertSame($recipientHost, file_get_contents($path));
         Http::assertSentCount(2);
     }
 

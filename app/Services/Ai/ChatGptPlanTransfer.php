@@ -16,12 +16,7 @@ class ChatGptPlanTransfer
 {
     public function __construct(private ChatGptPlan $plan) {}
 
-    public function canReceiveInBrowser(User $user, string $origin): bool
-    {
-        return $this->plan->allowsLocal($user) && PersonalAiOAuth::webOrigin(allowLoopback: false) === $origin;
-    }
-
-    public function canExportInBrowser(User $user, string $origin): bool
+    public function canTransferInBrowser(User $user, string $origin): bool
     {
         return $this->plan->allowsLocal($user) && $this->plan->authorizationOrigin() === $origin;
     }

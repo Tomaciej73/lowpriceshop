@@ -618,6 +618,10 @@ class SearchService
 
         $count = count($result['candidates']);
         $this->providerDiagnostics[] = ['provider' => $provider, 'country' => $country, 'status' => $result['status'], 'results' => $count];
+        logger()->info('Źródło zapasowe '.ucfirst($provider).' ('.$country.'): '.$count.' wyników, status '.$result['status'].'.', [
+            'event' => 'search.fallback_completed', 'provider' => $provider, 'country' => $country,
+            'status' => $result['status'], 'results' => $count,
+        ]);
         $parameters = ['provider' => ucfirst($provider)];
         if ($result['status'] === 'ok') {
             $this->log(':provider backup search returned :count links', parameters: $parameters + ['count' => $count]);
@@ -756,25 +760,27 @@ class SearchService
      */
     protected function logUnresponsiveEngines(array $unresponsiveEngines): void
     {
-        if (empty($unresponsiveEngines)) {
-            return;
+        foreach ($unresponsiveEngines as $engine) {
+            $name = is_array($engine) ? ($engine[0] ?? null) : $engine;
+            if (! is_string($name) || ! preg_match('/\A[a-z0-9 ._-]{1,60}\z/i', $name)) {
+                continue;
+            }
+            $detail = is_array($engine) && is_string($engine[1] ?? null) ? strtolower($engine[1]) : '';
+            $reason = match (true) {
+                str_contains($detail, 'captcha') => 'CAPTCHA required',
+                str_contains($detail, 'access denied') => 'Access denied by provider',
+                str_contains($detail, 'too many request') => 'Too many requests',
+                str_contains($detail, 'timeout') => 'The service did not respond in time.',
+                default => 'Search engine temporarily unavailable',
+            };
+
+            logger()->warning('SearXNG pominął silnik '.$name.': '.__($reason, [], 'pl').'.', [
+                'event' => 'search.engine_unavailable', 'provider' => 'searxng', 'engine' => $name, 'reason' => $reason,
+            ]);
+            $this->log('Search engine :engine: :reason', ['icon' => Icons::Warning->value], [
+                'engine' => $name, 'reason' => UiMessage::token($reason),
+            ]);
         }
-
-        $summary = collect($unresponsiveEngines)
-            ->map(fn ($engine) => is_array($engine)
-                ? trim(implode(': ', array_filter($engine)))
-                : (string) $engine)
-            ->filter()
-            ->implode(', ');
-
-        if ($summary === '') {
-            return;
-        }
-
-        $this->log(
-            'Search engines unavailable: :engines',
-            ['icon' => Icons::Warning->value], ['engines' => $summary]
-        );
     }
 
     public function flushRawResultsCache(int $page = 1): self
