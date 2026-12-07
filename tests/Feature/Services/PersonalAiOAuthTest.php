@@ -89,8 +89,8 @@ class PersonalAiOAuthTest extends TestCase
         $connection->refresh();
         $connection->update(['credentials' => array_replace($connection->credentials, ['expires_at' => now()->subSecond()->timestamp])]);
 
-        $suggestion = app(PersonalAiSearch::class)->suggest($user->id, $connection->revision, 'google-run', 'Kiprun Kipcore 42');
-        $this->assertSame('Kiprun Kipcore rozmiar 42', $suggestion);
+        $result = app(PersonalAiSearch::class)->followUp($user->id, $connection->revision, 'google-run', 'Kiprun Kipcore 42');
+        $this->assertSame(['query' => 'Kiprun Kipcore rozmiar 42'], $result);
         Http::assertSent(fn (Request $request): bool => $request->url() === $modelUrl.':generateContent'
             && $request->hasHeader('Authorization', 'Bearer google-fresh') && ! $request->hasHeader('x-goog-api-key')
             && $request->hasHeader('x-goog-user-project', 'my-gemini-project'));
@@ -179,8 +179,8 @@ class PersonalAiOAuthTest extends TestCase
         $this->post(route('personal-ai.method.save'), ['method' => UserAiConnection::CLAUDE_OAUTH])->assertSessionHasNoErrors();
         $this->assertNotSame($connection->revision, $connection->fresh()->revision);
 
-        $suggestion = app(PersonalAiSearch::class)->suggest($user->id, $connection->fresh()->revision, 'claude-run', 'Kiprun Kipcore 42');
-        $this->assertSame('Kiprun Kipcore rozmiar 42', $suggestion);
+        $result = app(PersonalAiSearch::class)->followUp($user->id, $connection->fresh()->revision, 'claude-run', 'Kiprun Kipcore 42');
+        $this->assertSame(['query' => 'Kiprun Kipcore rozmiar 42'], $result);
         Http::assertSent(fn (Request $request): bool => $request->url() === $base.'/user_profiles'
             && $request->hasHeader('Authorization', 'Bearer fixture-operator'));
         Http::assertSent(fn (Request $request): bool => str_starts_with($request->url(), $base.'/models?')
@@ -210,7 +210,7 @@ class PersonalAiOAuthTest extends TestCase
         $search = app(PersonalAiSearch::class);
         $this->assertSame($key->revision, $search->active($user)->revision);
         $this->actingAs($user)->post(route('personal-ai.method.save'), ['method' => UserAiConnection::OFF])->assertSessionHasNoErrors();
-        $this->assertNull($search->suggest($user->id, $key->revision, 'off', 'Kiprun Kipcore 42'));
+        $this->assertSame([], $search->followUp($user->id, $key->revision, 'off', 'Kiprun Kipcore 42'));
 
         $this->post(route('personal-ai.method.save'), ['method' => UserAiConnection::API_KEY])->assertSessionHasNoErrors();
         $this->actingAs(User::factory()->admin()->create());
@@ -219,7 +219,7 @@ class PersonalAiOAuthTest extends TestCase
             ->fillForm(['personal_ai_api_allowed' => false])
             ->call('save')
             ->assertHasNoFormErrors();
-        $this->assertNull($search->suggest($user->id, $key->revision, 'admin-off', 'Kiprun Kipcore 42'));
+        $this->assertSame([], $search->followUp($user->id, $key->revision, 'admin-off', 'Kiprun Kipcore 42'));
         $this->assertTrue($key->fresh()->exists);
         Http::assertNothingSent();
     }

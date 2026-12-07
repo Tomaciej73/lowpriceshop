@@ -57,7 +57,9 @@ class PersonalAiController
         $data = $validator->validated();
         $result = $ai->test($user, $data['method']);
         if ($result === true) {
-            Notification::make()->title(__('The model returned a valid search phrase'))->success()->send();
+            $title = $data['method'] === UserAiConnection::CHATGPT_PLAN
+                ? __('ChatGPT completed a web search') : __('The model returned a valid search phrase');
+            Notification::make()->title($title)->success()->send();
         } else {
             Notification::make()->title(__('Connection failed'))->body($result)->warning()->send();
         }

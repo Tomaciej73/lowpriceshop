@@ -3,11 +3,14 @@
 namespace Tests\Feature\Services;
 
 use App\Enums\Role;
+use App\Jobs\CacheSearchResults;
+use App\Models\Product;
 use App\Models\User;
 use App\Models\UserAiConnection;
 use App\Services\Ai\ChatGptPlan;
 use App\Services\Ai\ChatGptPlanTransfer;
 use App\Services\Ai\PersonalAiSearch;
+use App\Services\SearchService;
 use App\Support\ApplicationOrigin;
 use Firebase\JWT\JWT;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -227,30 +230,86 @@ class ChatGptPlanTest extends TestCase
             && $request['refresh_token'] === 'fixture-plan-refresh');
     }
 
-    public function test_plan_inference_is_admin_only_and_uses_the_supported_streaming_contract(): void
+    public function test_private_plan_web_search_is_admin_only_and_uses_the_supported_streaming_contract(): void
     {
         $admin = User::factory()->admin()->create();
         $connection = $this->planConnection($admin);
         $service = app(PersonalAiSearch::class);
-        $proposal = 'Kiprun Kipcore rozmiar 42';
+        $source = ['url' => 'https://store.example.test/p/42', 'title' => 'Kiprun Kipcore rozmiar 42'];
         Http::fake([
-            config('chatgpt_plan.resource').'/responses' => Http::response(
-                'data: '.json_encode(['type' => 'response.output_text.delta', 'delta' => json_encode(['query' => $proposal])])."\n\n"
-                ."data: {\"type\":\"response.completed\"}\n\n",
-                headers: ['Content-Type' => 'text/event-stream'],
-            ),
+            config('chatgpt_plan.resource').'/responses' => Http::response($this->webSearchStream([$source])),
         ]);
 
         $regular = User::factory()->create();
-        $this->assertNull($service->suggest($regular->id, $connection->revision, 'regular', 'Kiprun Kipcore 42'));
-        $this->assertSame($proposal, $service->suggest($admin->id, $connection->revision, 'admin', 'Kiprun Kipcore 42'));
-        $this->assertSame($proposal, $service->suggest($admin->id, $connection->revision, 'admin', 'Kiprun Kipcore 42'));
+        $this->assertSame([], $service->followUp($regular->id, $connection->revision, 'regular', 'Kiprun Kipcore 42'));
+        $this->assertSame(['sources' => [$source]], $service->followUp($admin->id, $connection->revision, 'admin', 'Kiprun Kipcore 42'));
+        $this->assertSame(['sources' => [$source]], $service->followUp($admin->id, $connection->revision, 'admin', 'Kiprun Kipcore 42'));
         Http::assertSentCount(1);
         Http::assertSent(fn (Request $request): bool => $request->hasHeader('Authorization', 'Bearer fixture-plan-access')
-            && $request['store'] === false && $request['stream'] === true && ! isset($request['max_output_tokens']));
+            && $request['store'] === false && $request['stream'] === true && ! isset($request['max_output_tokens'])
+            && $request['tools'] === [['type' => 'web_search']] && $request['tool_choice'] === 'required');
 
         $admin->forceFill(['role' => Role::User])->save();
-        $this->assertNull($service->suggest($admin->id, $connection->revision, 'demoted', 'Kiprun Kipcore 42'));
+        $this->assertSame([], $service->followUp($admin->id, $connection->revision, 'demoted', 'Kiprun Kipcore 42'));
+        Http::assertSentCount(1);
+    }
+
+    public function test_manual_search_runs_chatgpt_after_backup_search_and_verifies_only_cited_links(): void
+    {
+        $admin = User::factory()->admin()->create(['search_preferences' => ['countries' => ['PL'], 'language' => 'pl-PL']]);
+        $this->planConnection($admin);
+        $this->actingAs($admin);
+        config([
+            'services.discovery.enabled' => false,
+            'services.searxng.enabled' => true,
+            'services.searxng.url' => 'https://searx.example.test/search',
+            'services.search_fallback.order' => 'brave',
+            'services.brave.base_url' => 'https://brave.example.test',
+            'services.brave.api_key' => 'fixture-brave-key',
+            'services.brave.monthly_limit' => 10,
+        ]);
+        $title = 'Smartmi Humidifier 3 Lite';
+        $product = Product::factory()->create(['title' => $title, 'user_id' => $admin->id]);
+        $verified = 'https://shop.example.test/p/smartmi';
+        $blocked = 'https://blocked.example.test/p/smartmi';
+        $gpt = config('chatgpt_plan.resource').'/responses';
+        Http::fake([
+            'searx.example.test/*' => Http::response(['results' => []]),
+            'brave.example.test/*' => Http::response(['web' => ['results' => []]]),
+            $gpt => Http::response($this->webSearchStream([
+                ['url' => $verified, 'title' => $title], ['url' => $blocked, 'title' => $title],
+            ], 'Also check https://uncited.example.test/p/smartmi for 1 PLN.')),
+            $verified => Http::response('<script type="application/ld+json">'.json_encode([
+                '@type' => 'Product', 'name' => $title, 'offers' => [
+                    '@type' => 'Offer', 'price' => 375, 'priceCurrency' => 'PLN', 'availability' => 'https://schema.org/InStock',
+                ],
+            ]).'</script>'),
+            $blocked => Http::response('', 403),
+        ]);
+
+        (new CacheSearchResults($title, productId: $product->id))->handle();
+
+        $requests = Http::recorded()->pluck('0')->map(fn (Request $request): string => parse_url($request->url(), PHP_URL_HOST));
+        $this->assertSame(['searx.example.test', 'brave.example.test', 'api.openai.com'], $requests->take(3)->all());
+        Http::assertSent(fn (Request $request): bool => $request->url() === $gpt
+            && json_decode($request['input'][0]['content'], true)['markets'] === ['PL']);
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'uncited.example.test'));
+        $search = SearchService::new($title)->forUser($admin->id)->forAdditionalStores($product);
+        $this->assertSame([$verified], $search->getCachedResultUrls());
+        $this->assertSame([$blocked], array_column($search->getCachedLeads(), 'url'));
+        $this->assertEquals(375, $product->offerSearches()->sole()->offers[0]['price']);
+    }
+
+    public function test_plan_model_test_reports_web_search_denial_without_using_an_api_key(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->planConnection($admin);
+        Http::fake([config('chatgpt_plan.resource').'/responses' => Http::response([
+            'error' => ['code' => 'subscription_sharing_unsupported_capability', 'param' => 'tools'],
+        ], 400)]);
+        $this->actingAs($admin)->post(route('personal-ai.method.test'), ['method' => UserAiConnection::CHATGPT_PLAN])
+            ->assertRedirect()->assertSessionHas('filament.notifications.0.title', 'Connection failed')
+            ->assertSessionHas('filament.notifications.0.body', 'Web search is unavailable for this ChatGPT model or account. Choose a model with web search and test again.');
         Http::assertSentCount(1);
     }
 
@@ -270,10 +329,10 @@ class ChatGptPlanTest extends TestCase
         ]);
 
         $search = app(PersonalAiSearch::class);
-        $this->assertNull($search->suggest($admin->id, $connection->revision, 'limit', 'Kiprun Kipcore 42'));
+        $this->assertSame(['web_search_failed' => true], $search->followUp($admin->id, $connection->revision, 'limit', 'Kiprun Kipcore 42'));
         $this->assertTrue($connection->fresh()->credentials['limit_reached']);
         $this->assertSame($connection->id, $search->active($admin)->id);
-        $this->assertNull($search->suggest($admin->id, $connection->revision, 'paused', 'Kiprun Kipcore 42'));
+        $this->assertSame(['web_search_failed' => true], $search->followUp($admin->id, $connection->revision, 'paused', 'Kiprun Kipcore 42'));
         Http::assertSentCount(1);
     }
 
@@ -412,6 +471,17 @@ class ChatGptPlanTest extends TestCase
         ]);
 
         return $idToken;
+    }
+
+    private function webSearchStream(array $citations, string $text = ''): string
+    {
+        return 'data: '.json_encode(['type' => 'response.completed', 'response' => ['output' => [
+            ['type' => 'web_search_call', 'status' => 'completed'],
+            ['type' => 'message', 'content' => [[
+                'type' => 'output_text', 'text' => $text,
+                'annotations' => array_map(fn (array $source): array => ['type' => 'url_citation'] + $source, $citations),
+            ]]],
+        ]]], JSON_THROW_ON_ERROR)."\n\n";
     }
 
     private function planConnection(User $admin): UserAiConnection

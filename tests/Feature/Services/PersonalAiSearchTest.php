@@ -196,8 +196,8 @@ class PersonalAiSearchTest extends TestCase
         Http::preventStrayRequests();
         Http::fake([$url => Http::response($response)]);
 
-        $suggestion = app(PersonalAiSearch::class)->suggest($user->id, $connection->revision, 'run', 'Smartmi Humidifier 3 Lite');
-        $this->assertSame('Nawilżacz Smartmi Humidifier 3 Lite', $suggestion);
+        $result = app(PersonalAiSearch::class)->followUp($user->id, $connection->revision, 'run', 'Smartmi Humidifier 3 Lite');
+        $this->assertSame(['query' => 'Nawilżacz Smartmi Humidifier 3 Lite'], $result);
         Http::assertSent(fn (Request $request): bool => $request->url() === $url
             && $request->hasHeader($header, 'fixture-own-key') && $request['model'] === 'test-model');
     }
@@ -227,7 +227,7 @@ class PersonalAiSearchTest extends TestCase
             'credentials' => ['provider' => 'gemini', 'model' => 'new-model', 'api_key' => 'fixture-new-key', 'use_in_search' => false],
         ]);
 
-        $this->assertNull(app(PersonalAiSearch::class)->suggest($user->id, $revision, 'run', 'Smartmi 3 Lite'));
+        $this->assertSame([], app(PersonalAiSearch::class)->followUp($user->id, $revision, 'run', 'Smartmi 3 Lite'));
         Http::assertNothingSent();
     }
 

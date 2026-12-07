@@ -7,7 +7,7 @@
 
     <x-filament::section id="chatgpt-plan">
         <x-slot name="heading">{{ __('ChatGPT plan') }}</x-slot>
-        <x-slot name="description">{{ __('Use your own ChatGPT plan for eligible manual searches.') }}</x-slot>
+        <x-slot name="description">{{ __('Use your ChatGPT plan to search the web for additional sources at the end of a manual product search.') }}</x-slot>
 
         <div class="space-y-3">
             @if ($planEnabled)

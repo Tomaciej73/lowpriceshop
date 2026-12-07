@@ -25,6 +25,7 @@ final class AiConnectionFailure extends RuntimeException
         'enforced_spend_limit_reached', 'billing_error', 'payment_required', 'insufficient_quota', 'quota_exceeded',
         'invalid_api_key', 'authentication_error', 'permission_error', 'not_found_error', 'model_not_found',
         'rate_limit_error', 'rate_limit_exceeded', 'overloaded_error', 'api_error', 'subscription_sharing_usage_limit_exceeded',
+        'subscription_sharing_unsupported_capability', 'subscription_sharing_user_not_eligible', 'subscription_sharing_usage_unavailable',
         'unauthenticated', 'permission_denied', 'resource_exhausted', 'not_found', 'invalid_argument', 'unavailable',
         'failed_precondition', 'deadline_exceeded', 'internal', 'api_key_invalid', 'service_disabled', 'billing_disabled',
     ];
@@ -72,6 +73,7 @@ final class AiConnectionFailure extends RuntimeException
         $reason = match (true) {
             $error === 'invalid_grant' => 'reconnect',
             $error === 'invalid_scope' => 'consent',
+            $stage === 'web_search' && in_array($error, ['subscription_sharing_unsupported_capability', 'subscription_sharing_user_not_eligible'], true) => 'web_search_unavailable',
             in_array($error, ['invalid_client', 'unauthorized_client', 'service_disabled'], true) => 'configuration',
             in_array($error, ['insufficient_quota', 'quota_exceeded', 'billing_error', 'billing_disabled',
                 'payment_required', 'user_profile_not_billable', 'linked_organization_billing_unavailable',
@@ -84,10 +86,13 @@ final class AiConnectionFailure extends RuntimeException
             default => 'rejected',
         };
 
-        $requestId = is_string($requestId) && preg_match('/\A(?:req[_-]|[a-fA-F0-9]{8}-)[a-zA-Z0-9_-]{1,100}\z/', $requestId) === 1
-            ? $requestId : null;
+        return new self($stage, $reason, $status, $error, self::safeRequestId($requestId));
+    }
 
-        return new self($stage, $reason, $status, $error, $requestId);
+    public static function safeRequestId(?string $requestId): ?string
+    {
+        return $requestId !== null && preg_match('/\A(?:req[_-]|[a-fA-F0-9]{8}-)[a-zA-Z0-9_-]{1,100}\z/', $requestId) === 1
+            ? $requestId : null;
     }
 
     public static function knownError(mixed $value): ?string
@@ -143,6 +148,7 @@ final class AiConnectionFailure extends RuntimeException
             'timeout' => __('The provider took too long to respond. Try again in a moment.'),
             'network', 'unavailable' => __('The provider is currently unreachable. Try again in a moment.'),
             'invalid_response' => __('The model did not return a usable response. Check whether it supports this task.'),
+            'web_search_unavailable' => __('Web search is unavailable for this ChatGPT model or account. Choose a model with web search and test again.'),
             'rejected' => __('The provider rejected the request. Check the selected model and connection settings.'),
             default => __('The AI operation could not be completed. Try again in a moment.'),
         };

@@ -6,6 +6,7 @@ use App\Enums\Icons;
 use App\Models\Product;
 use App\Models\ProductSource;
 use App\Models\Store;
+use App\Models\UserAiConnection;
 use App\Models\Url;
 use App\Models\UrlResearch;
 use App\Services\Ai\PersonalAiSearch;
@@ -527,15 +528,41 @@ class SearchService
     private function searchWithPersonalAi(): void
     {
         if ($this->userId === null || $this->personalAiRevision === null || $this->personalAiRunId === null
-            || ! $this->preferences()->uses('searxng') || $this->results->count() >= $this->getMaxPricedResults()
-            || (! IntegrationHelper::isSearchEnabled() && ! SearchFallbackService::canSearch())) {
+            || ! $this->preferences()->uses('searxng') || $this->results->count() >= $this->getMaxPricedResults()) {
             return;
         }
 
-        $proposal = app(PersonalAiSearch::class)->suggest(
+        $followUp = app(PersonalAiSearch::class)->followUp(
             $this->userId, $this->personalAiRevision, $this->personalAiRunId, $this->getLookupQuery(),
+            context: [
+                'identifiers' => Arr::only($this->searchIdentity, ['upc', 'part_number', 'brand', 'model']),
+                'markets' => $this->preferences()->fallbackCountries(),
+                'language' => $this->preferences()->fallbackLanguage(),
+            ],
+            canUsePhrase: IntegrationHelper::isSearchEnabled() || SearchFallbackService::canSearch(),
         );
-        if ($proposal === null) {
+        if ($followUp['web_search_failed'] ?? false) {
+            $this->providerFailed = true;
+            $this->providerDiagnostics[] = ['provider' => 'chatgpt', 'status' => 'unavailable', 'results' => 0];
+            $this->log('ChatGPT web search unavailable. Check the connection in My AI.', ['icon' => Icons::Warning->value]);
+
+            return;
+        }
+        if (isset($followUp['sources'])) {
+            $count = count($followUp['sources']);
+            $this->providerDiagnostics[] = ['provider' => 'chatgpt', 'status' => 'ok', 'results' => $count];
+            logger()->info('ChatGPT zakończył wyszukiwanie w sieci. Liczba cytowanych źródeł: '.$count.'.', [
+                'event' => 'search.provider_completed', 'provider' => 'chatgpt', 'actor_id' => $this->userId, 'results' => $count,
+            ]);
+            $this->log('ChatGPT web search returned :total cited sources.', parameters: ['total' => $count]);
+            $this->verifyAdditionalResults($this->indexCandidates($followUp['sources'], 'ChatGPT'), (int) config('search_offers.followup_max_candidates'));
+
+            return;
+        }
+        if (! array_key_exists('query', $followUp)) {
+            return;
+        }
+        if (($proposal = $followUp['query']) === null) {
             $this->log('Personal AI did not return an additional search phrase.');
 
             return;
@@ -1215,6 +1242,8 @@ class SearchService
         return ProductDiscoveryService::isEnabled()
             || IntegrationHelper::isSearchEnabled()
             || SearchFallbackService::canSearch()
+            || (SearchPreferences::forUser(auth()->id())->uses('searxng')
+                && app(PersonalAiSearch::class)->active(auth()->user())?->kind === UserAiConnection::CHATGPT_PLAN)
             || ProductSource::userScopedQuery()->count() > 0;
     }
 }
