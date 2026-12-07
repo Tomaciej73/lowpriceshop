@@ -8,12 +8,15 @@ use App\Models\UserAiConnection;
 use App\Services\Ai\ChatGptPlan;
 use App\Services\Ai\ChatGptPlanTransfer;
 use App\Services\Ai\PersonalAiSearch;
+use App\Support\ApplicationOrigin;
 use Firebase\JWT\JWT;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Http\Request as ServerRequest;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -52,6 +55,44 @@ class ChatGptPlanTest extends TestCase
         $this->assertStringContainsString('chatgpt.tokens.use.direct', $params['scope']);
         $this->assertSame(config('chatgpt_plan.loopback_url').route('personal-ai.plan.callback', absolute: false), $params['redirect_uri']);
         Http::assertNothingSent();
+    }
+
+    public function test_a_default_local_installation_offers_sign_in_without_client_settings(): void
+    {
+        $local = 'http://127.0.0.1:8080';
+        $alias = 'http://localhost:8080';
+        config(['app.url' => $alias, 'chatgpt_plan.enabled' => null, 'chatgpt_plan.loopback_url' => null]);
+        $page = route('filament.admin.pages.personal-ai', absolute: false);
+        $this->actingAs(User::factory()->admin()->create());
+
+        $this->get($alias.$page)->assertOk()->assertSeeText('Open local ChatGPT sign-in')
+            ->assertSee($local.$page.'#chatgpt-plan')->assertDontSee('data-oai-siwc-button');
+        $this->get($local.$page)->assertOk()->assertSee('data-oai-siwc-button')
+            ->assertSeeTextInOrder(['Continue with ChatGPT', 'AI for product searches']);
+
+        $start = $local.route('personal-ai.plan.connect', absolute: false);
+        $response = $this->post($start)->assertRedirect();
+        parse_str(parse_url($response->headers->get('Location'), PHP_URL_QUERY), $parameters);
+        $this->assertSame('dynamic_agent_client', $parameters['client_id']);
+        $this->assertSame($local.route('personal-ai.plan.callback', absolute: false), $parameters['redirect_uri']);
+
+        config(['chatgpt_plan.enabled' => false]);
+        $this->get($local.$page)->assertOk()->assertDontSee('data-oai-siwc-button');
+        $this->post($start)->assertForbidden();
+        Http::assertNothingSent();
+    }
+
+    public function test_local_loopback_sign_in_preserves_the_browser_host_on_the_configured_port(): void
+    {
+        config(['app.url' => 'http://localhost:8765']);
+        URL::setRequest(ServerRequest::create('http://127.0.0.1:8765/panel/personal-ai'));
+        ApplicationOrigin::apply();
+        $this->assertSame('http://127.0.0.1:8765/panel/personal-ai', url('/panel/personal-ai'));
+        $this->assertSame('http://localhost:8765', config('app.url'));
+
+        URL::setRequest(ServerRequest::create('http://127.0.0.1:8766/panel/personal-ai'));
+        ApplicationOrigin::apply();
+        $this->assertSame('http://localhost:8765/panel/personal-ai', url('/panel/personal-ai'));
     }
 
     public function test_oauth_callback_checks_state_identity_and_permission_before_saving_the_connection(): void
@@ -109,7 +150,8 @@ class ChatGptPlanTest extends TestCase
         $user = User::factory()->create();
         $this->actingAs($user);
         $origin = config('app.url');
-        $this->get($origin.route('filament.admin.pages.personal-ai', absolute: false))->assertOk()
+        $page = route('filament.admin.pages.personal-ai', absolute: false);
+        $this->get($origin.$page)->assertOk()
             ->assertSeeText('Continue with ChatGPT')->assertDontSeeText('Generate public key');
         $this->post($origin.route('personal-ai.plan.transfer.key', absolute: false))->assertForbidden();
         $response = $this->post($origin.route('personal-ai.plan.connect', absolute: false))->assertRedirect();
@@ -122,8 +164,10 @@ class ChatGptPlanTest extends TestCase
         $this->fakeAuthorization($pending['nonce']);
         $this->get($origin.route('personal-ai.plan.callback', absolute: false).'?'.http_build_query([
             'state' => $pending['state'], 'code' => 'fixture-code',
-        ]))->assertRedirect();
+        ]))->assertRedirect()->assertHeader('Location', $page.'#chatgpt-plan');
         $this->assertSame('hosted', $user->aiConnections()->sole()->credentials['mode']);
+        $this->assertSame(UserAiConnection::OFF, app(PersonalAiSearch::class)->selectedMethod($user->fresh()));
+        $this->get($origin.$page)->assertOk()->assertSeeText('Use for product searches')->assertSeeText('Test ChatGPT');
         $this->post(route('personal-ai.method.save'), ['method' => UserAiConnection::CHATGPT_PLAN])->assertSessionHasNoErrors();
         $this->assertSame(UserAiConnection::CHATGPT_PLAN, app(PersonalAiSearch::class)->active($user->fresh())->kind);
         Http::assertSent(fn (Request $request): bool => $request->url() === config('chatgpt_plan.token_url')

@@ -27,7 +27,28 @@ final class ApplicationOrigin
             // A TLS-terminating proxy can make the backend request look insecure.
             config(['session.secure' => true]);
         }
+
+        // Keep login, assets and Livewire on the OAuth loopback origin during local sign-in.
+        $loopback = self::loopback($origin);
+        if ($loopback !== null && config('chatgpt_plan.bind_host') === '127.0.0.1' && URL::getRequest()->getSchemeAndHttpHost() === $loopback) {
+            $origin = $loopback;
+        }
         URL::useOrigin($origin);
         URL::forceScheme($parts['scheme']);
+    }
+
+    public static function loopback(?string $url): ?string
+    {
+        $parts = parse_url(rtrim((string) $url, '/'));
+        if (($parts['scheme'] ?? null) !== 'http'
+            || ! in_array($parts['host'] ?? null, ['localhost', '127.0.0.1'], true)
+            || isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])
+            || ($parts['path'] ?? '') !== '') {
+            return null;
+        }
+
+        $port = $parts['port'] ?? 80;
+
+        return 'http://127.0.0.1'.($port === 80 ? '' : ':'.$port);
     }
 }

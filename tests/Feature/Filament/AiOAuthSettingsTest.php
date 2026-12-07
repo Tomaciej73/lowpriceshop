@@ -108,6 +108,24 @@ class AiOAuthSettingsTest extends TestCase
         $this->assertNull(app(ChatGptPlan::class)->hostedOrigin());
     }
 
+    public function test_admin_can_start_chatgpt_sign_in_from_the_settings_once_a_client_is_saved(): void
+    {
+        $origin = 'https://cenowiec.example.test';
+        config(['app.url' => $origin, 'chatgpt_plan.hosted_client_id' => null]);
+        $page = $origin.AiOAuthSettingsPage::getUrl(isAbsolute: false, panel: 'admin');
+        $this->actingAs(User::factory()->admin()->create());
+
+        $this->get($page)->assertOk()->assertSeeText('Request access from OpenAI')->assertDontSee('data-oai-siwc-button');
+
+        $this->post(route('ai-oauth.save', 'chatgpt'), [
+            'enabled' => '1', 'client_id' => 'oaiapp_fixture', 'client_authentication' => 'client_secret_basic',
+            'client_secret' => 'fixture-secret',
+        ])->assertSessionHasNoErrors();
+
+        $this->get($page)->assertOk()->assertSeeText('Continue with ChatGPT')->assertSee('data-oai-siwc-button')
+            ->assertDontSeeText('Request access from OpenAI')->assertDontSee('fixture-secret');
+    }
+
     public function test_claude_panel_tokens_are_used_for_the_operator_check_without_being_displayed(): void
     {
         config(['app.url' => 'https://cenowiec.example.test']);

@@ -110,10 +110,11 @@ class PersonalAiController
 
     public function completePlan(Request $request, ChatGptPlan $plan): RedirectResponse
     {
+        $settings = new RedirectResponse(PersonalAiSettingsPage::getUrl(isAbsolute: false, panel: 'admin').'#chatgpt-plan');
         if (! $request->session()->has(self::PLAN_AUTHORIZATION) || ! $request->filled('state')) {
             Notification::make()->title(__('Start the connection in My AI by selecting Continue with ChatGPT.'))->warning()->send();
 
-            return new RedirectResponse(PersonalAiSettingsPage::getUrl(isAbsolute: false, panel: 'admin').'#chatgpt-plan');
+            return $settings;
         }
 
         $mode = $plan->modeAt($request->user(), $request->getSchemeAndHttpHost());
@@ -131,7 +132,7 @@ class PersonalAiController
             Notification::make()->title(__('Could not connect the ChatGPT plan'))->warning()->send();
         }
 
-        return $this->settings();
+        return $settings;
     }
 
     public function selectPlanModel(Request $request, ChatGptPlan $plan): RedirectResponse

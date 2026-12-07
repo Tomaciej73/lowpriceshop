@@ -73,7 +73,10 @@ class AiOAuthConfiguration
     private function effective(string $provider, array $saved): array
     {
         $defaults = match ($provider) {
-            'local' => Arr::only(config('chatgpt_plan'), ['enabled', 'loopback_url']),
+            'local' => [
+                'enabled' => (bool) (config('chatgpt_plan.enabled') ?? (ChatGptPlan::loopbackOrigin(config('app.url')) !== null)),
+                'loopback_url' => config('chatgpt_plan.loopback_url'),
+            ],
             'chatgpt' => [
                 'client_id' => config('chatgpt_plan.hosted_client_id'),
                 'client_secret' => config('chatgpt_plan.hosted_client_secret'),

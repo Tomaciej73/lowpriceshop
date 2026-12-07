@@ -46,6 +46,8 @@ class PersonalAiSettingsPage extends Page
         $key = $connections->get(UserAiConnection::API_KEY);
         $planConnection = $connections->get(UserAiConnection::CHATGPT_PLAN);
         $origin = request()->getSchemeAndHttpHost();
+        $localOrigin = ChatGptPlan::loopbackOrigin($origin);
+        $availableLocalOrigin = $localOrigin !== null ? $plan->authorizationOrigin() : null;
         $canReceiveChatGpt = $transfer->canReceiveInBrowser($user, $origin);
         $oauthOrigin = PersonalAiOAuth::webOrigin();
         $oauthProviders = [];
@@ -57,7 +59,6 @@ class PersonalAiSettingsPage extends Page
                 'canConnect' => $oauthOrigin !== null && $origin === $oauthOrigin && $oauth->configured($provider),
                 'canEdit' => $connection !== null && $oauth->usable($connection),
                 'settings' => Arr::only($credentials, ['email', 'project_id', 'model', 'reconnect_required']),
-                'callback' => $oauthOrigin === null ? null : $oauthOrigin.route('personal-ai.oauth.callback', $provider, absolute: false),
             ];
         }
 
@@ -70,6 +71,9 @@ class PersonalAiSettingsPage extends Page
             'isAdmin' => $user->isAdmin(),
             'planEnabled' => $plan->connection($user) !== null,
             'planSignIn' => $plan->modeAt($user, $origin) !== null,
+            'localPlanPage' => $availableLocalOrigin !== null && $availableLocalOrigin !== $origin && $plan->allowsLocal($user)
+                ? $availableLocalOrigin.self::getUrl(isAbsolute: false, panel: 'admin').'#chatgpt-plan' : null,
+            'planSetupSection' => $availableLocalOrigin !== null ? 'local' : 'chatgpt',
             'planSettings' => Arr::only($planConnection->credentials ?? [], ['email', 'model', 'models', 'limit_reached']),
             'canReceiveChatGpt' => $canReceiveChatGpt,
             'canExportChatGpt' => $planConnection !== null && $transfer->canExportInBrowser($user, $origin),

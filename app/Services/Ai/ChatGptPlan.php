@@ -4,6 +4,7 @@ namespace App\Services\Ai;
 
 use App\Models\User;
 use App\Models\UserAiConnection;
+use App\Support\ApplicationOrigin;
 use Firebase\JWT\JWK;
 use Firebase\JWT\JWT;
 use Illuminate\Cache\DatabaseStore;
@@ -38,14 +39,12 @@ class ChatGptPlan
 
     public function authorizationOrigin(): ?string
     {
-        $origin = rtrim((string) ($this->configuration->get('local')['loopback_url'] ?: config('app.url')), '/');
-        $parts = parse_url($origin);
+        return self::loopbackOrigin($this->configuration->get('local')['loopback_url'] ?: config('app.url'));
+    }
 
-        return config('chatgpt_plan.bind_host') === '127.0.0.1'
-            && ($parts['scheme'] ?? null) === 'http' && ($parts['host'] ?? null) === '127.0.0.1'
-            && ! isset($parts['user']) && ! isset($parts['pass'])
-            && ! isset($parts['query']) && ! isset($parts['fragment']) && ($parts['path'] ?? '') === ''
-            ? $origin : null;
+    public static function loopbackOrigin(?string $url): ?string
+    {
+        return config('chatgpt_plan.bind_host') === '127.0.0.1' ? ApplicationOrigin::loopback($url) : null;
     }
 
     public function hostedOrigin(): ?string
