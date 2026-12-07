@@ -2,12 +2,12 @@
 
 namespace App\Services\Ai;
 
+use App\Exceptions\AiConnectionFailure;
 use App\Models\User;
 use App\Models\UserAiConnection;
 use App\Settings\AppSettings;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Laravel\Ai\AiManager;
 use Laravel\Ai\Contracts\Providers\TextProvider;
@@ -59,6 +59,9 @@ class PersonalAiSearch
         }
 
         foreach ($user->aiConnections()->where('kind', '!=', UserAiConnection::CHATGPT_PLAN)->get() as $connection) {
+            if (blank($connection->credentials['model'] ?? null)) {
+                continue;
+            }
             $label = match ($connection->kind) {
                 UserAiConnection::API_KEY => __('API key').' - '.config('personal_ai.providers.'.$connection->credentials['provider'].'.name'),
                 UserAiConnection::GEMINI_OAUTH => __('Gemini OAuth'),
@@ -91,16 +94,12 @@ class PersonalAiSearch
             if ($this->validateSuggestion($proposal, $query) !== null) {
                 return true;
             }
+            $failure = new AiConnectionFailure('model_test', 'invalid_response');
         } catch (Throwable $exception) {
-            Log::warning('Test osobistego połączenia AI nie powiódł się.', [
-                'event' => 'search.personal_ai_test_failed',
-                'actor_id' => $user->getKey(),
-                'method' => $method,
-                'error_type' => $exception::class,
-            ]);
+            $failure = AiConnectionFailure::from($exception, 'model_test');
         }
 
-        return __('The model did not return a usable search phrase. Check the connection, model and provider limits.');
+        return $this->recordFailure($user, $connection, $failure);
     }
 
     private function availableConnection(User $user, string $method): ?UserAiConnection
@@ -118,7 +117,8 @@ class PersonalAiSearch
 
         $connection = $user->aiConnections()->where('kind', $method)->first();
 
-        return $connection !== null && ($method === UserAiConnection::API_KEY || $this->oauth->usable($connection)) ? $connection : null;
+        return $connection !== null && filled($connection->credentials['model'] ?? null)
+            && ($method === UserAiConnection::API_KEY || $this->oauth->usable($connection)) ? $connection : null;
     }
 
     public function suggest(int $userId, string $revision, string $runId, string $query): ?string
@@ -135,17 +135,28 @@ class PersonalAiSearch
 
                 return ['query' => $this->validateSuggestion($proposal, $query)];
             } catch (Throwable $exception) {
-                Log::info('Osobiste AI nie podało dodatkowej frazy wyszukiwania.', [
-                    'event' => 'search.personal_ai_unavailable',
-                    'actor_id' => $user->getKey(),
-                    'error_type' => $exception::class,
-                ]);
+                $this->recordFailure($user, $connection, AiConnectionFailure::from($exception, 'inference'));
 
                 return ['query' => null];
             }
         });
 
         return $result['query'];
+    }
+
+    private function recordFailure(User $user, UserAiConnection $connection, AiConnectionFailure $failure): string
+    {
+        $credentials = $connection->credentials;
+        [$provider, $mode] = match ($connection->kind) {
+            UserAiConnection::CHATGPT_PLAN => ['chatgpt', 'plan'],
+            UserAiConnection::GEMINI_OAUTH => ['gemini', 'oauth'],
+            UserAiConnection::CLAUDE_OAUTH => ['claude', 'oauth'],
+            default => [$credentials['provider'], 'api_key'],
+        };
+        $failure->writeLog($provider, $mode, $credentials['model'] ?? null, $user->getKey(),
+            $credentials['api_key'] ?? $credentials['access_token'] ?? null);
+
+        return $failure->feedback($mode);
     }
 
     private function ask(User $user, UserAiConnection $connection, string $query): ?string
@@ -164,7 +175,7 @@ class PersonalAiSearch
         $driver = $credentials['provider'];
         $configuration = config('personal_ai.providers.'.$driver);
         if (! is_array($configuration)) {
-            return null;
+            throw new AiConnectionFailure('inference', 'configuration');
         }
 
         // Keep personal credentials in a short-lived SDK instance rather than the worker's shared config.
@@ -175,7 +186,7 @@ class PersonalAiSearch
             'store' => false,
         ]);
         if (! $provider instanceof TextProvider) {
-            return null;
+            throw new AiConnectionFailure('inference', 'configuration');
         }
 
         $agent = new ConfiguredStructuredAgent(
@@ -197,7 +208,7 @@ class PersonalAiSearch
     {
         $credentials = $this->plan->access($user, $revision);
         if ($credentials === null) {
-            return null;
+            throw new AiConnectionFailure('inference', 'reconnect');
         }
 
         $response = $this->plan->request()
@@ -217,11 +228,12 @@ class PersonalAiSearch
         $limit = (int) config('chatgpt_plan.stream_limit_bytes');
         try {
             if (! $response->successful()) {
-                if ($response->status() === 429 && data_get(json_decode($stream->read(4096), true), 'error.code') === self::PLAN_USAGE_LIMIT) {
+                $payload = json_decode($stream->read(4096), true);
+                if ($response->status() === 429 && data_get($payload, 'error.code') === self::PLAN_USAGE_LIMIT) {
                     $this->plan->pauseAtLimit($user, $revision);
                 }
 
-                return null;
+                throw AiConnectionFailure::http('inference', $response->status(), $payload, $response->header('x-request-id'));
             }
 
             while (! $stream->eof() && strlen($body) <= $limit) {
@@ -236,7 +248,7 @@ class PersonalAiSearch
         }
 
         if (strlen($body) > $limit) {
-            return null;
+            throw new AiConnectionFailure('inference', 'invalid_response');
         }
 
         $text = '';
@@ -252,10 +264,13 @@ class PersonalAiSearch
             if ($type === 'response.completed') {
                 return data_get(json_decode($text, true), 'query');
             }
-            if ($type === 'response.failed' && data_get($event, 'response.error.code') === self::PLAN_USAGE_LIMIT) {
-                $this->plan->pauseAtLimit($user, $revision);
+            if ($type === 'response.failed') {
+                $error = AiConnectionFailure::knownError(data_get($event, 'response.error.code'));
+                if ($error === self::PLAN_USAGE_LIMIT) {
+                    $this->plan->pauseAtLimit($user, $revision);
+                }
 
-                return null;
+                throw new AiConnectionFailure('inference', $error === self::PLAN_USAGE_LIMIT ? 'limit' : 'invalid_response', providerError: $error);
             }
         }
 

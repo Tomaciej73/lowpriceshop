@@ -2,6 +2,7 @@
 
 namespace App\Services\Ai;
 
+use App\Exceptions\AiConnectionFailure;
 use App\Models\User;
 use App\Models\UserAiConnection;
 use App\Support\ApplicationOrigin;
@@ -136,11 +137,17 @@ class ChatGptPlan
             || ($mode === self::HOSTED && $clientId !== $this->configuration->get('chatgpt')['client_id'])
             || (isset($callback['iss']) && $callback['iss'] !== config('chatgpt_plan.issuer'))
             || ($transaction['expires_at'] ?? 0) <= now()->timestamp
-            || ! is_string($callback['state'] ?? null) || ! hash_equals($transaction['state'], $callback['state'])
-            || isset($callback['error']) || ! is_string($callback['code'] ?? null) || blank($callback['code'])
+            || ! is_string($callback['state'] ?? null) || ! hash_equals($transaction['state'], $callback['state'])) {
+            throw new AiConnectionFailure('oauth_callback', 'session');
+        }
+        if (isset($callback['error'])) {
+            $error = AiConnectionFailure::knownError($callback['error']);
+            throw new AiConnectionFailure('oauth_callback', $error === 'access_denied' ? 'cancelled' : 'rejected', providerError: $error);
+        }
+        if (! is_string($callback['code'] ?? null) || blank($callback['code'])
             || ! $this->validClientId($clientId)
             || ($transaction['client_id'] !== null && $transaction['client_id'] !== $clientId)) {
-            throw new RuntimeException('Invalid ChatGPT plan authorization.');
+            throw new AiConnectionFailure('oauth_callback', 'session');
         }
 
         $body = $this->tokenRequest([
@@ -149,19 +156,19 @@ class ChatGptPlan
             'code' => $callback['code'],
             'code_verifier' => $transaction['verifier'],
             'redirect_uri' => $transaction['redirect_uri'],
-        ], $mode);
-        $tokens = $this->tokens($body);
+        ], $mode, 'token_exchange');
+        $tokens = $this->tokens($body, stage: 'token_exchange');
         $idToken = (string) ($body['id_token'] ?? '');
         $identity = $this->verifyIdToken($idToken, $clientId, $transaction['nonce']);
         if ($transaction['subject'] !== null && $transaction['subject'] !== $identity->sub) {
-            throw new RuntimeException('The ChatGPT account changed.');
+            throw new AiConnectionFailure('identity', 'access');
         }
 
         $details = $this->connectionDetails($tokens, $idToken, $clientId, $identity) + ['mode' => $mode];
         $this->lock((string) $user->getKey())->block(5, function () use ($user, $transaction, $details): void {
             $current = $this->storedConnection($user);
             if (($current->revision ?? null) !== $transaction['revision']) {
-                throw new RuntimeException('The ChatGPT connection changed during authorization.');
+                throw new AiConnectionFailure('oauth_callback', 'session');
             }
 
             $this->save($user, $details, $current->credentials['model'] ?? null);
@@ -172,7 +179,9 @@ class ChatGptPlan
     {
         $this->lock((string) $user->getKey())->block(5, function () use ($user, $model): void {
             $connection = $this->connection($user);
-            abort_unless($connection !== null && isset($connection->credentials['models'][$model]), 422);
+            if ($connection === null || ! isset($connection->credentials['models'][$model])) {
+                throw new AiConnectionFailure('model_save', 'model_unavailable');
+            }
 
             $connection->update([
                 'revision' => (string) Str::uuid(),
@@ -208,12 +217,17 @@ class ChatGptPlan
         }
 
         try {
-            return $this->postClientForm($saved['mode'] ?? self::LOCAL, config('chatgpt_plan.revoke_url'), [
+            $response = $this->postClientForm($saved['mode'] ?? self::LOCAL, config('chatgpt_plan.revoke_url'), [
                 'client_id' => $saved['client_id'],
                 'token' => $saved['refresh_token'],
                 'token_type_hint' => 'refresh_token',
-            ])->successful();
-        } catch (Throwable) {
+            ]);
+            AiConnectionFailure::requireSuccess($response, 'revoke');
+
+            return true;
+        } catch (Throwable $failure) {
+            AiConnectionFailure::from($failure, 'revoke')->writeLog('chatgpt', 'plan', actorId: $user->getKey());
+
             return false;
         }
     }
@@ -228,14 +242,14 @@ class ChatGptPlan
 
             $saved = $connection->credentials;
             if (! empty($saved['limit_reached'])) {
-                return null;
+                throw new AiConnectionFailure('inference', 'limit');
             }
             if ($saved['expires_at'] <= now()->timestamp) {
                 $tokens = $this->tokens($this->tokenRequest([
                     'grant_type' => 'refresh_token',
                     'client_id' => $saved['client_id'],
                     'refresh_token' => $saved['refresh_token'],
-                ], $saved['mode'] ?? self::LOCAL), $saved['scope']);
+                ], $saved['mode'] ?? self::LOCAL, 'token_refresh'), $saved['scope'], 'token_refresh');
                 $saved = $tokens + $saved;
                 $connection->update(['credentials' => $saved]);
             }
@@ -308,20 +322,21 @@ class ChatGptPlan
         return $request->post($url, $parameters);
     }
 
-    private function tokenRequest(array $parameters, string $mode): array
+    private function tokenRequest(array $parameters, string $mode, string $stage): array
     {
-        $response = $this->postClientForm($mode, config('chatgpt_plan.token_url'), $parameters + [
+        $response = AiConnectionFailure::send($stage, fn () => $this->postClientForm($mode, config('chatgpt_plan.token_url'), $parameters + [
             'resource' => config('chatgpt_plan.resource'),
-        ]);
+        ]));
 
-        if (! $response->successful() || ! is_array($body = $response->json())) {
-            throw new RuntimeException('ChatGPT plan token request failed.');
+        AiConnectionFailure::requireSuccess($response, $stage);
+        if (! is_array($body = $response->json())) {
+            throw new AiConnectionFailure($stage, 'invalid_response');
         }
 
         return $body;
     }
 
-    private function tokens(array $body, ?string $previousScope = null): array
+    private function tokens(array $body, ?string $previousScope = null, string $stage = 'token_exchange'): array
     {
         $scope = trim((string) ($body['scope'] ?? $previousScope));
         $lifetime = (int) ($body['expires_in'] ?? 0);
@@ -329,7 +344,7 @@ class ChatGptPlan
             || ! is_string($body['access_token'] ?? null) || blank($body['access_token'])
             || ! is_string($body['refresh_token'] ?? null) || blank($body['refresh_token'])
             || $lifetime <= 0 || strcasecmp((string) ($body['token_type'] ?? ''), 'Bearer') !== 0) {
-            throw new RuntimeException('ChatGPT plan use was not authorized.');
+            throw new AiConnectionFailure($stage, 'consent');
         }
 
         return [
@@ -342,10 +357,8 @@ class ChatGptPlan
 
     private function verifyIdToken(string $idToken, string $clientId, ?string $nonce = null): object
     {
-        $response = $this->request()->get(config('chatgpt_plan.jwks_url'));
-        if (! $response->successful()) {
-            throw new RuntimeException('Unable to fetch ChatGPT signing keys.');
-        }
+        $response = AiConnectionFailure::send('identity', fn () => $this->request()->get(config('chatgpt_plan.jwks_url')));
+        AiConnectionFailure::requireSuccess($response, 'identity');
 
         $keys = array_filter((array) $response->json('keys'), fn ($key): bool => is_array($key)
             && ($key['kty'] ?? null) === 'RSA' && ($key['alg'] ?? 'RS256') === 'RS256'
@@ -356,7 +369,7 @@ class ChatGptPlan
             || ((count($audience) > 1 || isset($claims->azp)) && ($claims->azp ?? null) !== $clientId)
             || empty($claims->exp) || ! is_string($claims->sub ?? null) || $claims->sub === ''
             || ($nonce !== null && (! is_string($claims->nonce ?? null) || ! hash_equals($nonce, $claims->nonce)))) {
-            throw new RuntimeException('Unable to verify the ChatGPT account.');
+            throw new AiConnectionFailure('identity', 'access');
         }
 
         return $claims;
@@ -364,13 +377,14 @@ class ChatGptPlan
 
     private function connectionDetails(array $tokens, string $idToken, string $clientId, object $identity): array
     {
-        $response = $this->request()->withToken($tokens['access_token'])->get(config('chatgpt_plan.resource').'/models');
-        $models = collect($response->successful() ? $response->json('models', []) : [])
+        $response = AiConnectionFailure::send('model_list', fn () => $this->request()->withToken($tokens['access_token'])->get(config('chatgpt_plan.resource').'/models'));
+        AiConnectionFailure::requireSuccess($response, 'model_list');
+        $models = collect($response->json('models', []))
             ->filter(fn ($row): bool => is_array($row) && ($row['visibility'] ?? null) === 'list'
                 && is_string($row['slug'] ?? null) && filled($row['slug']) && is_string($row['display_name'] ?? null))
             ->pluck('display_name', 'slug')->all();
         if ($models === []) {
-            throw new RuntimeException('No models are available for this ChatGPT plan.');
+            throw new AiConnectionFailure('model_list', 'no_models');
         }
 
         return $tokens + [

@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -55,6 +56,61 @@ class PersonalAiSearchTest extends TestCase
 
         $this->assertNull(session()->getOldInput('api_key'));
         $this->assertSame(0, UserAiConnection::count());
+    }
+
+    #[DataProvider('providerCatalogs')]
+    public function test_a_user_can_choose_a_model_from_their_api_keys_catalog(string $provider, string $header, string $credential, array $response): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+        $models = config('personal_ai.providers.'.$provider.'.url').'/models';
+        Http::preventStrayRequests();
+        Http::fake([$models.'*' => Http::response($response)]);
+
+        $this->post(route('personal-ai.key.save'), ['provider' => $provider, 'api_key' => 'fixture-own-key'])
+            ->assertRedirect()->assertSessionHas('filament.notifications.0.title', 'Connection saved. Choose a model.');
+        $this->assertNull($user->aiConnections()->sole()->credentials['model']);
+        $this->assertNull(app(PersonalAiSearch::class)->active($user->fresh()));
+        $this->get(route('filament.admin.pages.personal-ai'))->assertOk()->assertSee('value="test-model"', false)
+            ->assertDontSee('fixture-own-key');
+
+        $this->post(route('personal-ai.key.save'), ['provider' => $provider, 'model' => 'test-model'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('test-model', $user->aiConnections()->sole()->credentials['model']);
+        $this->assertNull(app(PersonalAiSearch::class)->active($user->fresh()));
+        Http::assertSent(fn (Request $request): bool => str_starts_with($request->url(), $models) && $request->hasHeader($header, $credential));
+        Http::assertSentCount(1);
+    }
+
+    public static function providerCatalogs(): array
+    {
+        return [
+            'OpenAI' => ['openai', 'Authorization', 'Bearer fixture-own-key', ['data' => [['id' => 'test-model']]]],
+            'Gemini' => ['gemini', 'x-goog-api-key', 'fixture-own-key', ['models' => [
+                ['name' => 'models/test-model', 'supportedGenerationMethods' => ['generateContent']],
+            ]]],
+            'Claude' => ['anthropic', 'x-api-key', 'fixture-own-key', ['data' => [['id' => 'test-model']]]],
+        ];
+    }
+
+    public function test_a_rate_limit_during_a_model_test_reaches_the_toast_and_container_log_without_secrets(): void
+    {
+        $user = User::factory()->create();
+        $this->apiConnection($user, 'fixture-own-key', 'anthropic');
+        Http::preventStrayRequests();
+        Http::fake([config('personal_ai.providers.anthropic.url').'/messages' => Http::response([
+            'error' => ['type' => 'rate_limit_error', 'message' => 'Request with fixture-own-key failed'],
+        ], 429, ['request-id' => 'req_fixture_rate_limit'])]);
+        $log = Log::spy();
+
+        $this->actingAs($user)->post(route('personal-ai.method.test'), ['method' => UserAiConnection::API_KEY])
+            ->assertRedirect()->assertSessionHas('filament.notifications.0.title', 'Connection failed')
+            ->assertSessionHas('filament.notifications.0.body', 'The provider limit was reached. Try again after it resets.');
+        $log->shouldHaveReceived('warning')->withArgs(function (string $message, array $context) use ($user): bool {
+            return $context['provider'] === 'anthropic' && $context['stage'] === 'model_test' && $context['actor_id'] === $user->id
+                && str_contains($message, 'HTTP 429') && str_contains($message, 'req_fixture_rate_limit')
+                && ! str_contains($message, 'fixture-own-key') && ! str_contains(json_encode($context), 'fixture-own-key');
+        })->once();
     }
 
     public function test_user_can_test_a_saved_model_before_enabling_it_for_search(): void

@@ -8,6 +8,7 @@ use App\Enums\ExchangeRateProvider;
 use App\Enums\Icons;
 use App\Enums\IntegratedServices;
 use App\Enums\NotificationMethods;
+use App\Exceptions\AiConnectionFailure;
 use App\Filament\Actions\Notifications\TestAppriseAction;
 use App\Filament\Actions\Notifications\TestDiscordAction;
 use App\Filament\Actions\Notifications\TestGotifyAction;
@@ -19,8 +20,10 @@ use App\Jobs\UpdateCurrencyConversionJob;
 use App\Models\Store;
 use App\Models\UrlResearch;
 use App\Rules\ValidCron;
+use App\Services\Ai\AiModelCatalog;
 use App\Services\AiService;
 use App\Services\CurrencyConverter;
+use App\Services\Diagnostics\MailDiagnostics;
 use App\Services\Helpers\CurrencyHelper;
 use App\Services\Helpers\IntegrationHelper;
 use App\Services\Helpers\LocaleHelper;
@@ -45,16 +48,20 @@ use Filament\Forms\Components\Toggle;
 use Filament\Forms\Components\ViewField;
 use Filament\Forms\Form;
 use Filament\Forms\Get;
+use Filament\Forms\Set;
 use Filament\Notifications\Notification;
 use Filament\Pages\SettingsPage;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Once;
 use Illuminate\Support\Str;
+use Throwable;
 
 class AppSettingsPage extends SettingsPage
 {
@@ -102,12 +109,15 @@ class AppSettingsPage extends SettingsPage
      */
     public array $ollamaModels = [];
 
+    /** @var array<string, list<string>> */
+    public array $cloudAiModels = [];
+
     protected function mutateFormDataBeforeFill(array $data): array
     {
         $data = parent::mutateFormDataBeforeFill($data);
         data_set($data, 'integrated_services.searxng', array_replace(
             ['max_priced_results' => SearchService::DEFAULT_MAX_PRICED_RESULTS, 'max_pages' => SearchService::DEFAULT_MAX_PAGES, 'prune_days' => UrlResearch::DEFAULT_PRUNE_DAYS],
-            \Illuminate\Support\Arr::only(config('services.searxng', []), ['enabled', 'url']),
+            Arr::only(config('services.searxng', []), ['enabled', 'url']),
             data_get($data, 'integrated_services.searxng', []),
         ));
 
@@ -121,7 +131,7 @@ class AppSettingsPage extends SettingsPage
         $mailBefore = SettingsHelper::getSetting(self::NOTIFICATION_SERVICES_KEY.'.'.NotificationMethods::Mail->value, []);
 
         parent::save();
-        \Illuminate\Support\Facades\Log::info('Zmieniono ustawienia aplikacji.', ['event' => 'settings.updated', 'actor_id' => auth()->id()]);
+        Log::info('Zmieniono ustawienia aplikacji.', ['event' => 'settings.updated', 'actor_id' => auth()->id()]);
 
         Cache::flush();
         Once::flush();
@@ -238,8 +248,49 @@ class AppSettingsPage extends SettingsPage
                 ->title(trans_choice('Loaded :count Ollama model.|Loaded :count Ollama models.', count($this->ollamaModels[$providerId]), ['count' => count($this->ollamaModels[$providerId])]))
                 ->success()
                 ->send();
-        } catch (\Throwable) {
-            Notification::make()->title(__('Could not reach Ollama'))->body(__('No response from :url.', ['url' => $baseUrl]))->danger()->send();
+        } catch (Throwable $exception) {
+            $failure = AiConnectionFailure::from($exception, 'model_list');
+            $failure->writeLog('ollama', 'server', actorId: auth()->id());
+            Notification::make()->title(__('Could not reach Ollama'))->body($failure->feedback('server'))->danger()->send();
+        }
+    }
+
+    private static function usesOfficialAiEndpoint(?string $type, ?string $baseUrl): bool
+    {
+        $official = config('personal_ai.providers.'.$type.'.url');
+        $endpoint = filled($baseUrl) ? $baseUrl : config('ai.providers.'.$type.'.url');
+
+        return is_string($official) && is_string($endpoint) && rtrim($official, '/') === rtrim($endpoint, '/');
+    }
+
+    protected function refreshCloudModels(string $id, string $type, ?string $apiKey): void
+    {
+        abort_unless(static::canAccess(), 403);
+        if (! config('cenowiec.ai_enabled')) {
+            Notification::make()->title(__('AI is disabled for this installation.'))->warning()->send();
+
+            return;
+        }
+
+        unset($this->cloudAiModels[$id]);
+        $stored = collect(IntegrationHelper::getAiProviders())->first(fn ($provider): bool => $provider->id === $id);
+        $key = $apiKey;
+        try {
+            if ($stored?->apiKey !== null && (blank($key) || $key === $stored->apiKey)) {
+                $key = $stored->type->value === $type ? Crypt::decryptString($stored->apiKey) : null;
+            }
+            if (blank($key)) {
+                Notification::make()->title(__('Enter the API key for this provider.'))->warning()->send();
+
+                return;
+            }
+
+            $this->cloudAiModels[$id] = array_keys(app(AiModelCatalog::class)->forKey($type, $key));
+            Notification::make()->title(__('Models loaded. Choose a model.'))->success()->send();
+        } catch (Throwable $exception) {
+            $failure = AiConnectionFailure::from($exception, 'model_list');
+            $failure->writeLog($type, 'server', actorId: auth()->id(), secret: $key);
+            Notification::make()->title(__('Connection failed'))->body($failure->feedback('server'))->danger()->send();
         }
     }
 
@@ -346,7 +397,8 @@ class AppSettingsPage extends SettingsPage
             }
 
             // Blank submission: restore the stored ciphertext for this provider id.
-            $storedKey = $existingProviders->firstWhere('id', $provider['id'] ?? null)['api_key'] ?? null;
+            $storedKey = $existingProviders->where('type', $provider['type'] ?? null)
+                ->firstWhere('id', $provider['id'] ?? null)['api_key'] ?? null;
 
             if (filled($storedKey)) {
                 data_set($data, $keyPath, $storedKey);
@@ -613,9 +665,9 @@ class AppSettingsPage extends SettingsPage
     public function checkMailConfiguration(): void
     {
         abort_unless(auth()->user()?->isAdmin(), 403);
-        $report = app(\App\Services\Diagnostics\MailDiagnostics::class)->report(true);
+        $report = app(MailDiagnostics::class)->report(true);
         $failed = ! empty($report['ostrzezenia']);
-        \Illuminate\Support\Facades\Log::log($failed ? 'warning' : 'info', 'Sprawdzono konfigurację poczty i połączenie TLS.', ['event' => 'mail.diagnostics', 'actor_id' => auth()->id(), 'warnings' => $report['ostrzezenia'], 'tls' => $report['tls'] ?? null]);
+        Log::log($failed ? 'warning' : 'info', 'Sprawdzono konfigurację poczty i połączenie TLS.', ['event' => 'mail.diagnostics', 'actor_id' => auth()->id(), 'warnings' => $report['ostrzezenia'], 'tls' => $report['tls'] ?? null]);
         Notification::make()->title($failed ? __('Mail configuration needs attention') : __('SMTP and TLS configuration is valid'))
             ->body($failed ? implode(' ', $report['ostrzezenia']) : __('No email was sent. The connection and server certificate were checked.'))
             ->status($failed ? 'warning' : 'success')->send();
@@ -815,6 +867,7 @@ class AppSettingsPage extends SettingsPage
                     ->itemLabel(fn (array $state): string => filled($state['name'] ?? null) ? $state['name'] : __('Provider'))
                     ->extraItemActions([
                         Action::make('testProvider')
+                            ->label(__('Test model'))
                             ->icon('heroicon-m-signal')
                             ->tooltip(__('Test this provider (save first)'))
                             ->action(function (array $arguments, Repeater $component, AppSettingsPage $livewire): void {
@@ -830,12 +883,17 @@ class AppSettingsPage extends SettingsPage
                         Select::make('type')
                             ->options([
                                 AiProvider::OpenAI->value => 'OpenAI',
-                                AiProvider::Anthropic->value => 'Anthropic',
+                                AiProvider::Anthropic->value => 'Claude',
                                 AiProvider::Ollama->value => 'Ollama',
                                 AiProvider::Gemini->value => 'Gemini',
                             ])
                             ->required()
-                            ->live(),
+                            ->live()
+                            ->afterStateUpdated(function (AppSettingsPage $livewire, Get $get, Set $set): void {
+                                unset($livewire->cloudAiModels[$get('id')], $livewire->ollamaModels[$get('id')]);
+                                $set('model', null);
+                                $set('api_key', null);
+                            }),
                         TextInput::make('base_url')
                             ->label(__('Base URL'))
                             ->url()
@@ -860,7 +918,18 @@ class AppSettingsPage extends SettingsPage
                         TextInput::make('model')
                             ->key(fn (TextInput $component): string => $component->getStatePath().'_text')
                             ->label(__('Model'))
-                            ->placeholder('gpt-4.1-mini') // i18n: technical-example
+                            ->helperText(__('Leave blank to use the provider’s default model.'))
+                            ->datalist(fn (AppSettingsPage $livewire, Get $get): array => $livewire->cloudAiModels[$get('id')] ?? [])
+                            ->suffixAction(
+                                Action::make('refreshCloudModels')
+                                    ->label(__('Load models from the provider'))
+                                    ->icon('heroicon-m-arrow-path')
+                                    ->tooltip(__('Load models from the provider'))
+                                    ->visible(fn (Get $get): bool => self::usesOfficialAiEndpoint($get('type'), $get('base_url')))
+                                    ->action(function (AppSettingsPage $livewire, Get $get): void {
+                                        $livewire->refreshCloudModels($get('id'), $get('type'), $get('api_key'));
+                                    }),
+                            )
                             ->visible(fn (Get $get): bool => $get('type') !== AiProvider::Ollama->value),
                         Select::make('model')
                             ->key(fn (Select $component): string => $component->getStatePath().'_select')

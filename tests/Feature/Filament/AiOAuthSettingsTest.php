@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 class AiOAuthSettingsTest extends TestCase
@@ -91,6 +92,26 @@ class AiOAuthSettingsTest extends TestCase
 
         $this->post($save, ['enabled' => '0', 'loopback_url' => 'http://127.0.0.1:9090'])->assertSessionHasNoErrors();
         $this->assertFalse($plan->allowsLocal($admin));
+    }
+
+    public function test_oauth_discovery_failure_notifies_the_admin_and_logs_the_provider_status(): void
+    {
+        config([
+            'app.url' => 'https://cenowiec.example.test',
+            'personal_ai.oauth.gemini.client_id' => 'fixture-client',
+            'personal_ai.oauth.gemini.client_secret' => 'fixture-secret',
+        ]);
+        $admin = User::factory()->admin()->create();
+        Http::preventStrayRequests();
+        Http::fake([config('personal_ai.oauth.gemini.discovery_url') => Http::response([], 503, ['x-request-id' => 'req_fixture_discovery'])]);
+        $log = Log::spy();
+
+        $this->actingAs($admin)->post(route('ai-oauth.test', 'gemini'))->assertRedirect()
+            ->assertSessionHas('filament.notifications.0.title', 'OAuth configuration check failed');
+        $log->shouldHaveReceived('warning')->withArgs(function (string $message, array $context) use ($admin): bool {
+            return $context['stage'] === 'oauth_discovery' && $context['actor_id'] === $admin->id && $context['mode'] === 'oauth_admin'
+                && str_contains($message, 'HTTP 503') && str_contains($message, 'req_fixture_discovery');
+        })->once();
     }
 
     public function test_chatgpt_settings_show_the_registered_address_and_reject_an_invalid_client_id(): void

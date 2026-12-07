@@ -4,15 +4,16 @@ namespace App\Services;
 
 use App\Dto\AiProviderConfigDto;
 use App\Enums\AiProvider;
+use App\Exceptions\AiConnectionFailure;
 use App\Exceptions\AiProviderException;
 use App\Services\Ai\AiProviderHealth;
 use App\Services\Ai\ConfiguredStructuredAgent;
-use App\Services\Ai\SecretRedactor;
 use App\Services\Helpers\IntegrationHelper;
 use Closure;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Log;
+use Laravel\Ai\AiManager;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Responses\StructuredAgentResponse;
 use Throwable;
@@ -70,8 +71,6 @@ class AiService
             return null;
         }
 
-        $this->configureProviderCredentials($provider);
-
         $agent = new ConfiguredStructuredAgent(
             instructions: $instructions,
             tools: $tools,
@@ -82,30 +81,16 @@ class AiService
         );
 
         try {
-            $response = $agent->prompt(
-                $prompt,
-                provider: $provider->type->toLab(),
-                model: $provider->model,
-                // A caller working to a deadline (the synchronous meta-extraction endpoint)
-                // passes the time it has left; everything else uses the provider's own
-                // timeout, which is the right ceiling for queued, best-effort work.
-                timeout: $timeout ?? $provider->timeoutSeconds,
-            );
+            $response = $this->promptFor($agent, $prompt, $provider, $timeout);
 
             $this->health->recordSuccess($provider);
 
-            return $response instanceof StructuredAgentResponse ? $response->toArray() : null;
+            return $response->toArray();
         } catch (Throwable $e) {
             $this->health->recordFailure($provider);
+            $failure = AiConnectionFailure::from($e, 'agent');
 
-            Log::error('Uruchomienie agenta AI nie powiodło się.', [
-                'provider' => $provider->type->driver(),
-                'model' => $provider->model,
-                'exception' => $e::class,
-                'message' => SecretRedactor::redact($e->getMessage(), $this->decrypt($provider->apiKey)),
-            ]);
-
-            throw new AiProviderException(__('AI agent request failed (:type).', ['type' => $e::class]), previous: $e);
+            throw new AiProviderException($this->reportFailure($provider, $failure), previous: $failure);
         }
     }
 
@@ -113,10 +98,8 @@ class AiService
      * @param  Closure(JsonSchema): array<string, mixed>  $schema
      * @return array<string, mixed>|null
      */
-    protected function runStructuredFor(AiProviderConfigDto $provider, string $instructions, Closure $schema, string $prompt): ?array
+    protected function runStructuredFor(AiProviderConfigDto $provider, string $instructions, Closure $schema, string $prompt, string $stage = 'inference'): ?array
     {
-        $this->configureProviderCredentials($provider);
-
         $agent = new ConfiguredStructuredAgent(
             instructions: $instructions,
             schema: $schema,
@@ -125,27 +108,16 @@ class AiService
         );
 
         try {
-            $response = $agent->prompt(
-                $prompt,
-                provider: $provider->type->toLab(),
-                model: $provider->model,
-                timeout: $provider->timeoutSeconds,
-            );
+            $response = $this->promptFor($agent, $prompt, $provider);
 
             $this->health->recordSuccess($provider);
 
-            return $response instanceof StructuredAgentResponse ? $response->toArray() : null;
+            return $response->toArray();
         } catch (Throwable $e) {
             $this->health->recordFailure($provider);
+            $failure = AiConnectionFailure::from($e, $stage);
 
-            Log::error('Strukturalne zapytanie do AI nie powiodło się.', [
-                'provider' => $provider->type->driver(),
-                'model' => $provider->model,
-                'exception' => $e::class,
-                'message' => SecretRedactor::redact($e->getMessage(), $this->decrypt($provider->apiKey)),
-            ]);
-
-            throw new AiProviderException(__('AI provider request failed (:type).', ['type' => $e::class]), previous: $e);
+            throw new AiProviderException($this->reportFailure($provider, $failure), previous: $failure);
         }
     }
 
@@ -175,8 +147,8 @@ class AiService
         if (! config('cenowiec.ai_enabled')) {
             return __('AI is not enabled.');
         }
-        if ($provider->type === AiProvider::Ollama) {
-            return $this->testOllamaConnection($provider);
+        if ($provider->type === AiProvider::Ollama && ($status = $this->testOllamaConnection($provider)) !== true) {
+            return $status;
         }
 
         try {
@@ -185,12 +157,14 @@ class AiService
                 'Reply with the number 1.',
                 fn (JsonSchema $schema) => ['ok' => $schema->integer()->required()],
                 'Return 1.',
+                'model_test',
             );
         } catch (AiProviderException $e) {
             return $e->getMessage();
         }
 
-        return $result === null ? __('The AI provider did not return a valid response.') : true;
+        return ($result['ok'] ?? null) === 1
+            ? true : $this->reportFailure($provider, new AiConnectionFailure('model_test', 'invalid_response'));
     }
 
     /**
@@ -205,48 +179,46 @@ class AiService
         $baseUrl = $provider->baseUrl;
 
         if (blank($baseUrl)) {
-            return __('No Ollama base URL is configured.');
+            return $this->reportFailure($provider, new AiConnectionFailure('model_list', 'configuration'));
         }
 
         try {
             $models = OllamaService::new()->listModels($baseUrl);
         } catch (Throwable $e) {
-            Log::warning('Sprawdzenie połączenia z Ollama nie powiodło się.', ['exception' => $e::class]);
-
-            return __('Could not reach Ollama at :url.', ['url' => $baseUrl]);
+            return $this->reportFailure($provider, AiConnectionFailure::from($e, 'model_list'));
         }
 
         if (blank($provider->model)) {
-            return __('Connected to Ollama, but no model is selected.');
+            return $this->reportFailure($provider, new AiConnectionFailure('model_test', 'model_unavailable'));
         }
 
         if (! in_array($provider->model, $models, true)) {
-            return __("Connected to Ollama, but model ':model' was not found. Available: :models.", [
-                'model' => $provider->model,
-                'models' => implode(', ', $models) ?: __('none'),
-            ]);
+            return $this->reportFailure($provider, new AiConnectionFailure('model_list', 'model_unavailable'));
         }
 
         return true;
     }
 
-    /**
-     * Push the provider's decrypted key + base URL into the SDK runtime config.
-     *
-     * Note: this mutates global runtime config for the current process and assumes
-     * AI calls are sequential (not interleaved within one PHP worker). If this is
-     * later driven from concurrent in-process work, switch to a per-call credential
-     * mechanism instead of mutating shared config.
-     */
-    protected function configureProviderCredentials(AiProviderConfigDto $provider): void
+    private function reportFailure(AiProviderConfigDto $provider, AiConnectionFailure $failure): string
+    {
+        $failure->writeLog($provider->type->driver(), 'server', $provider->model, auth()->id(), $this->decrypt($provider->apiKey));
+
+        return $failure->feedback('server');
+    }
+
+    private function promptFor(ConfiguredStructuredAgent $agent, string $prompt, AiProviderConfigDto $provider, ?int $timeout = null): StructuredAgentResponse
     {
         $driver = $provider->type->driver();
-
-        config(["ai.providers.{$driver}.key" => $this->decrypt($provider->apiKey)]);
-
+        $credentials = array_replace(config('ai.providers.'.$driver), ['key' => $this->decrypt($provider->apiKey)]);
         if (filled($provider->baseUrl)) {
-            config(["ai.providers.{$driver}.url" => $provider->baseUrl]);
+            $credentials['url'] = $provider->baseUrl;
         }
+
+        // Keep per-provider settings out of the SDK's shared driver configuration.
+        $instance = app(AiManager::class)->build($credentials);
+
+        return $agent->prompt($prompt, provider: $instance->name(), model: $provider->model,
+            timeout: $timeout ?? $provider->timeoutSeconds);
     }
 
     protected function decrypt(?string $value): ?string

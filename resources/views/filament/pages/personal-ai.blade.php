@@ -1,6 +1,7 @@
 <x-filament-panels::page>
     @php
         $planKind = \App\Models\UserAiConnection::CHATGPT_PLAN;
+        $keyKind = \App\Models\UserAiConnection::API_KEY;
         $oauthSettings = $isAdmin ? \App\Filament\Pages\AiOAuthSettingsPage::getUrl(isAbsolute: false, panel: 'admin') : null;
     @endphp
 
@@ -16,22 +17,7 @@
                         {{ __('ChatGPT plan usage is paused. Check your limit in ChatGPT and save your selection to resume.') }}
                     </p>
                 @endif
-                <div class="flex flex-wrap items-center gap-2">
-                    @if ($selectedMethod === $planKind)
-                        <x-filament::badge color="success">{{ __('Active for product searches') }}</x-filament::badge>
-                    @else
-                        <form action="{{ route('personal-ai.method.save') }}" method="POST">
-                            @csrf
-                            <input type="hidden" name="method" value="{{ $planKind }}">
-                            <x-filament::button type="submit">{{ __('Use for product searches') }}</x-filament::button>
-                        </form>
-                    @endif
-                    <form action="{{ route('personal-ai.method.test') }}" method="POST">
-                        @csrf
-                        <input type="hidden" name="method" value="{{ $planKind }}">
-                        <x-filament::button color="gray" type="submit">{{ __('Test ChatGPT') }}</x-filament::button>
-                    </form>
-                </div>
+                <x-ai-connection-actions :method="$planKind" :active="$selectedMethod === $planKind" :test-label="__('Test ChatGPT')" />
             @elseif (! config('cenowiec.ai_enabled'))
                 <p class="text-sm">{{ __('AI is disabled for this installation.') }}</p>
             @elseif ($planSignIn)
@@ -70,6 +56,7 @@
                                         @endforeach
                                     </x-filament::input.select>
                                 </x-filament::input.wrapper>
+                                @error('model', 'chatgpt') <p class="text-sm text-danger-600">{{ $message }}</p> @enderror
                                 <x-filament::button type="submit">{{ __('Save') }}</x-filament::button>
                             </form>
                         @endif
@@ -123,63 +110,82 @@
             @endif
         </form>
         @if ($isAdmin)
-                <x-filament::button class="mt-4" tag="a" color="gray" :href="$oauthSettings">
+            <x-filament::button class="mt-4" tag="a" color="gray" :href="$oauthSettings">
                 {{ __('Configure OAuth connections') }}
             </x-filament::button>
         @endif
     </x-filament::section>
 
-    <x-filament::section collapsible :collapsed="blank($keySettings) && ! $errors->hasAny(['provider', 'model', 'api_key'])">
+    <x-filament::section id="personal-ai-key" collapsible :collapsed="blank($keySettings) && ! old('provider') && ! $errors->hasAny(['provider', 'model', 'api_key'])">
         <x-slot name="heading">{{ __('Your API provider') }}</x-slot>
         <x-slot name="description">{{ __('Use a key from your provider account. Manual searches can use your limit or be billed by that provider.') }}</x-slot>
 
-        <form action="{{ route('personal-ai.key.save') }}" method="POST" class="space-y-4">
-            @csrf
-            <div class="grid gap-4 md:grid-cols-2">
-                <div>
-                    <label class="mb-1 block text-sm font-medium" for="personal-ai-provider">{{ __('Provider') }}</label>
-                    <x-filament::input.wrapper>
-                        <x-filament::input.select id="personal-ai-provider" name="provider" required>
-                            @foreach ($providerOptions as $id => $label)
-                                <option value="{{ $id }}" @selected(old('provider', $keySettings['provider'] ?? null) === $id)>{{ $label }}</option>
-                            @endforeach
-                        </x-filament::input.select>
-                    </x-filament::input.wrapper>
-                    @error('provider') <p class="mt-1 text-sm text-danger-600">{{ $message }}</p> @enderror
-                </div>
-                <div>
-                    <label class="mb-1 block text-sm font-medium" for="personal-ai-model">{{ __('Model') }}</label>
-                    <x-filament::input.wrapper>
-                        <x-filament::input id="personal-ai-model" name="model" :value="old('model', $keySettings['model'] ?? '')" maxlength="120" required />
-                    </x-filament::input.wrapper>
-                    @error('model') <p class="mt-1 text-sm text-danger-600">{{ $message }}</p> @enderror
-                </div>
-                <div class="md:col-span-2">
-                    <label class="mb-1 block text-sm font-medium" for="personal-ai-key">{{ __('API key') }}</label>
-                    <x-filament::input.wrapper>
-                        <x-filament::input id="personal-ai-key" name="api_key" type="password" autocomplete="new-password" maxlength="2048" />
-                    </x-filament::input.wrapper>
-                    @if (filled($keySettings))
-                        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ __('Leave blank to keep the current API key.') }}</p>
-                    @endif
-                    @error('api_key') <p class="mt-1 text-sm text-danger-600">{{ $message }}</p> @enderror
-                </div>
-            </div>
+        <div class="space-y-4">
+            @if (filled($keySettings))
+                <p class="text-sm font-medium">{{ __('Connected') }} {{ $providerOptions[$keySettings['provider']] ?? $keySettings['provider'] }}</p>
+                <form action="{{ route('personal-ai.key.save') }}" method="POST" class="space-y-2">
+                    @csrf
+                    <input type="hidden" name="provider" value="{{ $keySettings['provider'] }}">
+                    <x-ai-model-field id="personal-ai-key-model" :selected="$keySettings['model'] ?? null" :models="$keySettings['models'] ?? []" />
+                    @error('model') <p class="text-sm text-danger-600">{{ $message }}</p> @enderror
+                    <x-filament::button type="submit">{{ __('Save model') }}</x-filament::button>
+                </form>
+                @if (isset($methodOptions[$keyKind]))
+                    <x-ai-connection-actions :method="$keyKind" :active="$selectedMethod === $keyKind" :test-label="__('Test API connection')" />
+                @endif
+            @endif
 
-            <x-filament::button type="submit">{{ __('Save') }}</x-filament::button>
-        </form>
+            @if ($apiAllowed)
+                <details @if (blank($keySettings) || old('provider') || $errors->hasAny(['api_key', 'provider'])) open @endif>
+                    <summary class="cursor-pointer text-sm font-medium">{{ filled($keySettings) ? __('Change API connection') : __('Connect with an API key') }}</summary>
+                    <form action="{{ route('personal-ai.key.save') }}" method="POST" class="mt-3 space-y-3">
+                        @csrf
+                        <div class="grid gap-4 md:grid-cols-2">
+                            <div>
+                                <label class="mb-1 block text-sm font-medium" for="personal-ai-provider">{{ __('Provider') }}</label>
+                                <x-filament::input.wrapper>
+                                    <x-filament::input.select id="personal-ai-provider" name="provider" required>
+                                        @foreach ($providerOptions as $id => $label)
+                                            <option value="{{ $id }}" @selected(old('provider', $keySettings['provider'] ?? null) === $id)>{{ $label }}</option>
+                                        @endforeach
+                                    </x-filament::input.select>
+                                </x-filament::input.wrapper>
+                                @error('provider') <p class="mt-1 text-sm text-danger-600">{{ $message }}</p> @enderror
+                            </div>
+                            <div>
+                                <label class="mb-1 block text-sm font-medium" for="personal-ai-api-key">{{ __('API key') }}</label>
+                                <x-filament::input.wrapper>
+                                    <x-filament::input id="personal-ai-api-key" name="api_key" type="password" autocomplete="new-password" maxlength="2048" :required="blank($keySettings)" />
+                                </x-filament::input.wrapper>
+                                @if (filled($keySettings))
+                                    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ __('Leave blank to keep the current API key.') }}</p>
+                                @endif
+                                @error('api_key') <p class="mt-1 text-sm text-danger-600">{{ $message }}</p> @enderror
+                            </div>
+                        </div>
+                        <details class="text-sm" @if (old('model')) open @endif>
+                            <summary class="cursor-pointer">{{ __('Enter the model ID manually') }}</summary>
+                            <x-filament::input.wrapper class="mt-2">
+                                <x-filament::input aria-label="{{ __('Model') }}" name="model" :value="old('model')" maxlength="120" />
+                            </x-filament::input.wrapper>
+                        </details>
+                        <x-filament::button type="submit">{{ __('Save connection') }}</x-filament::button>
+                    </form>
+                </details>
+            @endif
 
-        @if (filled($keySettings))
-            <form action="{{ route('personal-ai.key.remove') }}" method="POST" class="mt-3">
-                @csrf
-                @method('DELETE')
-                <x-filament::button color="gray" type="submit">{{ __('Remove API connection') }}</x-filament::button>
-            </form>
-        @endif
+            @if (filled($keySettings))
+                <form action="{{ route('personal-ai.key.remove') }}" method="POST">
+                    @csrf
+                    @method('DELETE')
+                    <x-filament::button color="gray" type="submit">{{ __('Remove API connection') }}</x-filament::button>
+                </form>
+            @endif
+        </div>
     </x-filament::section>
 
     @foreach ($oauthProviders as $provider => $oauth)
-        <x-filament::section collapsible :collapsed="! $oauth['connected'] && ! $oauth['canConnect'] && ! $errors->getBag($provider)->any()">
+        <x-filament::section :id="'personal-ai-'.$provider" collapsible :collapsed="! $oauth['connected'] && ! $oauth['canConnect'] && ! $errors->getBag($provider)->any()">
             <x-slot name="heading">{{ $provider === 'gemini' ? __('Gemini OAuth') : __('Claude Platform OAuth (beta)') }}</x-slot>
             <x-slot name="description">{{ $provider === 'gemini'
                 ? __('Connect a Google account with access to your Cloud project. Gemini API usage counts against that project.')
@@ -195,25 +201,35 @@
                         <p role="status" class="text-sm text-warning-600">{{ __('Reconnect this provider to resume searches.') }}</p>
                     @endif
                 @endif
-                @if ($oauth['connected'] ? $oauth['canEdit'] : $oauth['canConnect'])
-                    <form action="{{ route($oauth['connected'] ? 'personal-ai.oauth.model' : 'personal-ai.oauth.connect', $provider) }}" method="POST" class="space-y-3">
+                @if ($oauth['canEdit'])
+                    <form action="{{ route('personal-ai.oauth.model', $provider) }}" method="POST" class="space-y-2">
                         @csrf
-                        @if ($provider === 'gemini' && ! $oauth['connected'])
+                        <x-ai-model-field :id="$provider.'-oauth-model'" :selected="$oauth['settings']['model'] ?? null" :models="$oauth['settings']['models'] ?? []" />
+                        @error('model', $provider) <p class="text-sm text-danger-600">{{ $message }}</p> @enderror
+                        <x-filament::button type="submit">{{ __('Save model') }}</x-filament::button>
+                    </form>
+                    @if (isset($methodOptions[$oauth['method']]))
+                        <x-ai-connection-actions :method="$oauth['method']" :active="$selectedMethod === $oauth['method']"
+                            :test-label="$provider === 'gemini' ? __('Test Gemini') : __('Test Claude')" />
+                    @endif
+                @endif
+                @if ($oauth['canConnect'] && (! $oauth['canEdit'] || ($oauth['settings']['reconnect_required'] ?? false)))
+                    <form action="{{ route('personal-ai.oauth.connect', $provider) }}" method="POST" class="space-y-3">
+                        @csrf
+                        @if ($provider === 'gemini')
                             <label class="block text-sm font-medium" for="gemini-project-id">{{ __('Google Cloud project ID') }}</label>
                             <x-filament::input.wrapper>
                                 <x-filament::input id="gemini-project-id" name="project_id" :value="old('project_id', $oauth['settings']['project_id'] ?? '')" maxlength="30" required />
                             </x-filament::input.wrapper>
                             @error('project_id', 'gemini') <p class="text-sm text-danger-600">{{ $message }}</p> @enderror
                         @endif
-                        <label class="block text-sm font-medium" for="{{ $provider }}-oauth-model">{{ __('Model') }}</label>
-                        <x-filament::input.wrapper>
-                            <x-filament::input id="{{ $provider }}-oauth-model" name="model" :value="$errors->getBag($provider)->any() ? old('model') : ($oauth['settings']['model'] ?? '')" maxlength="120" required />
-                        </x-filament::input.wrapper>
-                        @error('model', $provider) <p class="text-sm text-danger-600">{{ $message }}</p> @enderror
-                        <x-filament::button type="submit">{{ $oauth['connected'] ? __('Save') : ($provider === 'gemini' ? __('Continue with Google') : __('Link your Claude organization')) }}</x-filament::button>
+                        <x-filament::button type="submit">{{ $provider === 'gemini' ? __('Continue with Google') : __('Link your Claude organization') }}</x-filament::button>
                     </form>
-                @else
+                @elseif (! $oauth['canConnect'] && ! $oauth['canEdit'])
                     <p class="text-sm">{{ __('OAuth is available after the administrator registers this application with the provider.') }}</p>
+                    @if ($oauthSettings !== null)
+                        <x-filament::button tag="a" color="gray" :href="$oauthSettings.'#ai-oauth-'.$provider">{{ __('Configure OAuth connections') }}</x-filament::button>
+                    @endif
                 @endif
                 @if ($oauth['connected'])
                     <form action="{{ route('personal-ai.oauth.disconnect', $provider) }}" method="POST">

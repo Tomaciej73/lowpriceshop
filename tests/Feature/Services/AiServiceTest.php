@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Services;
 
+use App\Dto\AiProviderConfigDto;
+use App\Enums\AiProvider;
 use App\Exceptions\AiProviderException;
 use App\Services\Ai\ConfiguredStructuredAgent;
 use App\Services\AiService;
@@ -9,6 +11,7 @@ use App\Services\Helpers\SettingsHelper;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
@@ -98,7 +101,7 @@ class AiServiceTest extends TestCase
     {
         // Provider api_key decrypts to 'test-key' (see setActiveProvider()).
         $this->setActiveProvider();
-        Log::spy();
+        $log = Log::spy();
 
         ConfiguredStructuredAgent::fake(function () {
             throw new \RuntimeException('Unauthorized: Bearer test-key was rejected');
@@ -112,14 +115,14 @@ class AiServiceTest extends TestCase
             );
             $this->fail('Expected AiProviderException to be thrown.');
         } catch (AiProviderException $e) {
-            $this->assertStringContainsString('RuntimeException', $e->getMessage());
+            $this->assertSame('The AI operation could not be completed. Try again in a moment.', $e->getMessage());
         }
 
-        Log::shouldHaveReceived('error')->withArgs(function (string $message, array $context): bool {
-            return $message === 'Strukturalne zapytanie do AI nie powiodło się.'
-                && ! str_contains($context['message'], 'test-key')
-                && str_contains($context['message'], '[redacted]');
-        });
+        $log->shouldHaveReceived('warning')->withArgs(function (string $message, array $context): bool {
+            return $context['provider'] === 'anthropic' && $context['stage'] === 'inference'
+                && str_contains($message, 'RuntimeException') && ! str_contains($message, 'test-key')
+                && ! str_contains(json_encode($context), 'test-key');
+        })->once();
     }
 
     public function test_structured_returns_null_when_default_points_nowhere(): void
@@ -166,7 +169,30 @@ class AiServiceTest extends TestCase
         $result = AiService::new()->testConnection();
 
         $this->assertIsString($result);
-        $this->assertStringContainsString('RuntimeException', $result);
+        $this->assertSame('The AI operation could not be completed. Try again in a moment.', $result);
+    }
+
+    public function test_admin_model_tests_use_the_selected_rows_credentials_and_endpoint(): void
+    {
+        $defaultUrl = config('ai.providers.openai.url');
+        $first = new AiProviderConfigDto('first', 'First', AiProvider::OpenAI, 'fixture-model', 'https://proxy.example.test/v1', Crypt::encryptString('fixture-first-key'));
+        $second = new AiProviderConfigDto('second', 'Second', AiProvider::OpenAI, 'fixture-model', apiKey: Crypt::encryptString('fixture-second-key'));
+        Http::preventStrayRequests();
+        Http::fake(['*/responses' => Http::response([
+            'id' => 'resp_fixture', 'status' => 'completed',
+            'output' => [['type' => 'message', 'role' => 'assistant', 'content' => [
+                ['type' => 'output_text', 'text' => '{"ok":1}'],
+            ]]],
+        ])]);
+
+        $service = AiService::new();
+        $this->assertTrue($service->testProviderConfig($first));
+        $this->assertTrue($service->testProviderConfig($second));
+        Http::assertSent(fn (Request $request): bool => $request->url() === $first->baseUrl.'/responses'
+            && $request->hasHeader('Authorization', 'Bearer fixture-first-key'));
+        Http::assertSent(fn (Request $request): bool => $request->url() === rtrim($defaultUrl, '/').'/responses'
+            && $request->hasHeader('Authorization', 'Bearer fixture-second-key'));
+        $this->assertSame($defaultUrl, config('ai.providers.openai.url'));
     }
 
     public function test_test_connection_returns_true_when_ollama_is_reachable_and_model_present(): void
@@ -180,6 +206,7 @@ class AiServiceTest extends TestCase
                 ['name' => 'qwen2.5-coder:7b'],
             ]]),
         ]);
+        ConfiguredStructuredAgent::fake([['ok' => 1]]);
 
         $result = AiService::new()->testConnection();
 
@@ -196,7 +223,7 @@ class AiServiceTest extends TestCase
         $result = AiService::new()->testConnection();
 
         $this->assertIsString($result);
-        $this->assertStringContainsString("model 'gemma4:e4b' was not found", $result);
+        $this->assertSame('The selected model is unavailable. Choose a model you have access to.', $result);
     }
 
     public function test_test_connection_reports_when_ollama_is_unreachable(): void
@@ -208,6 +235,6 @@ class AiServiceTest extends TestCase
 
         $result = AiService::new()->testConnection();
 
-        $this->assertSame('Could not reach Ollama at http://unreachable:11434.', $result);
+        $this->assertSame('The provider is currently unreachable. Try again in a moment.', $result);
     }
 }

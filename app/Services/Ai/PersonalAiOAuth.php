@@ -2,6 +2,7 @@
 
 namespace App\Services\Ai;
 
+use App\Exceptions\AiConnectionFailure;
 use App\Models\User;
 use App\Models\UserAiConnection;
 use Illuminate\Cache\DatabaseStore;
@@ -10,7 +11,6 @@ use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
-use RuntimeException;
 use Throwable;
 
 class PersonalAiOAuth
@@ -20,7 +20,7 @@ class PersonalAiOAuth
         'claude' => UserAiConnection::CLAUDE_OAUTH,
     ];
 
-    public function __construct(private AiOAuthConfiguration $configuration) {}
+    public function __construct(private AiOAuthConfiguration $configuration, private AiModelCatalog $models) {}
 
     public static function webOrigin(bool $allowLoopback = true): ?string
     {
@@ -92,15 +92,16 @@ class PersonalAiOAuth
                 'prompt' => 'consent select_account',
             ];
         } else {
-            $par = $this->request()->post($config['par_url'], $parameters + $this->clientAuthentication($provider, $config) + [
+            $par = AiConnectionFailure::send('oauth_prepare', fn () => $this->request()->post($config['par_url'], $parameters + $this->clientAuthentication($provider, $config) + [
                 'scope' => 'billing:attribution offline_access',
                 'connection_type' => 'organization_shared',
                 'connection_auth_target' => 'platform',
                 'user_profile_id' => $connection->credentials['profile_id'],
-            ]);
+            ]));
+            AiConnectionFailure::requireSuccess($par, 'oauth_prepare');
             $requestUri = $par->json('request_uri');
             if ($par->status() !== 201 || ! is_string($requestUri) || blank($requestUri)) {
-                throw new RuntimeException('Claude did not accept the authorization request.');
+                throw new AiConnectionFailure('oauth_prepare', 'invalid_response', $par->status());
             }
             $parameters = ['client_id' => $config['client_id'], 'request_uri' => $requestUri];
         }
@@ -108,7 +109,7 @@ class PersonalAiOAuth
         return [$config['authorize_url'].'?'.http_build_query($parameters, encoding_type: PHP_QUERY_RFC3986), $transaction];
     }
 
-    public function complete(User $user, string $provider, array $transaction, array $callback): void
+    public function complete(User $user, string $provider, array $transaction, array $callback): ?AiConnectionFailure
     {
         abort_unless($this->configured($provider), 403);
         $config = $this->configuration->get($provider);
@@ -116,25 +117,32 @@ class PersonalAiOAuth
             || ($transaction['auth_version'] ?? null) !== (int) $user->auth_version
             || ($transaction['client_id'] ?? null) !== $config['client_id']
             || ($transaction['expires_at'] ?? 0) <= now()->timestamp
-            || ! is_string($callback['state'] ?? null) || ! hash_equals($transaction['state'], $callback['state'])
-            || isset($callback['error']) || ! is_string($callback['code'] ?? null) || blank($callback['code'])
+            || ! is_string($callback['state'] ?? null) || ! hash_equals($transaction['state'], $callback['state'])) {
+            throw new AiConnectionFailure('oauth_callback', 'session');
+        }
+        if (isset($callback['error'])) {
+            $error = AiConnectionFailure::knownError($callback['error']);
+            throw new AiConnectionFailure('oauth_callback', $error === 'access_denied' ? 'cancelled' : 'rejected', providerError: $error);
+        }
+        if (! is_string($callback['code'] ?? null) || blank($callback['code'])
             || ($provider === 'claude' && ($callback['iss'] ?? null) !== $config['issuer'])) {
-            throw new RuntimeException('Invalid AI authorization callback.');
+            throw new AiConnectionFailure('oauth_callback', 'session');
         }
 
-        $this->lock($user, $provider, 4)->block(5, function () use ($user, $provider, $config, $transaction, $callback): void {
+        return $this->lock($user, $provider, 4)->block(5, function () use ($user, $provider, $config, $transaction, $callback): ?AiConnectionFailure {
             $connection = $this->connection($user, $provider);
             if ($connection?->revision !== $transaction['revision']) {
-                throw new RuntimeException('The AI connection changed during authorization.');
+                throw new AiConnectionFailure('oauth_callback', 'session');
             }
 
-            $response = $this->request()->asForm()->post($config['token_url'], $this->clientAuthentication($provider, $config) + [
+            $response = AiConnectionFailure::send('token_exchange', fn () => $this->request()->asForm()->post($config['token_url'], $this->clientAuthentication($provider, $config) + [
                 'grant_type' => 'authorization_code',
                 'code' => $callback['code'],
                 'redirect_uri' => $transaction['redirect_uri'],
                 'code_verifier' => $transaction['verifier'],
-            ]);
-            $tokens = $this->tokens($response->successful() ? (array) $response->json() : [], $config['api_scope']);
+            ]));
+            AiConnectionFailure::requireSuccess($response, 'token_exchange');
+            $tokens = $this->tokens((array) $response->json(), $config['api_scope'], 'token_exchange');
             $credentials = $tokens + $transaction['settings'] + ['client_id' => $config['client_id']];
             if ($provider === 'gemini') {
                 $credentials += $this->geminiIdentity($config, $credentials);
@@ -142,11 +150,22 @@ class PersonalAiOAuth
                 $credentials['profile_id'] = $connection->credentials['profile_id'];
                 $credentials['connection_id'] = $this->identifier($response->json('connection_id'), 'ocon_');
             }
+            $catalogFailure = null;
+            try {
+                if (blank($credentials['model'] ?? null)) {
+                    $credentials['models'] = $this->models->forOAuth($provider, $tokens['access_token'], $credentials['project_id'] ?? null);
+                }
+            } catch (AiConnectionFailure $failure) {
+                // Preserve the authorized account if only the model listing failed.
+                $catalogFailure = $failure;
+            }
 
             $user->aiConnections()->updateOrCreate(['kind' => self::CONNECTIONS[$provider]], [
                 'revision' => (string) Str::uuid(),
                 'credentials' => $credentials,
             ]);
+
+            return $catalogFailure;
         });
     }
 
@@ -175,8 +194,12 @@ class PersonalAiOAuth
                     ? $this->clientAuthentication($provider, $config) + ['connection_id' => $saved['connection_id']]
                     : ['token' => $previous];
 
-                return $this->request()->asForm()->post($config['revoke_url'], $params)->successful();
-            } catch (Throwable) {
+                AiConnectionFailure::requireSuccess($this->request()->asForm()->post($config['revoke_url'], $params), 'revoke');
+
+                return true;
+            } catch (Throwable $failure) {
+                AiConnectionFailure::from($failure, 'revoke')->writeLog($provider, 'oauth', actorId: $user->getKey());
+
                 return false;
             }
         });
@@ -186,7 +209,9 @@ class PersonalAiOAuth
     {
         $this->lock($user, $provider)->block(5, function () use ($user, $provider, $model): void {
             $connection = $this->connection($user, $provider);
-            abort_unless($connection !== null && $this->usable($connection), 422);
+            if ($connection === null || ! $this->usable($connection)) {
+                throw new AiConnectionFailure('model_save', 'reconnect');
+            }
             $connection->update([
                 'revision' => (string) Str::uuid(),
                 'credentials' => array_replace($connection->credentials, ['model' => $model]),
@@ -201,16 +226,19 @@ class PersonalAiOAuth
         }
         $config = $this->configuration->get('claude');
 
-        return $this->request()->withToken($this->claudeToken($config, 'operator_token'))
+        $response = AiConnectionFailure::send('model_list', fn () => $this->request()->withToken($this->claudeToken($config, 'operator_token'))
             ->withHeaders(['anthropic-version' => $config['api_version']])
-            ->get(config('personal_ai.providers.anthropic.url').'/models', ['limit' => 1])->successful();
+            ->get(config('personal_ai.providers.anthropic.url').'/models', ['limit' => 1]));
+        AiConnectionFailure::requireSuccess($response, 'model_list');
+
+        return true;
     }
 
     public function generate(User $user, UserAiConnection $connection, string $instructions, string $input): ?string
     {
         $provider = array_search($connection->kind, self::CONNECTIONS, true);
         if ($provider === false || ($saved = $this->access($user, $provider, $connection->revision)) === null) {
-            return null;
+            throw new AiConnectionFailure('inference', 'reconnect');
         }
 
         $client = $this->request()->withToken($saved['access_token']);
@@ -234,7 +262,9 @@ class PersonalAiOAuth
             $text = collect($response->json('content', []))->firstWhere('type', 'text')['text'] ?? null;
         }
 
-        return $response->successful() && is_string($text) ? data_get(json_decode($text, true), 'query') : null;
+        AiConnectionFailure::requireSuccess($response, 'inference');
+
+        return is_string($text) ? data_get(json_decode($text, true), 'query') : null;
     }
 
     private function access(User $user, string $provider, string $revision): ?array
@@ -247,7 +277,7 @@ class PersonalAiOAuth
 
             $saved = $connection->credentials;
             if (! empty($saved['reconnect_required'])) {
-                return null;
+                throw new AiConnectionFailure('token_refresh', 'reconnect');
             }
             if ($saved['expires_at'] > now()->timestamp) {
                 return $saved;
@@ -262,7 +292,7 @@ class PersonalAiOAuth
                 // A lost response may have consumed this rotating refresh token.
                 $connection->update(['credentials' => array_replace($saved, ['reconnect_required' => true])]);
             }
-            $response = $this->request()->asForm()->post($config['token_url'], $parameters);
+            $response = AiConnectionFailure::send('token_refresh', fn () => $this->request()->asForm()->post($config['token_url'], $parameters));
             if (! $response->successful()) {
                 if ($response->json('error') === 'invalid_grant') {
                     $connection->update(['credentials' => array_replace($saved, ['reconnect_required' => true])]);
@@ -271,10 +301,10 @@ class PersonalAiOAuth
                     $connection->update(['credentials' => $saved]);
                 }
 
-                return null;
+                throw AiConnectionFailure::response($response, 'token_refresh');
             }
 
-            $tokens = $this->tokens((array) $response->json(), $config['api_scope'], $provider === 'gemini' ? $saved : []);
+            $tokens = $this->tokens((array) $response->json(), $config['api_scope'], 'token_refresh', $provider === 'gemini' ? $saved : []);
             $saved = array_replace($saved, $tokens);
             $connection->update(['credentials' => $saved]);
 
@@ -284,17 +314,22 @@ class PersonalAiOAuth
 
     private function geminiIdentity(array $config, array $credentials): array
     {
-        $identity = $this->request()->withToken($credentials['access_token'])->get($config['user_info_url']);
+        $identity = AiConnectionFailure::send('identity', fn () => $this->request()->withToken($credentials['access_token'])->get($config['user_info_url']));
+        AiConnectionFailure::requireSuccess($identity, 'identity');
         $email = $identity->json('email');
-        if (! $identity->successful() || ! is_string($email) || $identity->json('email_verified') !== true) {
-            throw new RuntimeException('Google account identification failed.');
+        if (! is_string($email) || $identity->json('email_verified') !== true) {
+            throw new AiConnectionFailure('identity', 'access');
         }
 
-        $model = $this->request()->withToken($credentials['access_token'])
+        if (blank($credentials['model'] ?? null)) {
+            return ['email' => $email];
+        }
+        $model = AiConnectionFailure::send('model_list', fn () => $this->request()->withToken($credentials['access_token'])
             ->withHeaders(['x-goog-user-project' => $credentials['project_id']])
-            ->get(config('personal_ai.providers.gemini.url').'/models/'.rawurlencode($credentials['model']));
-        if (! $model->successful() || ! in_array('generateContent', (array) $model->json('supportedGenerationMethods'), true)) {
-            throw new RuntimeException('Gemini project or model is unavailable.');
+            ->get(config('personal_ai.providers.gemini.url').'/models/'.rawurlencode($credentials['model'])));
+        AiConnectionFailure::requireSuccess($model, 'model_list');
+        if (! in_array('generateContent', (array) $model->json('supportedGenerationMethods'), true)) {
+            throw new AiConnectionFailure('model_list', 'model_unavailable');
         }
 
         return ['email' => $email];
@@ -308,14 +343,15 @@ class PersonalAiOAuth
                 return $current;
             }
 
-            $response = $this->request()->withToken($this->claudeToken($config, 'operator_token'))
+            $response = AiConnectionFailure::send('oauth_profile', fn () => $this->request()->withToken($this->claudeToken($config, 'operator_token'))
                 ->withHeaders(['anthropic-version' => $config['api_version']])
                 ->post(config('personal_ai.providers.anthropic.url').'/user_profiles', [
                     'external_user_details' => [
                         'reference_id' => hash_hmac('sha256', 'claude-profile:'.$user->getKey(), config('app.key')),
                     ],
-                ]);
-            $profile = $this->identifier($response->successful() ? $response->json('id') : null, 'uprof_');
+                ]));
+            AiConnectionFailure::requireSuccess($response, 'oauth_profile');
+            $profile = $this->identifier($response->json('id'), 'uprof_');
 
             return $user->aiConnections()->updateOrCreate(['kind' => UserAiConnection::CLAUDE_OAUTH], [
                 'revision' => (string) Str::uuid(),
@@ -327,7 +363,7 @@ class PersonalAiOAuth
     private function identifier(mixed $value, string $prefix): string
     {
         if (! is_string($value) || ! str_starts_with($value, $prefix) || preg_match('/\A[a-zA-Z0-9_-]+\z/', $value) !== 1) {
-            throw new RuntimeException('Invalid Claude identifier.');
+            throw new AiConnectionFailure('identity', 'invalid_response');
         }
 
         return $value;
@@ -351,13 +387,13 @@ class PersonalAiOAuth
             $token = is_string($path) && is_readable($path) ? trim((string) file_get_contents($path, length: 16_384)) : '';
         }
         if (blank($token)) {
-            throw new RuntimeException('The Claude workload credential is unavailable.');
+            throw new AiConnectionFailure('oauth_client', 'configuration');
         }
 
         return $token;
     }
 
-    private function tokens(array $body, string $requiredScope, array $previous = []): array
+    private function tokens(array $body, string $requiredScope, string $stage, array $previous = []): array
     {
         $scope = (string) ($body['scope'] ?? $previous['scope'] ?? '');
         $refresh = $body['refresh_token'] ?? $previous['refresh_token'] ?? null;
@@ -366,7 +402,7 @@ class PersonalAiOAuth
             || ! is_string($body['access_token'] ?? null) || blank($body['access_token'])
             || ! is_string($refresh) || blank($refresh) || $lifetime <= 0
             || strcasecmp((string) ($body['token_type'] ?? ''), 'Bearer') !== 0) {
-            throw new RuntimeException('AI OAuth permission or token is missing.');
+            throw new AiConnectionFailure($stage, 'consent');
         }
 
         return [

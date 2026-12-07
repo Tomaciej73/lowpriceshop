@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\AiConnectionFailure;
 use App\Filament\Pages\PersonalAiSettingsPage;
 use App\Services\Ai\ChatGptPlanTransfer;
 use Filament\Notifications\Notification;
@@ -20,7 +21,8 @@ class ChatGptPlanTransferController
         abort_unless($this->transfer->canReceiveInBrowser($user, $request->getSchemeAndHttpHost()), 403);
         try {
             $this->transfer->createPublicKey($user);
-        } catch (Throwable) {
+        } catch (Throwable $failure) {
+            AiConnectionFailure::from($failure, 'transfer_key')->writeLog('chatgpt', 'plan', actorId: $user->getKey());
             Notification::make()->title(__('Could not generate the ChatGPT transfer key'))->warning()->send();
         }
 
@@ -39,7 +41,8 @@ class ChatGptPlanTransferController
             return response()->streamDownload(static fn () => print $payload, 'cenowiec-chatgpt.txt', [
                 'Content-Type' => 'application/octet-stream',
             ]);
-        } catch (Throwable) {
+        } catch (Throwable $failure) {
+            AiConnectionFailure::from($failure, 'transfer_export')->writeLog('chatgpt', 'plan', actorId: $user->getKey());
             Notification::make()->title(__('Check the recipient key and reconnect the local ChatGPT account if needed.'))->warning()->send();
 
             return $this->settings();
@@ -55,7 +58,8 @@ class ChatGptPlanTransferController
         try {
             $this->transfer->import($user, $request->file('transfer_file')->getContent());
             Notification::make()->title(__('ChatGPT plan connected'))->success()->send();
-        } catch (Throwable) {
+        } catch (Throwable $failure) {
+            AiConnectionFailure::from($failure, 'transfer_import')->writeLog('chatgpt', 'plan', actorId: $user->getKey());
             Notification::make()->title(__('Could not import the ChatGPT file. Check the recipient key and the validity of the local connection.'))->warning()->send();
         }
 

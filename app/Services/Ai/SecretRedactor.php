@@ -16,6 +16,7 @@ final class SecretRedactor
 
         $message = preg_replace('/\bBearer\s+[A-Za-z0-9._\-]+/i', 'Bearer [redacted]', $message) ?? $message;
         $message = preg_replace('/\bsk-[A-Za-z0-9._\-]{8,}/', '[redacted]', $message) ?? $message;
+        $message = preg_replace('/\bAIza[A-Za-z0-9_\-]{20,}/', '[redacted]', $message) ?? $message;
 
         return $message;
     }

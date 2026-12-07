@@ -59,17 +59,28 @@ class AiServiceHealthTest extends TestCase
         $provider = $this->provider();
         $health = AiProviderHealth::new();
 
-        // The Ollama connection test lists models rather than generating, which proves the
-        // HTTP front end is up but not that generation works - the exact state the breaker
-        // exists for. It must therefore neither open nor close it.
+        // A failure while listing models must leave the generation circuit breaker unchanged.
         $result = AiService::new()->testProviderConfig($provider);
 
-        $this->assertSame('Could not reach Ollama at http://ai.example:11434.', $result);
+        $this->assertSame('The provider is currently unreachable. Try again in a moment.', $result);
 
         $this->assertFalse(
             $health->isUnavailable($provider),
             'A reachability check must not open the breaker; only a real generation counts.'
         );
+    }
+
+    public function test_a_failed_ollama_generation_fails_the_test_even_if_models_are_listed(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            '*/api/tags' => Http::response(['models' => [['name' => 'm']]]),
+            '*' => Http::response('Model is still starting', 503),
+        ]);
+        $provider = $this->provider();
+
+        $this->assertSame('The provider is currently unreachable. Try again in a moment.', AiService::new()->testProviderConfig($provider));
+        $this->assertTrue(AiProviderHealth::new()->isUnavailable($provider));
     }
 
     private function provider(): AiProviderConfigDto

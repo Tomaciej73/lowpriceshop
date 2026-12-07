@@ -33,7 +33,8 @@ class AiOAuthSettingsPage extends Page
         $hostedOrigin = $plan->hostedOrigin();
         $localOrigin = $plan->authorizationOrigin();
         $origin = request()->getSchemeAndHttpHost();
-        $personalPage = PersonalAiSettingsPage::getUrl(isAbsolute: false, panel: 'admin').'#chatgpt-plan';
+        $personalPage = PersonalAiSettingsPage::getUrl(isAbsolute: false, panel: 'admin');
+        $oauth = app(PersonalAiOAuth::class);
         $connections = app(AiOAuthConfiguration::class)->forPanel();
 
         return [
@@ -41,8 +42,12 @@ class AiOAuthSettingsPage extends Page
             'hostedOrigin' => $hostedOrigin,
             'canConnectHostedPlan' => $hostedOrigin === $origin,
             'localPlanPage' => ChatGptPlan::loopbackOrigin($origin) !== null && $localOrigin !== null && $plan->allowsLocal(auth()->user())
-                ? $localOrigin.$personalPage : null,
-            'hostedPlanPage' => $hostedOrigin === null ? null : $hostedOrigin.$personalPage,
+                ? $localOrigin.$personalPage.'#chatgpt-plan' : null,
+            'hostedPlanPage' => $hostedOrigin === null ? null : $hostedOrigin.$personalPage.'#chatgpt-plan',
+            'providerLinks' => $webOrigin === null ? [] : array_filter([
+                'gemini' => $oauth->configured('gemini') ? $webOrigin.$personalPage.'#personal-ai-gemini' : null,
+                'claude' => $oauth->configured('claude') ? $webOrigin.$personalPage.'#personal-ai-claude' : null,
+            ]),
             'isPublicInstallation' => $publicOrigin !== null,
             'callbackUrls' => [
                 'local' => null,

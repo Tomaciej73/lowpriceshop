@@ -4,11 +4,14 @@ namespace Tests\Feature\Filament;
 
 use App\Filament\Pages\AppSettingsPage;
 use App\Models\User;
+use App\Services\Ai\ConfiguredStructuredAgent;
 use App\Services\Helpers\SettingsHelper;
 use Filament\Forms\Components\Select;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Once;
 use Livewire\Livewire;
@@ -120,9 +123,29 @@ class AppSettingsOllamaModelsTest extends TestCase
                 'base_url' => 'http://ai.example:11434', 'model' => 'gemma4:e4b']],
         ]);
         Http::fake(['*/api/tags' => Http::response(['models' => [['name' => 'gemma4:e4b']]])]);
+        ConfiguredStructuredAgent::fake([['ok' => 1]]);
 
         Livewire::test(AppSettingsPage::class)
             ->call('testProviderById', 'p1')
             ->assertNotified('Connection succeeded');
+    }
+
+    public function test_admin_can_load_cloud_models_from_the_saved_provider_row(): void
+    {
+        $this->setAiSettings([
+            'enabled' => true,
+            'providers' => [['id' => 'openai-fixture', 'name' => 'OpenAI', 'type' => 'openai',
+                'api_key' => Crypt::encryptString('fixture-cloud-key')]],
+        ]);
+        Http::preventStrayRequests();
+        Http::fake([config('personal_ai.providers.openai.url').'/models' => Http::response(['data' => [['id' => 'fixture-model']]])]);
+
+        $livewire = Livewire::test(AppSettingsPage::class);
+        $row = array_key_first($livewire->get('data.integrated_services.ai.providers'));
+        $fieldKey = 'data.integrated_services.ai.providers.'.$row.'.model_text';
+        $livewire->call('mountFormComponentAction', $fieldKey, 'refreshCloudModels')
+            ->assertSet('cloudAiModels', ['openai-fixture' => ['fixture-model']])
+            ->assertNotified('Models loaded. Choose a model.');
+        Http::assertSent(fn (Request $request): bool => $request->hasHeader('Authorization', 'Bearer fixture-cloud-key'));
     }
 }

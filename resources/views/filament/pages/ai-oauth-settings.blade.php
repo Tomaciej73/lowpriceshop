@@ -53,6 +53,10 @@
                         <x-filament::button tag="a" :href="$localPlanPage">{{ __('Open local ChatGPT sign-in') }}</x-filament::button>
                     @endif
                 </div>
+            @elseif (isset($providerLinks[$provider]))
+                <x-filament::button class="mb-4" tag="a" :href="$providerLinks[$provider]">
+                    {{ __('Connect your account in My AI') }}
+                </x-filament::button>
             @endif
 
             <details class="text-sm" @if ($hasErrors) open @endif>

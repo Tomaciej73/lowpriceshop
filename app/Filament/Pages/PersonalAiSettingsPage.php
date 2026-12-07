@@ -56,15 +56,16 @@ class PersonalAiSettingsPage extends Page
             $credentials = $connection->credentials ?? [];
             $oauthProviders[$provider] = [
                 'connected' => filled($credentials['access_token'] ?? null),
+                'method' => $kind,
                 'canConnect' => $oauthOrigin !== null && $origin === $oauthOrigin && $oauth->configured($provider),
                 'canEdit' => $connection !== null && $oauth->usable($connection),
-                'settings' => Arr::only($credentials, ['email', 'project_id', 'model', 'reconnect_required']),
+                'settings' => Arr::only($credentials, ['email', 'project_id', 'model', 'models', 'reconnect_required']),
             ];
         }
 
         return [
             'providerOptions' => array_map(fn (array $provider): string => $provider['name'], config('personal_ai.providers')),
-            'keySettings' => Arr::only($key->credentials ?? [], ['provider', 'model']),
+            'keySettings' => Arr::only($key->credentials ?? [], ['provider', 'model', 'models']),
             'methodOptions' => $ai->methodOptions($user),
             'selectedMethod' => $ai->selectedMethod($user),
             'apiAllowed' => $ai->apiAllowed(),
