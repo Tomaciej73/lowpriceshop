@@ -638,7 +638,7 @@ class SearchService
                 }
 
                 $this->verifyAdditionalResults(
-                    $this->indexCandidates($result['candidates'], ucfirst($provider)),
+                    $this->indexCandidates($result['candidates'], $provider === 'serper' ? 'Serper.dev' : ucfirst($provider)),
                     (int) config("services.{$provider}.max_results"),
                 );
                 if ((! $this->broaderCoverage || $searchPhrase !== null)
@@ -665,19 +665,21 @@ class SearchService
 
         $count = count($result['candidates']);
         $this->providerDiagnostics[] = ['provider' => $provider, 'country' => $country, 'status' => $result['status'], 'results' => $count];
-        logger()->info('Źródło zapasowe '.ucfirst($provider).' ('.$country.'): '.$count.' wyników, status '.$result['status'].'.', [
+        $providerName = $provider === 'serper' ? 'Serper.dev' : ucfirst($provider);
+        logger()->info('Źródło zapasowe '.$providerName.' ('.$country.'): '.$count.' wyników, status '.$result['status'].'.', [
             'event' => 'search.fallback_completed', 'provider' => $provider, 'country' => $country,
             'status' => $result['status'], 'results' => $count,
         ]);
-        $parameters = ['provider' => ucfirst($provider)];
+        $parameters = ['provider' => $providerName];
         if ($result['status'] === 'ok') {
             $this->log(':provider backup search returned :count links', parameters: $parameters + ['count' => $count]);
         } else {
             $this->providerFailed = true;
             $this->log(match ($result['status']) {
-                'quota_exhausted' => $provider === 'grok' ? ':provider monthly request limit reached' : 'The free :provider quota is exhausted',
+                'quota_exhausted' => 'The free :provider quota is exhausted',
                 'requires_free_plan' => 'Tavily backup search requires the free plan with pay-as-you-go disabled',
                 'rate_limited' => ':provider has temporarily limited the search rate',
+                'credentials_rejected' => ':provider rejected the API credentials',
                 default => ':provider backup search is temporarily unavailable',
             }, ['icon' => Icons::Warning->value], $parameters);
         }

@@ -41,25 +41,39 @@
                     'ok' => __('Available when needed'),
                     'unchecked' => __('Waiting for the first backup search'),
                     'not_configured' => __('Missing API configuration'),
-                    'disabled' => __('Monthly request limit set to zero'),
-                    'quota_exhausted' => $name === 'grok' ? __('Monthly request limit reached') : __('Free quota used up'),
+                    'disabled' => $name === 'serper' ? __('Starter limit set to zero') : __('Monthly request limit set to zero'),
+                    'quota_exhausted' => __('Free quota used up'),
                     'requires_free_plan' => __('Tavily backup search requires the free plan with pay-as-you-go disabled'),
                     'rate_limited' => __('Temporary request rate limit'),
+                    'credentials_rejected' => __('Provider rejected the API credentials'),
                     default => __('Provider temporarily unavailable'),
                 };
             @endphp
 
             <div class="space-y-1">
                 <dt class="flex items-center gap-2 text-sm font-medium">
-                    {{ ucfirst($name) }}
+                    @if ($name === 'serper')
+                        <x-filament::icon icon="heroicon-o-shopping-bag" class="h-4 w-4" />
+                    @endif
+                    {{ $name === 'serper' ? 'Serper.dev' : ucfirst($name) }}
                     <x-filament::badge :color="$enabled ? 'success' : 'gray'">{{ $enabled ? 'ON' : 'OFF' }}</x-filament::badge>
                 </dt>
                 <dd class="space-y-1 text-sm text-gray-600 dark:text-gray-400">
                     <p>{{ $label }}</p>
+                    @if ($name === 'brave')
+                        <p>{{ __('Use free credits only in the Brave dashboard and turn off automatic reloads.') }}</p>
+                    @elseif ($name === 'exa')
+                        <p>{{ __('Use Exa Starter with overage and automatic top-ups disabled. Searches and page reads share the same limit.') }}</p>
+                    @elseif ($name === 'serper')
+                        <p>{{ __('Google Shopping API. The free starter allowance does not renew.') }}</p>
+                        <p>{{ __('Use a Serper.dev account with free credits only.') }}</p>
+                    @endif
                     @if (in_array($status, ['ok', 'unchecked', 'quota_exhausted'], true) && $provider['limit'] !== null && $provider['remaining'] !== null)
-                        <p>{{ $name === 'tavily'
-                            ? __('Tavily credits remaining at last check :remaining / :limit', $provider)
-                            : __('Cenowiec requests remaining :remaining / :limit', $provider) }}</p>
+                        <p>{{ match ($name) {
+                            'tavily' => __('Tavily credits remaining at last check :remaining / :limit', $provider),
+                            'serper' => __('Cenowiec starter requests remaining :remaining / :limit', $provider),
+                            default => __('Cenowiec requests remaining :remaining / :limit', $provider),
+                        } }}</p>
                     @endif
                     @if ($provider['renewal_at'] !== null)
                         @php

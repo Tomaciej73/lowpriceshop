@@ -60,7 +60,7 @@ return [
     ],
 
     'search_fallback' => [
-        'order' => env('SEARCH_FALLBACK_ORDER', 'brave,tavily,exa,grok'),
+        'order' => env('SEARCH_FALLBACK_ORDER', 'brave,tavily,exa,serper'),
         'retry_delay' => (int) env('SEARCH_FALLBACK_RETRY_DELAY', 60),
     ],
 
@@ -79,16 +79,14 @@ return [
         'max_results' => (int) env('TAVILY_MAX_RESULTS', 8),
     ],
 
-    'grok' => [
-        'api_key' => env('XAI_API_KEY'),
-        'model' => env('GROK_SEARCH_MODEL', 'grok-4.7'),
-        'base_url' => env('GROK_SEARCH_BASE_URL', 'https://api.x.ai/v1'),
-        'monthly_limit' => (int) env('GROK_SEARCH_MONTHLY_LIMIT', 0),
-        'timeout' => (int) env('GROK_SEARCH_TIMEOUT', 20),
-        'max_results' => (int) env('GROK_SEARCH_MAX_RESULTS', 8),
-        'max_output_tokens' => (int) env('GROK_SEARCH_MAX_OUTPUT_TOKENS', 1800),
-        'max_turns' => (int) env('GROK_SEARCH_MAX_TURNS', 3),
+    'serper' => [
+        'api_key' => env('SERPER_API_KEY'),
+        'starter_limit' => (int) env('SERPER_STARTER_LIMIT', 0),
+        'shopping_url' => env('SERPER_SHOPPING_URL', 'https://google.serper.dev/shopping'),
+        'timeout' => (int) env('SERPER_TIMEOUT', 10),
+        'max_results' => (int) env('SERPER_MAX_RESULTS', 8),
     ],
+
     'exa' => [
         'api_key' => env('EXA_API_KEY'),
         'base_url' => env('EXA_SEARCH_BASE_URL', 'https://api.exa.ai'),

@@ -39,7 +39,6 @@ class ExternalOfferReadingTest extends TestCase
             'services.exa.api_key' => 'exa-test',
             'services.exa.base_url' => 'https://exa.example.test',
             'services.exa.monthly_limit' => 10,
-            'services.grok.api_key' => null,
         ]);
     }
 
@@ -133,46 +132,36 @@ class ExternalOfferReadingTest extends TestCase
         $this->assertEquals(159.99, $pending->prices()->sole()->getAttribute('price'));
     }
 
-    public function test_manual_search_reaches_grok_after_brave_and_checks_cited_offers_in_the_store(): void
+    public function test_legacy_paid_provider_settings_are_ignored_by_the_manual_search(): void
     {
         $user = User::factory()->create(['search_preferences' => ['countries' => ['ALL'], 'providers' => ['searxng']]]);
         $this->actingAs($user);
         $product = Product::factory()->create(['user_id' => $user->id, 'title' => 'iPhone 14 Pro']);
         $brave = 'https://pl.example.test/p/iphone-14-pro';
-        $grok = 'https://us.example.test/p/iphone-14-pro-128gb';
+        $exa = 'https://us.example.test/p/iphone-14-pro-128gb';
         config([
-            'services.exa.api_key' => null,
+            'services.search_fallback.order' => 'grok,brave,exa',
             'services.brave.api_key' => 'brave-test',
             'services.brave.base_url' => 'https://brave.example.test',
             'services.brave.monthly_limit' => 5,
             'services.grok.api_key' => 'grok-test',
-            'services.grok.base_url' => 'https://grok.example.test/v1',
-            'services.grok.monthly_limit' => 1,
+            'services.grok.monthly_limit' => 100,
         ]);
         Http::fake([
             'brave.example.test/*' => Http::response(['web' => ['results' => [['title' => 'iPhone 14 Pro', 'url' => $brave]]]]),
-            'grok.example.test/v1/responses' => Http::response(['output' => [
-                ['type' => 'web_search_call', 'status' => 'completed'],
-                ['type' => 'message', 'content' => [[
-                    'type' => 'output_text',
-                    'text' => '1 USD at https://uncited.example.test/p/iphone-14-pro',
-                    'annotations' => [['type' => 'url_citation', 'url' => $grok, 'title' => '1']],
-                ]]],
-            ]]),
-            $grok => Http::response($this->merchantPage('iPhone 14 Pro 128 GB', 550, 'USD')),
+            'exa.example.test/search' => Http::response(['results' => [['title' => 'iPhone 14 Pro 128 GB', 'url' => $exa]]]),
+            $exa => Http::response($this->merchantPage('iPhone 14 Pro 128 GB', 550, 'USD')),
             $brave => Http::response($this->merchantPage('iPhone 14 Pro', 2300, 'PLN')),
         ]);
 
         (new CacheSearchResults($product->title, productId: $product->id))->handle();
 
         $offers = $product->offerSearches()->sole()->offers;
-        $this->assertSame([$brave, $grok], array_column($offers, 'url'));
+        $this->assertSame([$brave, $exa], array_column($offers, 'url'));
         $this->assertSame(['PLN', 'USD'], array_column($offers, 'price_currency'));
         $this->assertEquals([2300, 550], array_column($offers, 'price'));
-        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://grok.example.test/v1/responses'
-            && $request->hasHeader('Authorization', 'Bearer grok-test') && $request['tools'] === [['type' => 'web_search']]);
-        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'uncited.example.test'));
-        $this->assertSame('quota_exhausted', app(SearchFallbackService::class)->search('grok', 'another product')['status']);
+        $this->assertSame('not_configured', app(SearchFallbackService::class)->search('grok', 'another product')['status']);
+        $this->assertArrayNotHasKey('grok', app(SearchFallbackService::class)->statuses());
     }
 
     private function contents(string $text, string $source = 'crawled'): array

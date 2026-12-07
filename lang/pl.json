@@ -1492,6 +1492,12 @@
     "Waiting for the first backup search": "Oczekuje na pierwsze wyszukiwanie zapasowe",
     "Missing API configuration": "Brak konfiguracji API",
     "Monthly request limit set to zero": "Miesięczny limit zapytań ustawiony na zero",
+    "Starter limit set to zero": "Limit startowy ustawiony na zero",
+    "Google Shopping API. The free starter allowance does not renew.": "API Google Shopping. Bezpłatna pula startowa jest jednorazowa.",
+    "Use a Serper.dev account with free credits only.": "Użyj konta Serper.dev, które ma wyłącznie bezpłatne kredyty.",
+    "Cenowiec starter requests remaining :remaining / :limit": "Pozostałe zapytania z puli startowej Cenowca :remaining / :limit",
+    "Provider rejected the API credentials": "Dostawca odrzucił klucz API",
+    ":provider rejected the API credentials": ":provider odrzucił klucz API",
     "Free quota used up": "Wykorzystano bezpłatną pulę",
     "Temporary request rate limit": "Chwilowy limit częstotliwości zapytań",
     "Provider temporarily unavailable": "Źródło chwilowo niedostępne",
@@ -1725,6 +1731,8 @@
     "Offer details read via Exa": "Odczytano dane oferty przez Exa",
     "Read via": "Źródło odczytu",
     "Read via :provider": "Odczyt przez :provider",
-    "Monthly request limit reached": "Osiągnięto miesięczny limit zapytań",
-    ":provider monthly request limit reached": "Osiągnięto miesięczny limit zapytań do :provider"
+    "Use free credits only in the Brave dashboard and turn off automatic reloads.": "W panelu Brave wybierz wyłącznie darmowe kredyty i wyłącz automatyczne doładowania.",
+    "Use Exa Starter with overage and automatic top-ups disabled. Searches and page reads share the same limit.": "Użyj planu Exa Starter z wyłączonymi dopłatami i doładowaniami. Wyszukiwanie i odczyt stron mają wspólny limit.",
+    "SerpApi requires a renewable free plan without extra credits": "SerpApi wymaga odnawialnego darmowego planu bez dodatkowych kredytów",
+    "the monthly free search allowance has been exhausted": "wykorzystano miesięczny darmowy limit wyszukiwania"
 }

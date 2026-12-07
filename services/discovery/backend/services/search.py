@@ -1,9 +1,7 @@
 """Search service -- orchestrates Google Shopping scraping across countries.
 
-Supports multiple backends in priority order:
-1. Serper.dev API (if SERPER_API_KEY configured) - most reliable
-2. SerpAPI (if SERPAPI_KEY configured)
-3. Playwright headless browser - CAPTCHA and provider failures are reported explicitly
+Uses the renewable Free plan of SerpApi when an API key is configured,
+or the local browser when browser searches are enabled.
 """
 
 from __future__ import annotations
@@ -30,19 +28,22 @@ class BrowserPausedError(Exception):
     """The shared egress is cooling down; no provider request was attempted."""
 
 
+class SerpApiQuotaError(Exception):
+    """SerpApi did not confirm an available renewable free allowance."""
+
+
 class SearchService:
     """Facade for multi-country Google Shopping searches."""
 
     def __init__(self) -> None:
         self._semaphore = asyncio.Semaphore(settings.MAX_CONCURRENT_SCRAPES)
+        self._serpapi_lock = asyncio.Lock()
         self._backend = self._detect_backend()
         self._browser_pause: dict[str, Any] | None = None
         logger.info("Moduł wyszukiwania: %s", self._backend)
 
     @staticmethod
     def _detect_backend() -> str:
-        if settings.SERPER_API_KEY:
-            return "serper"
         if settings.SERPAPI_KEY:
             return "serpapi"
         return "unavailable" if settings.API_ONLY else "playwright"
@@ -161,6 +162,8 @@ class SearchService:
     def failure_reason(error: BaseException) -> str:
         from backend.scraper.google_shopping import CaptchaError, RateLimitError, VerificationRequiredError, SessionStateError
         import httpx
+        if isinstance(error, SerpApiQuotaError):
+            return str(error)
         if isinstance(error, SessionStateError):
             return 'session_unreadable'
         if isinstance(error, BrowserPausedError):
@@ -192,9 +195,7 @@ class SearchService:
                 self._backend, query, country_code, max_results,
             )
 
-            if self._backend == "serper":
-                raw_results = await self._search_serper(query, country_code, max_results)
-            elif self._backend == "serpapi":
+            if self._backend == "serpapi":
                 raw_results = await self._search_serpapi(query, country_code, max_results)
             else:
                 raw_results = await self._search_playwright(query, country_code, max_results)
@@ -205,7 +206,7 @@ class SearchService:
             domain = item.get("store_domain", "")
             store_name = item.get("store_name", "")
             reputable = is_reputable_store(domain, country_code)
-            # Fallback: match by store name (Serper returns google.com redirect links)
+            # A provider may return a Google link with the merchant name.
             if not reputable and store_name:
                 reputable = is_reputable_store_by_name(store_name, country_code)
                 if reputable and (not domain or domain == "google.com"):
@@ -377,14 +378,8 @@ class SearchService:
         logger.warning("Wyczerpano warianty wyszukiwania bez znalezienia dopasowania")
         return {cc: [] for cc in countries}
 
-    @staticmethod
-    async def _search_serper(query: str, country_code: str, max_results: int) -> list[dict[str, Any]]:
-        from backend.scraper.serper_api import serper_shopping_search
-        return await serper_shopping_search(query, country_code, max_results)
-
-    @staticmethod
-    async def _search_serpapi(query: str, country_code: str, max_results: int) -> list[dict[str, Any]]:
-        """SerpAPI fallback (similar JSON API)."""
+    async def _search_serpapi(self, query: str, country_code: str, max_results: int) -> list[dict[str, Any]]:
+        """Check the account allowance before submitting each Shopping search."""
         import httpx
         api_key = settings.SERPAPI_KEY
         params = {
@@ -395,8 +390,31 @@ class SearchService:
             "num": min(max_results, 100),
             "api_key": api_key,
         }
-        async with httpx.AsyncClient(timeout=settings.REQUEST_TIMEOUT) as client:
-            resp = await client.get("https://serpapi.com/search.json", params=params)
+        async with self._serpapi_lock, httpx.AsyncClient(
+            timeout=settings.REQUEST_TIMEOUT, base_url=str(settings.SERPAPI_BASE_URL),
+        ) as client:
+            account_response = await client.get("account.json", params={"api_key": api_key})
+            account_response.raise_for_status()
+            account = account_response.json()
+            if not isinstance(account, dict):
+                raise SerpApiQuotaError("requires_free_plan")
+            price = account.get("plan_monthly_price")
+            allowance = account.get("searches_per_month")
+            remaining = account.get("plan_searches_left")
+            renewal = account.get("plan_renewal_date")
+            extra = account.get("extra_credits")
+            if (
+                type(price) not in (int, float) or price != 0
+                or type(allowance) is not int or allowance <= 0
+                or not isinstance(renewal, str) or not renewal
+                or type(extra) is not int or extra != 0
+                or type(remaining) is not int or remaining > allowance
+            ):
+                raise SerpApiQuotaError("requires_free_plan")
+            if remaining <= 0:
+                raise SerpApiQuotaError("quota_exhausted")
+
+            resp = await client.get("search.json", params=params)
             resp.raise_for_status()
             data = resp.json()
 

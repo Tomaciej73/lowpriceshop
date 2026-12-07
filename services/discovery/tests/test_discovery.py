@@ -252,20 +252,19 @@ def test_provider_http_errors_do_not_log_api_keys(monkeypatch, caplog):
 
 def test_provider_status_is_authenticated_and_does_not_expose_keys(monkeypatch):
     monkeypatch.setattr(settings, "API_KEY", "test-key")
-    monkeypatch.setattr(settings, "SERPER_API_KEY", "secret-serper")
+    monkeypatch.setattr(settings, "SERPAPI_KEY", "secret-serpapi")
     with TestClient(app) as client:
         assert client.get("/api/v1/status").status_code == 401
         response = client.get("/api/v1/status", headers={"X-API-Key": "test-key"})
         assert response.status_code == 200
-        assert response.json()["serper_configured"] is True
-        assert "secret-serper" not in response.text
+        assert response.json()["serpapi_configured"] is True
+        assert "secret-serpapi" not in response.text
 
 
 def test_api_only_reports_missing_provider_without_opening_a_browser(monkeypatch):
     from backend.google_session import GoogleSessionStore
 
     monkeypatch.setattr(settings, "API_ONLY", True)
-    monkeypatch.setattr(settings, "SERPER_API_KEY", None)
     monkeypatch.setattr(settings, "SERPAPI_KEY", None)
     monkeypatch.setattr(settings, "API_KEY", "test-key")
     monkeypatch.setattr(search_service, "_backend", SearchService()._backend)
@@ -293,12 +292,47 @@ def test_api_only_reports_missing_provider_without_opening_a_browser(monkeypatch
 
 def test_api_only_selects_a_configured_provider(monkeypatch):
     monkeypatch.setattr(settings, "API_ONLY", True)
-    monkeypatch.setattr(settings, "SERPER_API_KEY", None)
     monkeypatch.setattr(settings, "SERPAPI_KEY", "test-serpapi")
     assert SearchService()._backend == "serpapi"
 
-    monkeypatch.setattr(settings, "SERPER_API_KEY", "test-serper")
-    assert SearchService()._backend == "serper"
+    monkeypatch.setenv("SERPER_API_KEY", "obsolete-key")
+    assert SearchService()._backend == "serpapi"
+    monkeypatch.setattr(settings, "SERPAPI_KEY", None)
+    assert SearchService()._backend == "unavailable"
+
+
+@pytest.mark.parametrize(("override", "expected"), [
+    ({}, "ok"),
+    ({"plan_monthly_price": 25}, "requires_free_plan"),
+    ({"plan_monthly_price": False}, "requires_free_plan"),
+    ({"plan_renewal_date": None}, "requires_free_plan"),
+    ({"extra_credits": 10}, "requires_free_plan"),
+    ({"plan_searches_left": 0}, "quota_exhausted"),
+])
+def test_serpapi_uses_only_the_available_renewable_free_allowance(monkeypatch, override, expected):
+    import httpx
+
+    monkeypatch.setattr(settings, "SERPAPI_KEY", "test-key")
+    requests = []
+
+    def respond(request):
+        requests.append(request.url.path)
+        if request.url.path == "/account.json":
+            return httpx.Response(200, json={
+                "plan_monthly_price": 0, "plan_renewal_date": "2027-01-01",
+                "searches_per_month": 250, "plan_searches_left": 1, "extra_credits": 0,
+            } | override)
+        assert request.url.path == "/search.json"
+        return httpx.Response(200, json={"shopping_results": []})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client(
+        transport=httpx.MockTransport(respond), **kwargs,
+    ))
+    diagnostics = []
+    assert asyncio.run(SearchService().search("Telefon", ["PL"], diagnostics=diagnostics)) == {"PL": []}
+    assert [entry["status"] for entry in diagnostics] == [expected]
+    assert requests == (["/account.json", "/search.json"] if expected == "ok" else ["/account.json"])
 
 
 def test_provider_status_includes_safe_google_session_diagnostics(tmp_path, monkeypatch):

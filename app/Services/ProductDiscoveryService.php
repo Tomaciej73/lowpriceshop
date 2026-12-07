@@ -27,6 +27,8 @@ class ProductDiscoveryService
             'rate_limited' => 'the search provider is rate limiting requests',
             'provider_access_denied' => 'the search provider rejected its API key or permissions',
             'provider_not_configured' => 'the offer search API is not configured',
+            'requires_free_plan' => 'SerpApi requires a renewable free plan without extra credits',
+            'quota_exhausted' => 'the monthly free search allowance has been exhausted',
             default => 'the search provider is unavailable',
         });
     }

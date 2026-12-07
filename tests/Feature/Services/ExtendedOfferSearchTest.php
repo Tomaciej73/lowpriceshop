@@ -52,6 +52,9 @@ class ExtendedOfferSearchTest extends TestCase
             'services.tavily.base_url' => 'https://tavily.example.test',
             'services.exa.api_key' => null,
             'services.exa.base_url' => 'https://exa.example.test',
+            'services.serper.api_key' => null,
+            'services.serper.starter_limit' => 0,
+            'services.serper.shopping_url' => 'https://serper.example.test/shopping',
         ]);
     }
 
@@ -184,6 +187,56 @@ class ExtendedOfferSearchTest extends TestCase
         $this->assertSame(1, count(array_keys($visited, $blocked, true)));
         Http::assertSent(fn (Request $request): bool => $request->url() === 'https://tavily.example.test/search'
             && $request['search_depth'] === 'basic' && $request['auto_parameters'] === false && ! isset($request['country']));
+    }
+
+    public function test_serper_candidates_are_verified_and_its_starter_budget_does_not_renew(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-31 23:59:00', 'UTC'));
+        auth()->user()->forceFill(['search_preferences' => ['countries' => ['PL'], 'language' => 'pl-PL']])->save();
+        config(['services.serper.api_key' => 'test-serper-key']);
+        $fallback = app(SearchFallbackService::class);
+        $available = 'https://shop.example.test/p/available';
+        $blocked = 'https://blocked.example.test/p/unreadable';
+        Http::fake([
+            'serper.example.test/shopping' => Http::response(['shopping' => [
+                ['title' => self::TITLE, 'link' => $available, 'price' => '1,00 zł'],
+                ['title' => self::TITLE, 'link' => $blocked, 'price' => '319,99 zł'],
+            ]]),
+            'shop.example.test/*' => Http::response($this->offer()),
+            'blocked.example.test/*' => Http::response('Access denied', 403),
+        ]);
+        $this->assertSame('disabled', $fallback->search('serper', self::TITLE)['status']);
+        Http::assertNothingSent();
+
+        config(['services.serper.starter_limit' => 1]);
+        $search = SearchService::new()->build(self::TITLE);
+        $this->assertSame([$available], $search->getResults()->pluck('url')->all());
+        $this->assertSame(319.99, collect($search->getCachedLeads())->firstWhere('url', $blocked)['discovery_quote']['price']);
+        $this->assertNull(UrlResearch::where('url', $blocked)->sole()->price);
+        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://serper.example.test/shopping'
+            && $request->method() === 'POST' && $request->hasHeader('X-API-KEY', 'test-serper-key')
+            && $request['q'] === self::TITLE && $request['gl'] === 'pl' && $request['hl'] === 'pl');
+
+        $this->travel(2)->minutes();
+        Cache::flush();
+        $this->assertSame('quota_exhausted', $fallback->search('serper', self::TITLE)['status']);
+        $this->assertSame([
+            'status' => 'quota_exhausted', 'limit' => 1, 'remaining' => 0, 'renewal_at' => null, 'retry_at' => null,
+        ], $fallback->statuses()['serper']);
+        $this->assertCount(1, Http::recorded(fn (Request $request): bool => $request->url() === 'https://serper.example.test/shopping'));
+    }
+
+    public function test_serper_stops_when_its_provider_reports_exhaustion(): void
+    {
+        config(['services.serper.api_key' => 'test-serper-key', 'services.serper.starter_limit' => 10]);
+        Http::fake(['serper.example.test/shopping' => Http::response([], 402)]);
+        $fallback = app(SearchFallbackService::class);
+
+        $this->assertSame('quota_exhausted', $fallback->search('serper', self::TITLE)['status']);
+        $this->travel(1)->month();
+        $this->assertSame('quota_exhausted', $fallback->search('serper', self::TITLE)['status']);
+        $this->assertNull($fallback->statuses()['serper']['retry_at']);
+        Http::assertSentCount(1);
     }
 
     public function test_a_single_verified_store_does_not_skip_backup_when_an_offer_cannot_be_read(): void
@@ -605,6 +658,8 @@ class ExtendedOfferSearchTest extends TestCase
             'services.tavily.api_key' => 'test-tavily-key',
             'services.exa.api_key' => 'test-exa-key',
             'services.exa.monthly_limit' => 9000,
+            'services.serper.api_key' => 'test-serper-key',
+            'services.serper.starter_limit' => 500,
         ]);
 
         $renewal = Carbon::parse('2027-01-01 00:00:00', 'UTC')->timestamp;
@@ -615,6 +670,7 @@ class ExtendedOfferSearchTest extends TestCase
         $this->assertSame(200, $statuses['brave']['remaining']);
         $this->assertNull($statuses['tavily']['remaining']);
         $this->assertSame(2500, $statuses['exa']['remaining']);
+        $this->assertNull($statuses['serper']['renewal_at']);
 
         $this->actingAs(User::factory()->admin()->create())->withSession(['ui_locale' => 'pl'])
             ->get(AppSettingsPage::getUrl())
@@ -622,6 +678,10 @@ class ExtendedOfferSearchTest extends TestCase
             ->assertSeeText('Pakiet odnowi się za')
             ->assertSeeText('Szacowane odnowienie pakietu za')
             ->assertSeeText('Exa')
+            ->assertSeeText('Serper.dev')
+            ->assertSeeText('Bezpłatna pula startowa jest jednorazowa.')
+            ->assertSeeText('Pozostałe zapytania z puli startowej Cenowca 500 / 500')
+            ->assertDontSee('test-serper-key')
             ->assertSeeText('Pozostałe zapytania w Cenowcu 2500 / 2500')
             ->assertSeeText('(2027-01-01 01:00 CET)')
             ->assertSeeHtml('datetime="2027-01-01T01:00:00+01:00"')

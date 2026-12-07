@@ -39,7 +39,7 @@ class DiagnoseSearch extends Command
             $failed = ! $this->probe('Discovery - uwierzytelnianie i dostawcy', function () use ($base, $discovery) {
                 $response = Http::timeout(5)->withHeaders(['X-API-Key' => (string) ($discovery['api_key'] ?? '')])->get($base.'/api/v1/status');
                 if ($response->successful()) {
-                    $this->line('Dostawca: '.(string) $response->json('backend').'; Serper: '.($response->json('serper_configured') ? 'ustawiony' : 'brak').'; SerpAPI: '.($response->json('serpapi_configured') ? 'ustawiony' : 'brak').'.');
+                    $this->line('Dostawca: '.(string) $response->json('backend').'; SerpAPI: '.($response->json('serpapi_configured') ? 'ustawiony' : 'brak').'.');
                     if ($response->json('backend') === 'playwright') {
                         $this->warn('Chromium korzysta bezpośrednio z Google. CAPTCHA lub ograniczenie dostawcy nie jest dowodem awarii sieci VPS.');
                     }

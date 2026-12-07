@@ -23,7 +23,7 @@ class SearchDiagnosticsTest extends TestCase
 
     public function test_default_diagnosis_is_read_only_and_does_not_run_provider_searches(): void
     {
-        Http::fake(['*' => Http::response(['backend' => 'playwright', 'serper_configured' => false, 'serpapi_configured' => false])]);
+        Http::fake(['*' => Http::response(['backend' => 'playwright', 'serpapi_configured' => false])]);
         $this->artisan('cenowiec:diagnose-search')->expectsOutputToContain('Chromium korzysta bezpośrednio z Google')->assertSuccessful();
         Http::assertSentCount(3);
         Http::assertNotSent(fn ($request) => str_contains($request->url(), '/search'));

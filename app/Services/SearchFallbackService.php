@@ -9,11 +9,13 @@ use Illuminate\Support\Facades\DB;
 
 class SearchFallbackService
 {
+    private const string STARTER_PERIOD = 'starter';
+
     private const array PROVIDERS = [
         'brave' => BraveSearchService::class,
         'tavily' => TavilySearchService::class,
         'exa' => ExaSearchService::class,
-        'grok' => GrokSearchService::class,
+        'serper' => SerperSearchService::class,
     ];
 
     public static function providers(): array
@@ -41,23 +43,23 @@ class SearchFallbackService
             'brave' => BraveSearchService::isConfigured(),
             'tavily' => TavilySearchService::isEnabled(),
             'exa' => ExaSearchService::isConfigured(),
-            'grok' => GrokSearchService::isConfigured(),
+            'serper' => SerperSearchService::isConfigured(),
             default => false,
         };
 
         return match (true) {
             ! $configured => 'not_configured',
-            self::monthlyLimit($provider) === 0 => 'disabled',
+            self::requestLimit($provider) === 0 => 'disabled',
             default => null,
         };
     }
 
-    private static function monthlyLimit(string $provider): ?int
+    private static function requestLimit(string $provider): ?int
     {
         return match ($provider) {
             'brave' => BraveSearchService::monthlyLimit(),
             'exa' => ExaSearchService::monthlyLimit(),
-            'grok' => max(0, (int) config('services.grok.monthly_limit')),
+            'serper' => SerperSearchService::starterLimit(),
             default => null,
         };
     }
@@ -72,9 +74,10 @@ class SearchFallbackService
         return DB::table('search_fallback_usage')->where('period', $period);
     }
 
-    private function blockingStatus(?int $monthlyLimit, ?object $usage, Carbon $now): ?string
+    private function blockingStatus(?int $requestLimit, ?object $usage, Carbon $now): ?string
     {
-        if ($monthlyLimit !== null && ($usage->requests ?? 0) >= $monthlyLimit) {
+        if (($requestLimit !== null && ($usage->requests ?? 0) >= $requestLimit)
+            || (($usage->status ?? null) === 'quota_exhausted' && $usage->retry_at === null)) {
             return 'quota_exhausted';
         }
 
@@ -107,14 +110,14 @@ class SearchFallbackService
         }
 
         $now = now('UTC');
-        $period = $now->format('Y-m');
+        $period = $provider === 'serper' ? self::STARTER_PERIOD : $now->format('Y-m');
         $usage = $this->usage($period)->where('provider', $provider);
-        $monthlyLimit = self::monthlyLimit($provider);
-        $blocked = DB::transaction(function () use ($provider, $period, $usage, $now, $monthlyLimit): ?string {
+        $requestLimit = self::requestLimit($provider);
+        $blocked = DB::transaction(function () use ($provider, $period, $usage, $now, $requestLimit): ?string {
             DB::table('search_fallback_usage')->insertOrIgnore(['provider' => $provider, 'period' => $period]);
             $current = (clone $usage)->lockForUpdate()->first();
-            $status = $this->blockingStatus($monthlyLimit, $current, $now);
-            if ($status === null && $monthlyLimit !== null) {
+            $status = $this->blockingStatus($requestLimit, $current, $now);
+            if ($status === null && $requestLimit !== null) {
                 $usage->increment('requests');
             }
 
@@ -147,8 +150,12 @@ class SearchFallbackService
         return $result;
     }
 
-    private function quotaRetryAt(string $provider, Carbon $now): int
+    private function quotaRetryAt(string $provider, Carbon $now): ?int
     {
+        if ($provider === 'serper') {
+            return null;
+        }
+
         // Tavily and Exa document the reset day without specifying a time zone.
         return in_array($provider, ['tavily', 'exa'], true) && $now->day === 1
             ? $now->copy()->addHour()->timestamp
@@ -163,18 +170,20 @@ class SearchFallbackService
     public function statuses(): array
     {
         $now = now('UTC');
-        $renewalAt = $this->nextMonthlyRenewal($now);
-        $usage = $this->usage($now->format('Y-m'))->get()->keyBy('provider');
+        $nextMonth = $this->nextMonthlyRenewal($now);
+        $monthlyUsage = $this->usage($now->format('Y-m'))->get()->keyBy('provider');
+        $starterUsage = $this->usage(self::STARTER_PERIOD)->where('provider', 'serper')->first();
         $statuses = [];
         foreach (self::providers() as $provider) {
-            $current = $usage->get($provider);
+            $current = $provider === 'serper' ? $starterUsage : $monthlyUsage->get($provider);
+            $renewalAt = $provider === 'serper' ? null : $nextMonth;
             $configuration = self::configurationStatus($provider);
-            $monthlyLimit = self::monthlyLimit($provider);
-            $blocked = $configuration ?? $this->blockingStatus($monthlyLimit, $current, $now);
+            $requestLimit = self::requestLimit($provider);
+            $blocked = $configuration ?? $this->blockingStatus($requestLimit, $current, $now);
             $status = $blocked ?? ($current->status ?? 'unchecked');
-            $limit = $monthlyLimit ?? $current->remote_limit ?? null;
-            $remaining = $monthlyLimit !== null ? max(0, $monthlyLimit - ($current->requests ?? 0)) : ($current->remote_remaining ?? null);
-            $exhaustedLocalLimit = $monthlyLimit !== null && ($current->requests ?? 0) >= $monthlyLimit;
+            $limit = $requestLimit ?? $current->remote_limit ?? null;
+            $remaining = $requestLimit !== null ? max(0, $requestLimit - ($current->requests ?? 0)) : ($current->remote_remaining ?? null);
+            $exhaustedLocalLimit = $requestLimit !== null && ($current->requests ?? 0) >= $requestLimit;
             if ($blocked === 'quota_exhausted') {
                 $remaining = 0;
             }
@@ -185,7 +194,7 @@ class SearchFallbackService
                 'renewal_at' => $configuration === null && $status !== 'requires_free_plan' ? $renewalAt : null,
                 'retry_at' => match ($blocked) {
                     'quota_exhausted' => $exhaustedLocalLimit ? $renewalAt : ($current->retry_at ?? $renewalAt),
-                    'rate_limited', 'requires_free_plan', 'unavailable' => $current->retry_at ?? null,
+                    'rate_limited', 'requires_free_plan', 'credentials_rejected', 'unavailable' => $current->retry_at ?? null,
                     default => null,
                 },
             ];
