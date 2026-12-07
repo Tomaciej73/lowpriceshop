@@ -30,6 +30,7 @@ use App\Services\Helpers\LocaleHelper;
 use App\Services\Helpers\ScheduleHelper;
 use App\Services\Helpers\SettingsHelper;
 use App\Services\OllamaService;
+use App\Services\ProductDiscoveryService;
 use App\Services\SearchFallbackService;
 use App\Services\SearchService;
 use App\Settings\AppSettings;
@@ -432,7 +433,11 @@ class AppSettingsPage extends SettingsPage
                             self::makeSection('Backup search sources', null, [
                                 ViewField::make('backup_search_status')
                                     ->view('filament.pages.backup-search-status')
-                                    ->viewData(fn (): array => ['providers' => app(SearchFallbackService::class)->statuses()])
+                                    ->viewData(fn (): array => [
+                                        'providers' => app(SearchFallbackService::class)->statuses() + [
+                                            'serpapi' => app(ProductDiscoveryService::class)->serpApiStatus(),
+                                        ],
+                                    ])
                                     ->dehydrated(false),
                             ], columns: 1),
                         ]),

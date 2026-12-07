@@ -107,6 +107,11 @@ async def status() -> dict:
                 [GoogleSessionStore(settings.BROWSER_STATE_DIR).diagnostics(country) for country in countries]}
 
 
+@app.get("/api/v1/providers/serpapi", dependencies=[Depends(require_api_key)])
+async def serpapi_status() -> dict:
+    return await search_service.serpapi_status()
+
+
 @app.get("/api/v1/stores/check", dependencies=[Depends(require_api_key)])
 async def check_store(domain: str, country_code: str) -> dict[str, str | bool]:
     if country_code.upper() not in COUNTRY_INFO:

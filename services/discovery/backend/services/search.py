@@ -10,7 +10,10 @@ import asyncio
 import logging
 import re
 import time
+from datetime import date
 from typing import Any
+
+import httpx
 
 from backend.config import settings
 from backend.countries import resolve_country_codes
@@ -161,7 +164,6 @@ class SearchService:
     @staticmethod
     def failure_reason(error: BaseException) -> str:
         from backend.scraper.google_shopping import CaptchaError, RateLimitError, VerificationRequiredError, SessionStateError
-        import httpx
         if isinstance(error, SerpApiQuotaError):
             return str(error)
         if isinstance(error, SessionStateError):
@@ -378,40 +380,63 @@ class SearchService:
         logger.warning("Wyczerpano warianty wyszukiwania bez znalezienia dopasowania")
         return {cc: [] for cc in countries}
 
+    @staticmethod
+    async def _read_serpapi_allowance(client: httpx.AsyncClient) -> dict:
+        response = await client.get("account.json", params={"api_key": settings.SERPAPI_KEY})
+        response.raise_for_status()
+        account = response.json()
+        if not isinstance(account, dict):
+            raise SerpApiQuotaError("requires_free_plan")
+
+        price = account.get("plan_monthly_price")
+        allowance = account.get("searches_per_month")
+        remaining = account.get("plan_searches_left")
+        renewal = account.get("plan_renewal_date")
+        extra = account.get("extra_credits")
+        if (
+            type(price) not in (int, float) or price != 0
+            or type(allowance) is not int or allowance <= 0
+            or not isinstance(renewal, str) or not renewal
+            or type(extra) is not int or extra != 0
+            or type(remaining) is not int or remaining > allowance
+        ):
+            raise SerpApiQuotaError("requires_free_plan")
+
+        return {
+            "limit": allowance, "remaining": max(0, remaining),
+            "renewal_date": date.fromisoformat(renewal).isoformat(),
+        }
+
+    async def serpapi_status(self) -> dict:
+        if not settings.SERPAPI_KEY:
+            return {"status": "not_configured"}
+        try:
+            async with httpx.AsyncClient(
+                timeout=min(settings.REQUEST_TIMEOUT, 3), base_url=str(settings.SERPAPI_BASE_URL),
+            ) as client:
+                allowance = await self._read_serpapi_allowance(client)
+        except (SerpApiQuotaError, httpx.HTTPError, ValueError) as error:
+            reason = self.failure_reason(error)
+            logger.warning("Nie udało się potwierdzić dostępności planu SerpApi (%s).", reason)
+            return {"status": reason}
+
+        return {"status": "ok" if allowance["remaining"] else "quota_exhausted", **allowance}
+
     async def _search_serpapi(self, query: str, country_code: str, max_results: int) -> list[dict[str, Any]]:
         """Check the account allowance before submitting each Shopping search."""
-        import httpx
-        api_key = settings.SERPAPI_KEY
         params = {
             "engine": "google_shopping",
             "q": query,
             "gl": country_code.lower(),
             "hl": COUNTRY_INFO[country_code]["hl"],
             "num": min(max_results, 100),
-            "api_key": api_key,
+            "api_key": settings.SERPAPI_KEY,
         }
         async with self._serpapi_lock, httpx.AsyncClient(
             timeout=settings.REQUEST_TIMEOUT, base_url=str(settings.SERPAPI_BASE_URL),
         ) as client:
-            account_response = await client.get("account.json", params={"api_key": api_key})
-            account_response.raise_for_status()
-            account = account_response.json()
-            if not isinstance(account, dict):
-                raise SerpApiQuotaError("requires_free_plan")
-            price = account.get("plan_monthly_price")
-            allowance = account.get("searches_per_month")
-            remaining = account.get("plan_searches_left")
-            renewal = account.get("plan_renewal_date")
-            extra = account.get("extra_credits")
-            if (
-                type(price) not in (int, float) or price != 0
-                or type(allowance) is not int or allowance <= 0
-                or not isinstance(renewal, str) or not renewal
-                or type(extra) is not int or extra != 0
-                or type(remaining) is not int or remaining > allowance
-            ):
-                raise SerpApiQuotaError("requires_free_plan")
-            if remaining <= 0:
+            allowance = await self._read_serpapi_allowance(client)
+            if allowance["remaining"] <= 0:
                 raise SerpApiQuotaError("quota_exhausted")
 
             resp = await client.get("search.json", params=params)

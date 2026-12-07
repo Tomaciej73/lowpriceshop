@@ -2,7 +2,10 @@
 
 namespace App\Services;
 
+use App\Services\Localization\UiMessage;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Symfony\Component\Intl\Currencies;
 
@@ -12,12 +15,12 @@ class ProductDiscoveryService
 
     public static function failureLabel(string $reason): string
     {
-        return \App\Services\Localization\UiMessage::render(self::failureMessage($reason));
+        return UiMessage::render(self::failureMessage($reason));
     }
 
     public static function failureMessage(string $reason): array
     {
-        return \App\Services\Localization\UiMessage::token(match ($reason) {
+        return UiMessage::token(match ($reason) {
             'captcha' => 'Google requires CAPTCHA verification',
             'captcha_paused' => 'Google Shopping is temporarily paused after a verification challenge',
             'verification_required' => 'Google requires confirmation in the operator browser',
@@ -32,11 +35,51 @@ class ProductDiscoveryService
             default => 'the search provider is unavailable',
         });
     }
+
     public static function isEnabled(): bool
     {
         return (bool) config('services.discovery.enabled')
             && filled(config('services.discovery.base_url'))
             && filled(config('services.discovery.api_key'));
+    }
+
+    public function serpApiStatus(): array
+    {
+        $status = ['status' => 'unavailable', 'limit' => null, 'remaining' => null, 'renewal_at' => null, 'retry_at' => null];
+        if (! self::isEnabled()) {
+            $status['status'] = config('services.discovery.enabled') ? 'not_configured' : 'discovery_disabled';
+
+            return $status;
+        }
+
+        $url = rtrim((string) config('services.discovery.base_url'), '/').'/api/v1/providers/serpapi';
+        $apiKey = (string) config('services.discovery.api_key');
+        $cacheKey = 'discovery:serpapi-status:'.hash('sha256', $url.'|'.$apiKey);
+
+        return Cache::remember($cacheKey, now()->addMinute(), function () use ($url, $apiKey, $status): array {
+            try {
+                $response = Http::acceptJson()
+                    ->withHeaders(['X-API-Key' => $apiKey])
+                    ->withoutRedirecting()
+                    ->timeout(4)
+                    ->get($url);
+            } catch (ConnectionException) {
+                return $status;
+            }
+
+            if (! $response->successful()) {
+                $status['status'] = $response->notFound() ? 'discovery_update_required' : 'unavailable';
+
+                return $status;
+            }
+
+            $status['status'] = $response->json('status', 'unavailable');
+            $status['limit'] = $response->json('limit');
+            $status['remaining'] = $response->json('remaining');
+            $status['renewal_date'] = $response->json('renewal_date');
+
+            return $status;
+        });
     }
 
     public function search(string $query, ?SearchPreferences $preferences = null, array $identity = []): Collection
@@ -87,7 +130,9 @@ class ProductDiscoveryService
 
         $this->diagnostics = $response->json('providers', []);
         foreach ($this->diagnostics as $provider) {
-            if (in_array($provider['status'] ?? '', ['captcha_paused', 'session_paused'], true)) { continue; }
+            if (in_array($provider['status'] ?? '', ['captcha_paused', 'session_paused'], true)) {
+                continue;
+            }
             if (($provider['status'] ?? 'ok') !== 'ok') {
                 $country = $provider['country'] ?? implode(', ', $countries);
                 logger()->warning('Dostawca wyszukiwania ofert jest niedostępny ('.$country.'): '.self::failureLabel($provider['status']).'.', ['event' => 'search.provider_failed', 'provider' => $provider['provider'] ?? 'discovery', 'country' => $country, 'reason' => $provider['status']]);
@@ -126,6 +171,7 @@ class ProductDiscoveryService
                 }
             }
         }
+
         return $offers
             ->map(function (array $candidate) use ($query, $providers, $readAt, $identity) {
                 $offer = $candidate['offer'];

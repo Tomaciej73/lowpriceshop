@@ -335,6 +335,39 @@ def test_serpapi_uses_only_the_available_renewable_free_allowance(monkeypatch, o
     assert requests == (["/account.json", "/search.json"] if expected == "ok" else ["/account.json"])
 
 
+@pytest.mark.parametrize(("remaining", "expected"), [(250, "ok"), (0, "quota_exhausted")])
+def test_serpapi_account_tile_reads_quota_without_searching(monkeypatch, remaining, expected):
+    import httpx
+
+    monkeypatch.setattr(settings, "API_KEY", "internal-token")
+    monkeypatch.setattr(settings, "SERPAPI_KEY", "private-provider-key")
+    requests = []
+
+    def respond(request):
+        requests.append(request.url.path)
+        assert request.method == "GET"
+        assert request.url.params["api_key"] == "private-provider-key"
+        return httpx.Response(200, json={
+            "plan_monthly_price": 0.0, "searches_per_month": 250,
+            "plan_searches_left": remaining, "extra_credits": 0, "plan_renewal_date": "2027-01-07",
+            "api_key": "private-provider-key", "account_email": "private@example.test",
+        })
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client(
+        transport=httpx.MockTransport(respond), **kwargs,
+    ))
+    with TestClient(app) as web:
+        assert web.get("/api/v1/providers/serpapi").status_code == 401
+        result = web.get("/api/v1/providers/serpapi", headers={"X-API-Key": "internal-token"})
+
+    assert result.status_code == 200
+    assert result.json() == {
+        "status": expected, "limit": 250, "remaining": remaining, "renewal_date": "2027-01-07",
+    }
+    assert requests == ["/account.json"]
+
+
 def test_provider_status_includes_safe_google_session_diagnostics(tmp_path, monkeypatch):
     from backend.google_session import GoogleSessionStore
     monkeypatch.setattr(settings, "API_KEY", "test-key")

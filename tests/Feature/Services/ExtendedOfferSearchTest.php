@@ -692,6 +692,43 @@ class ExtendedOfferSearchTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_settings_show_the_renewable_serpapi_account_apart_from_serper(): void
+    {
+        config(['services.discovery.enabled' => true]);
+        Http::fake(['discovery.example.test/api/v1/providers/serpapi' => Http::response([
+            'status' => 'ok', 'limit' => 250, 'remaining' => 161, 'renewal_date' => '2027-01-07',
+        ])]);
+        $this->get(AppSettingsPage::getUrl())->assertForbidden();
+        Http::assertNothingSent();
+
+        $this->actingAs(User::factory()->admin()->create())->withSession(['ui_locale' => 'pl'])
+            ->get(AppSettingsPage::getUrl())
+            ->assertOk()
+            ->assertSeeText('Serper.dev')
+            ->assertSeeText('SerpApi')
+            ->assertSeeText('Darmowy plan jest aktywny w Discovery')
+            ->assertSeeText('Pozostałe zapytania SerpApi przy ostatnim sprawdzeniu 161 / 250')
+            ->assertSeeText('Pakiet odnowi się 2027-01-07')
+            ->assertDontSee('test-discovery-key');
+        $this->get(AppSettingsPage::getUrl())->assertOk();
+        Http::assertSentCount(1);
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'GET'
+            && $request->url() === 'https://discovery.example.test/api/v1/providers/serpapi'
+            && $request->hasHeader('X-API-Key', 'test-discovery-key'));
+    }
+
+    public function test_unsupported_discovery_version_is_visible_in_serpapi_account_status(): void
+    {
+        config(['services.discovery.enabled' => true]);
+        Http::fake(['discovery.example.test/api/v1/providers/serpapi' => Http::response([], 404)]);
+
+        $this->actingAs(User::factory()->admin()->create())->withSession(['ui_locale' => 'pl'])
+            ->get(AppSettingsPage::getUrl())
+            ->assertOk()
+            ->assertSeeText('Przebuduj Discovery, aby odczytać stan konta SerpApi');
+        Http::assertSentCount(1);
+    }
+
     public function test_backup_search_renewal_rolls_over_independently_of_a_temporary_retry(): void
     {
         $now = Carbon::parse('2026-12-31 23:59:58', 'UTC');
